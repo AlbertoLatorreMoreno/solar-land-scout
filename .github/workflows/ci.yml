@@ -33,5 +33,5 @@ jobs:
           ruff check .
           ruff format --check .
 
-      - name: Tests (sin red: las APIs externas están simuladas)
+      - name: "Tests (sin red: las APIs externas están simuladas)"
         run: pytest --cov --cov-report=term-missing

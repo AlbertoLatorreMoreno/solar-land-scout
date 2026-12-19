@@ -36,7 +36,7 @@ criterios y devuelve una **puntuación de 0 a 100** con un veredicto
   rotación de espejos de Overpass que relega a los que fallan (incluidos los que
   responden HTTP 200 con una página de error) y respaldo de fuentes oficiales a
   OpenStreetMap.
-- **Probado sin red.** 87 tests con las APIs simuladas, CI con Python
+- **Probado sin red.** 90 tests con las APIs simuladas, CI con Python
   3.10–3.13, lint y formato con ruff.
 - **Privacidad desde el diseño.** El repositorio solo incluye parcelas de
   demostración ficticias; tus resultados se escriben en archivos ignorados por
@@ -162,7 +162,7 @@ solar_agent/            paquete Python (CLI: solar-agent)
 webapp/                 mapa web estático + servidor local opcional
 examples/               CSV de ejemplo, de la demo y plantilla
 docs/                   metodología (EN/ES) y visión de producto
-tests/                  87 tests, sin red
+tests/                  90 tests, sin red
 ```
 
 ## Desarrollo

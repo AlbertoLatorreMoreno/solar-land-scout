@@ -35,7 +35,7 @@ returns a **0–100 score** with a verdict, **VIABLE / REVISAR / DESCARTAR**
 - **Resilient to flaky public APIs.** Disk cache, retries, Overpass mirror
   rotation that demotes failing instances (including broken mirrors that answer
   HTTP 200 with an error page), and fallbacks from official sources to OSM.
-- **Tested without the network.** 87 tests with simulated APIs, CI on Python
+- **Tested without the network.** 90 tests with simulated APIs, CI on Python
   3.10–3.13, linted and formatted with ruff.
 - **Privacy by design.** The repository only ships fictitious demo parcels;
   your own results are written to git-ignored files, and a test fails if real
@@ -172,7 +172,7 @@ solar_agent/            Python package (CLI: solar-agent)
 webapp/                 static web map + optional local server
 examples/               sample, demo and template CSVs
 docs/                   methodology (EN/ES) and product vision
-tests/                  87 tests, no network
+tests/                  90 tests, no network
 ```
 
 ## Development

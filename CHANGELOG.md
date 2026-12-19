@@ -31,7 +31,7 @@ First public version, prepared for GitHub.
 - **Packaging and quality:**
   - `pyproject.toml` with a `solar-agent` command and optional extras;
   - configuration bundled in the package;
-  - 87 tests without network access;
+  - 90 tests without network access;
   - ruff;
   - CI on Python 3.10–3.13;
   - Claude vision is now opt-in (off by default).
