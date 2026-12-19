@@ -1,0 +1,72 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "solar-land-scout"
+version = "2.1.0"
+description = "Pre-screening of land parcels for solar PV plants in Andalusia (Spain) using official open data."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Alberto Latorre Moreno" }]
+keywords = ["solar", "photovoltaic", "gis", "site-selection", "open-data", "andalusia", "pvgis", "natura-2000"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: OS Independent",
+    "Topic :: Scientific/Engineering :: GIS",
+    "Natural Language :: Spanish",
+]
+dependencies = [
+    "requests>=2.31",
+    "PyYAML>=6.0",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+# OCR local y gratuito de fotos/planos (requiere además el binario Tesseract).
+ocr = ["pytesseract>=0.3.10", "Pillow>=10.0"]
+# Visión con Claude para leer la referencia catastral de imágenes (de pago).
+vision = ["anthropic>=0.40", "Pillow>=10.0"]
+dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.6"]
+
+[project.scripts]
+solar-agent = "solar_agent.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/AlbertoLatorreMoreno/solar-land-scout"
+Demo = "https://albertolatorremoreno.github.io/solar-land-scout/"
+
+[tool.setuptools]
+packages = ["solar_agent", "solar_agent.geo", "solar_agent.sources"]
+
+[tool.setuptools.package-data]
+solar_agent = ["config.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.coverage.run]
+source = ["solar_agent"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = [
+    "E501",   # líneas largas: las decide el formateador
+    "B008",   # llamadas en valores por defecto
+    "UP031",  # %-format en logs (es el estilo recomendado por logging)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"webapp/server.py" = ["E402"]   # sys.path antes de importar el paquete
+"tests/*" = ["E402"]

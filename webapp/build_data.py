@@ -1,0 +1,383 @@
+"""Genera los datos de la webapp a partir de las salidas del agente.
+
+Uso (desde la raíz del proyecto)::
+
+    python webapp/build_data.py                       # demo pública
+    python webapp/build_data.py --results "output/results*.json"
+    python webapp/build_data.py --download-grid       # refresca la red eléctrica
+
+Entradas:
+  - Resultados del agente (JSON de ``solar-agent``). Por defecto, la demo
+    versionada ``examples/demo_results.json``; con ``--results`` se fusionan
+    los archivos indicados, deduplicando por id de parcela (gana el primero).
+  - ``webapp/data/lineas_raw.json`` y ``subestaciones_raw.json``: GeoJSON del
+    WFS oficial de la Agencia Andaluza de la Energía (capas MIEA:LineasElect y
+    MIEA:subestaciones). Se descargan con ``--download-grid``.
+
+Salidas (cargables con <script>, así ``index.html`` funciona con doble clic,
+sin servidor ni problemas de CORS):
+  - ``data/properties.js`` → ``window.SOLAR_PROPERTIES`` (SOLO la demo pública).
+  - ``data/properties.local.js`` → tus resultados propios. Está en .gitignore
+    y la web lo prefiere cuando existe, así tus datos nunca acaban en el repo.
+  - ``data/grid.js`` → ``window.GRID_LINES`` / ``window.GRID_SUBS``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import os
+import sys
+import urllib.parse
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+DATA = os.path.join(HERE, "data")
+DEMO_RESULTS = os.path.join(ROOT, "examples", "demo_results.json")
+PUBLIC_OUT = os.path.join(DATA, "properties.js")
+LOCAL_OUT = os.path.join(DATA, "properties.local.js")
+
+WFS_BASE = "https://www.agenciaandaluzadelaenergia.es/mapwms/wfs"
+GRID_LAYERS = {
+    "lineas_raw.json": ("MIEA:LineasElect", 50000),
+    "subestaciones_raw.json": ("MIEA:subestaciones", 10000),
+}
+
+
+# ── Red eléctrica oficial ───────────────────────────────────────────
+
+
+def download_grid() -> None:
+    """Descarga las capas de líneas y subestaciones del WFS oficial."""
+    os.makedirs(DATA, exist_ok=True)
+    for fname, (layer, count) in GRID_LAYERS.items():
+        params = urllib.parse.urlencode(
+            {
+                "service": "WFS",
+                "version": "2.0.0",
+                "request": "GetFeature",
+                "typeNames": layer,
+                "srsName": "EPSG:4326",
+                "outputFormat": "application/json",
+                "count": count,
+            }
+        )
+        req = urllib.request.Request(
+            f"{WFS_BASE}?{params}",
+            headers={"User-Agent": "solar-land-agent/2.1 (open-source PV site screening)"},
+        )
+        with urllib.request.urlopen(req, timeout=120) as r:
+            data = r.read()
+        json.loads(data)  # valida que es JSON antes de sobrescribir
+        with open(os.path.join(DATA, fname), "wb") as f:
+            f.write(data)
+        print(f"{fname}: {len(data) / 1024:.0f} KB descargados ({layer})")
+
+
+def _round_coords(obj, ndigits=5):
+    """Redondea recursivamente las coordenadas de una geometría GeoJSON."""
+    if isinstance(obj, list):
+        if obj and all(isinstance(x, (int, float)) for x in obj):
+            return [round(float(x), ndigits) for x in obj]
+        return [_round_coords(x, ndigits) for x in obj]
+    return obj
+
+
+def build_grid() -> None:
+    """Compacta los GeoJSON crudos del WFS en ``data/grid.js``."""
+    with open(os.path.join(DATA, "lineas_raw.json"), encoding="utf-8") as f:
+        lines = json.load(f)
+    with open(os.path.join(DATA, "subestaciones_raw.json"), encoding="utf-8") as f:
+        subs = json.load(f)
+
+    out_lines = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "geometry": {
+                    "type": ft["geometry"]["type"],
+                    "coordinates": _round_coords(ft["geometry"]["coordinates"]),
+                },
+                "properties": {
+                    "n": ft["properties"].get("NOMBRE", ""),
+                    "v": ft["properties"].get("TENSION", ""),
+                    "p": ft["properties"].get("PROPIEDAD", ""),
+                },
+            }
+            for ft in lines.get("features", [])
+            if ft.get("geometry")
+        ],
+    }
+    out_subs = [
+        {
+            "lat": round(ft["geometry"]["coordinates"][1], 5),
+            "lon": round(ft["geometry"]["coordinates"][0], 5),
+            "n": ft["properties"].get("NOMBRE", ""),
+            "v": ft["properties"].get("TENSION_MAX", ""),
+            "lv": ft["properties"].get("NIVELES_TENSION_kV", ""),
+            "o": ft["properties"].get("PROPIETARIO", ""),
+        }
+        for ft in subs.get("features", [])
+        if ft.get("geometry") and ft["geometry"].get("type") == "Point"
+    ]
+
+    path = os.path.join(DATA, "grid.js")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(
+            "// Red eléctrica de Andalucía. Fuente: Agencia Andaluza de la Energía\n"
+            "// (WFS MapMiea). Generado por webapp/build_data.py.\n"
+        )
+        f.write("window.GRID_LINES = ")
+        json.dump(out_lines, f, ensure_ascii=False, separators=(",", ":"))
+        f.write(";\nwindow.GRID_SUBS = ")
+        json.dump(out_subs, f, ensure_ascii=False, separators=(",", ":"))
+        f.write(";\n")
+    kb = os.path.getsize(path) / 1024
+    print(
+        f"grid.js: {len(out_lines['features'])} líneas + {len(out_subs)} "
+        f"subestaciones ({kb:.0f} KB)"
+    )
+
+
+# ── Propiedades evaluadas ───────────────────────────────────────────
+
+
+def _criterion(result: dict, name: str) -> dict:
+    for c in result.get("criteria", []):
+        if c.get("name") == name:
+            return c
+    return {}
+
+
+# Dominios → origen del anuncio (para resultados con source="manual").
+_DOMAIN_SOURCES = (
+    ("idealista.com", "idealista"),
+    ("fotocasa.es", "fotocasa"),
+    ("pisos.com", "pisos.com"),
+    ("milanuncios.com", "milanuncios"),
+    ("subastas.boe.es", "subastas-boe"),
+)
+
+
+def source_of(parcel: dict) -> str:
+    """Origen del anuncio: el explícito del CSV o, si es 'manual', el dominio."""
+    src = (parcel.get("source") or "").strip()
+    if src and src != "manual":
+        return src
+    url = parcel.get("url") or ""
+    for dom, name in _DOMAIN_SOURCES:
+        if dom in url:
+            return name
+    return src or "manual"
+
+
+def precision_of(parcel: dict, source: str, ov: dict | None) -> tuple[str, str]:
+    """Precisión honesta de la coordenada: de dónde sale y cuánto fiarse."""
+    if ov:
+        lvl = (ov.get("level") or "").lower()
+        if lvl == "catastro":
+            return ("verificada", "Verificada (Catastro, parcela real)")
+        if lvl == "paraje":
+            return ("mejorada", "Mejorada (paraje del anuncio)")
+        return ("mejorada", "Mejorada por el agente")
+    if parcel.get("coord_precision") == "exacta":
+        return ("exacta", "Exacta (coordenada de la parcela)")
+    if source in ("fotocasa", "pisos.com"):
+        return ("anuncio", "Coordenada publicada por el anuncio")
+    return ("aproximada", "Aproximada — geocodificada al municipio")
+
+
+def load_results(patterns: list[str]) -> list[dict]:
+    """Carga y fusiona resultados del agente, deduplicando por id de parcela."""
+    merged: dict[str, dict] = {}
+    for pattern in patterns:
+        paths = sorted(glob.glob(pattern)) or [pattern]
+        for path in paths:
+            if not os.path.exists(path):
+                print(f"(no existe: {path})")
+                continue
+            with open(path, encoding="utf-8") as f:
+                results = json.load(f)
+            added = 0
+            for r in results:
+                pid = str(r.get("parcel", {}).get("id", ""))
+                if pid and pid not in merged:
+                    merged[pid] = r
+                    added += 1
+            print(f"{os.path.relpath(path, ROOT)}: {len(results)} resultados, {added} nuevos")
+    return list(merged.values())
+
+
+def to_property(r: dict) -> dict:
+    """Resultado del agente → registro compacto que consume la webapp."""
+    p = r["parcel"]
+    grid = _criterion(r, "Conexión a red")
+    slope = _criterion(r, "Pendiente")
+    irr = _criterion(r, "Irradiación")
+    return {
+        "id": str(p["id"]),
+        "title": p.get("title", ""),
+        "lat": p["lat"],
+        "lon": p["lon"],
+        "size_m2": p.get("size_m2"),
+        "size_ha": p.get("size_ha"),
+        "price_eur": p.get("price_eur"),
+        "price_m2": p.get("price_per_m2"),
+        "municipality": p.get("municipality", ""),
+        "url": p.get("url", ""),
+        "source": source_of(p),
+        "coord_precision": p.get("coord_precision", ""),
+        "score": r.get("overall_score"),
+        "verdict": r.get("verdict", ""),
+        "mw": r.get("potential_mw"),
+        "notes": list(r.get("notes", [])),
+        "grid_km": grid.get("value"),
+        "grid_sub": (grid.get("meta") or {}).get("substation_name", ""),
+        "grid_kv": (grid.get("meta") or {}).get("voltage", ""),
+        "slope_pct": slope.get("value"),
+        "irr_kwh": irr.get("value"),
+        "criteria": [
+            {
+                "name": c.get("name"),
+                "score": c.get("score"),
+                "value": c.get("value"),
+                "unit": c.get("unit", ""),
+                "detail": c.get("detail", ""),
+                "hard_fail": bool(c.get("hard_fail")),
+                "source": c.get("source", ""),
+            }
+            for c in r.get("criteria", [])
+        ],
+    }
+
+
+def apply_overrides(props: list[dict], overrides: dict) -> int:
+    """Aplica las ubicaciones afinadas por el agente (botón «afinar ubicación»)."""
+    n = 0
+    for prop in props:
+        ov = overrides.get(prop["id"])
+        if not ov:
+            continue
+        prop.update(
+            {
+                k: ov[k]
+                for k in (
+                    "lat",
+                    "lon",
+                    "criteria",
+                    "score",
+                    "verdict",
+                    "slope_pct",
+                    "grid_km",
+                    "grid_sub",
+                    "grid_kv",
+                    "match_url",
+                )
+                if k in ov
+            }
+        )
+        prop["refined"] = ov.get("level", "agente")
+        prop["moved_km"] = ov.get("moved_km")
+        prop["notes"] = [ov["note"]] + [x for x in prop.get("notes", []) if not x.startswith("📍")]
+        n += 1
+    return n
+
+
+def build_properties(patterns: list[str], out_path: str) -> list[dict]:
+    props = [to_property(r) for r in load_results(patterns)]
+    if not props:
+        raise SystemExit(
+            "No hay resultados que publicar (revisa --results). Para la demo: "
+            "solar-agent --csv examples/demo_parcels.csv --out-dir output/demo && "
+            "copia output/demo/results.json a examples/demo_results.json"
+        )
+
+    # Correcciones persistidas por webapp/server.py (solo datos locales).
+    overrides: dict = {}
+    ov_path = os.path.join(DATA, "geo_overrides.json")
+    if out_path != PUBLIC_OUT and os.path.exists(ov_path):
+        with open(ov_path, encoding="utf-8") as f:
+            overrides = json.load(f)
+        n_ov = apply_overrides(props, overrides)
+        if n_ov:
+            print(f"geo_overrides.json: {n_ov} parcelas con ubicación afinada")
+
+    counts: dict[str, int] = {}
+    for prop in props:
+        key, label = precision_of(prop, prop["source"], overrides.get(prop["id"]))
+        prop["precision"], prop["precision_label"] = key, label
+        counts[key] = counts.get(key, 0) + 1
+    print(f"precisión de ubicación: {counts}")
+
+    props.sort(key=lambda x: -(x["score"] or 0))
+    dataset = "demo" if os.path.abspath(out_path) == os.path.abspath(PUBLIC_OUT) else "local"
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(f'window.SOLAR_DATASET = "{dataset}";\n')
+        f.write("window.SOLAR_PROPERTIES = ")
+        json.dump(props, f, ensure_ascii=False, separators=(",", ":"))
+        f.write(";\n")
+    verdicts: dict[str, int] = {}
+    for x in props:
+        verdicts[x["verdict"]] = verdicts.get(x["verdict"], 0) + 1
+    print(
+        f"{os.path.relpath(out_path, ROOT)}: {len(props)} propiedades {verdicts} "
+        f"({os.path.getsize(out_path) / 1024:.0f} KB)"
+    )
+    return props
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Genera los datos de la webapp.")
+    ap.add_argument(
+        "--results",
+        nargs="+",
+        help="JSON(s) de resultados del agente (admite comodines). "
+        "Por defecto, la demo pública examples/demo_results.json.",
+    )
+    ap.add_argument(
+        "--out",
+        help="Archivo de salida. Por defecto data/properties.js "
+        "para la demo y data/properties.local.js para el resto.",
+    )
+    ap.add_argument(
+        "--grid",
+        action="store_true",
+        help="Regenera también data/grid.js desde los GeoJSON crudos.",
+    )
+    ap.add_argument(
+        "--download-grid",
+        action="store_true",
+        help="Descarga la red eléctrica del WFS oficial y regenera grid.js.",
+    )
+    args = ap.parse_args(argv)
+
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except Exception:  # noqa: BLE001
+            pass
+
+    os.makedirs(DATA, exist_ok=True)
+    if args.download_grid:
+        download_grid()
+    if args.grid or args.download_grid:
+        build_grid()
+
+    patterns = args.results or [DEMO_RESULTS]
+    is_demo = patterns == [DEMO_RESULTS]
+    out = args.out or (PUBLIC_OUT if is_demo else LOCAL_OUT)
+    if not is_demo and os.path.abspath(out) == os.path.abspath(PUBLIC_OUT):
+        print(
+            "Aviso: estás escribiendo datos propios en properties.js, que está "
+            "versionado. Revisa el diff antes de hacer commit."
+        )
+    build_properties(patterns, out)
+    print("OK")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

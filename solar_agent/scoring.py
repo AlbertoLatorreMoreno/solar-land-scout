@@ -1,0 +1,490 @@
+"""Motor de puntuación de viabilidad.
+
+Combina los criterios investigados (superficie, pendiente, irradiación,
+distancia a red eléctrica oficial, espacios protegidos oficiales y contexto)
+en una puntuación ponderada 0-100 y emite un veredicto.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import replace
+
+from .geo.context import get_context
+from .geo.geolocate import geolocate_listing
+from .geo.grid import get_grid
+from .geo.irradiation import get_pv_yield
+from .geo.protected import get_protected
+from .geo.terrain import get_slope
+from .models import PRECISION_EXACT, CriterionScore, Parcel, ViabilityResult, from_source_label
+
+log = logging.getLogger(__name__)
+
+
+def _lerp_score(value, good, bad):
+    """Interpola 100..0 linealmente entre 'good' y 'bad'."""
+    if good < bad:  # menor es mejor
+        if value <= good:
+            return 100.0
+        if value >= bad:
+            return 0.0
+        return 100.0 * (bad - value) / (bad - good)
+    else:  # mayor es mejor
+        if value >= good:
+            return 100.0
+        if value <= bad:
+            return 0.0
+        return 100.0 * (value - bad) / (good - bad)
+
+
+# ── Criterios individuales ──────────────────────────────────────
+
+
+def score_surface(parcel: Parcel, cfg: dict) -> tuple[CriterionScore, float | None]:
+    plant = cfg["plant"]
+    ideal_ha = cfg["thresholds"]["surface"]["ideal_ha"]
+    ha_per_mw = plant["ha_per_mw"]
+    min_mw = plant["min_mw"]
+    ha = parcel.size_ha
+    if ha is None:
+        return CriterionScore(
+            "Superficie", 50.0, None, "ha", "No disponible: el anuncio no indica la superficie"
+        ), None
+    potential_mw = ha / ha_per_mw
+    min_ha = min_mw * ha_per_mw
+    meta = {"ha": round(ha, 2), "potential_mw": round(potential_mw, 2), "ha_per_mw": ha_per_mw}
+    if ha < min_ha:
+        score = _lerp_score(ha, min_ha, 0) * 0.5
+        hard = ha < (min_ha * 0.5)
+        detail = f"{ha:.1f} ha → ~{potential_mw:.1f} MW (insuficiente, mín {min_ha:.0f} ha)"
+        return CriterionScore(
+            "Superficie", round(score, 1), round(ha, 1), "ha", detail, hard_fail=hard, meta=meta
+        ), potential_mw
+    # De min_ha (umbral viable) a ideal_ha: 50 → 100. Arranca en 50 para
+    # enlazar de forma continua con la rama < min_ha (que tiende a 50⁻) y
+    # evitar que la parcela de tamaño mínimo (1 MW) puntúe 0.
+    score = 50.0 + 0.5 * _lerp_score(ha, ideal_ha, min_ha)
+    detail = f"{ha:.1f} ha → ~{potential_mw:.1f} MW potenciales"
+    return CriterionScore(
+        "Superficie", round(score, 1), round(ha, 1), "ha", detail, meta=meta
+    ), potential_mw
+
+
+def score_slope(slope_res: dict, cfg: dict) -> CriterionScore:
+    """Puntúa la pendiente con tramos calibrados según el informe técnico:
+    ≤5% óptima · ≤15% aceptable · 15-25% construible con sobrecoste ·
+    25-30% sobrecoste alto · >30% (~17°) inviable -> descarte."""
+    th = cfg["thresholds"]["slope"]
+    if not slope_res.get("ok"):
+        return CriterionScore(
+            "Pendiente", 50.0, None, "%", f"No disponible ({slope_res.get('error', '')[:40]})"
+        )
+    slope = slope_res["slope_pct"]
+    exc = th["excellent_pct"]
+    acc = th["acceptable_pct"]
+    rev = th.get("review_pct", (acc + th["max_pct"]) / 2)
+    mx = th["max_pct"]
+    if slope <= exc:
+        score, q = 100.0, "óptima"
+    elif slope <= acc:
+        score = 100 - 30 * (slope - exc) / (acc - exc)
+        q = "aceptable"
+    elif slope <= rev:
+        score = 70 - 40 * (slope - acc) / (rev - acc)
+        q = "elevada (construible con sobrecoste de explanación)"
+    elif slope <= mx:
+        score = 30 - 30 * (slope - rev) / (mx - rev)
+        q = "fuerte (sobrecoste alto)"
+    else:
+        score, q = 0.0, "muy elevada — inviable"
+    hard = slope > mx
+    detail = f"{slope:.1f}% (elev. {slope_res['elevation_m']} m) — {q}"
+    return CriterionScore(
+        "Pendiente",
+        round(score, 1),
+        slope,
+        "%",
+        detail,
+        hard_fail=hard,
+        source="Open-Meteo (modelo de elevación)",
+        meta={"elevation_m": slope_res["elevation_m"], "sobrecoste": acc < slope <= mx},
+    )
+
+
+def score_irradiation(parcel: Parcel, cfg: dict) -> CriterionScore:
+    ref = cfg["thresholds"]["irradiation"]["ref_kwh_kwp_year"]
+    res = get_pv_yield(parcel.lat, parcel.lon, cfg)
+    if not res.get("ok"):
+        return CriterionScore(
+            "Irradiación", 60.0, None, "kWh/kWp", f"No disponible ({res.get('error', '')[:40]})"
+        )
+    sy = res["specific_yield"]
+    score = _lerp_score(sy, ref, ref * 0.7)
+    detail = f"{sy:.0f} kWh/kWp/año (irrad. plano {res['plane_irradiation']:.0f} kWh/m²)"
+    return CriterionScore(
+        "Irradiación",
+        round(score, 1),
+        round(sy, 0),
+        "kWh/kWp",
+        detail,
+        source="PVGIS (Comisión Europea)",
+        meta={"plane_irradiation": round(res["plane_irradiation"])},
+    )
+
+
+def score_grid(parcel: Parcel, cfg: dict) -> CriterionScore:
+    th = cfg["thresholds"]["grid"]
+    res = get_grid(parcel.lat, parcel.lon, cfg)
+    if not res.get("ok"):
+        return CriterionScore(
+            "Conexión a red", 50.0, None, "km", f"No disponible ({res.get('error', '')[:40]})"
+        )
+    sub = res.get("substation_km")
+    line = res.get("powerline_km")
+    source = res.get("source", "")
+    if sub is None and line is None:
+        return CriterionScore(
+            "Conexión a red",
+            10.0,
+            None,
+            "km",
+            "Sin infraestructura eléctrica localizada",
+            source=source,
+        )
+    dist = sub if sub is not None else line
+    what = "subestación" if sub is not None else "línea eléctrica"
+    score = _lerp_score(dist, th["excellent_km"], th["max_km"])
+    hard = dist > th["max_km"]
+    name = res.get("substation_name", "")
+    volt = res.get("substation_voltage", "")
+    tag = f" «{name}»" if name else ""
+    tag += f" {volt}" if volt else ""
+    extra = f"; línea a {line:.1f} km" if (line is not None and sub is not None) else ""
+    detail = f"{what}{tag} a {dist:.1f} km{extra}"
+    detail += (
+        " — dentro del límite económico (5 km)"
+        if dist <= th["acceptable_km"]
+        else " — supera el límite económico recomendado"
+    )
+    return CriterionScore(
+        "Conexión a red",
+        round(score, 1),
+        round(dist, 1),
+        "km",
+        detail,
+        hard_fail=hard,
+        source=source,
+        meta={
+            "substation_name": name,
+            "voltage": volt,
+            "owner": res.get("substation_owner", ""),
+            "powerline_km": line,
+        },
+    )
+
+
+def score_protected(parcel: Parcel, cfg: dict, prot: dict) -> CriterionScore:
+    if not prot.get("ok"):
+        return CriterionScore(
+            "Espacios protegidos", 50.0, None, "", f"No disponible ({prot.get('error', '')[:40]})"
+        )
+    source = prot.get("source", "")
+    name = prot.get("name", "")
+    code = prot.get("code", "")
+    ptype = prot.get("type", "")
+    label = name + (f" [{code}]" if code else "")
+    if prot.get("inside"):
+        detail = f"⛔ DENTRO de Red Natura: {label} — {ptype}"
+        return CriterionScore(
+            "Espacios protegidos",
+            0.0,
+            None,
+            "",
+            detail,
+            hard_fail=True,
+            source=source,
+            meta={"name": name, "code": code, "type": ptype, "status": "dentro"},
+        )
+    if prot.get("nearby"):
+        buf = cfg["thresholds"]["protected"]["buffer_m"]
+        detail = f"⚠ Espacio protegido a < {buf / 1000:.0f} km: {label} — {ptype}"
+        return CriterionScore(
+            "Espacios protegidos",
+            35.0,
+            None,
+            "",
+            detail,
+            source=source,
+            meta={"name": name, "code": code, "type": ptype, "status": "cercano"},
+        )
+    detail = "Sin Red Natura/espacios protegidos en el radio de alerta"
+    return CriterionScore(
+        "Espacios protegidos", 100.0, None, "", detail, source=source, meta={"status": "limpio"}
+    )
+
+
+def score_access(parcel: Parcel, cfg: dict, context: dict) -> CriterionScore:
+    th = cfg["thresholds"]["urban"]
+    if not context.get("ok"):
+        return CriterionScore("Acceso / núcleos", 50.0, None, "km", "No disponible")
+    urban_km = context.get("urban_km")
+    name = context.get("urban_name") or ""
+    river_km = context.get("river_km")
+    meta = {"urban_name": name, "river_km": river_km}
+    if urban_km is None:
+        return CriterionScore(
+            "Acceso / núcleos",
+            40.0,
+            None,
+            "km",
+            "Sin núcleos urbanos próximos (acceso dudoso)",
+            meta=meta,
+        )
+    min_km = th["min_distance_m"] / 1000.0
+    if urban_km < min_km:
+        detail = f"Muy pegado a {name} ({urban_km * 1000:.0f} m)"
+        score = 50.0
+    else:
+        score = _lerp_score(urban_km, min_km + 1.0, th["max_useful_km"])
+        detail = f"Núcleo más cercano: {name} a {urban_km:.1f} km"
+    if river_km is not None and river_km < 0.2:
+        detail += f"; ⚠ cauce a {river_km * 1000:.0f} m"
+        score = min(score, 75.0)
+    return CriterionScore(
+        "Acceso / núcleos",
+        round(score, 1),
+        round(urban_km, 1),
+        "km",
+        detail,
+        source="OpenStreetMap",
+        meta=meta,
+    )
+
+
+def score_flood(parcel: Parcel, cfg: dict, slope_res: dict, context: dict) -> CriterionScore:
+    """Inundabilidad (proxy): un cauce cercano sobre terreno llano sugiere
+    llanura de inundación. Confirmación autoritativa: SNCZI (MITECO).
+
+    Reutiliza datos ya obtenidos (distancia a cauce del contexto + pendiente),
+    sin llamadas de red adicionales.
+    """
+    th = cfg["thresholds"].get("flood", {})
+    high_m = th.get("river_high_m", 250)
+    med_m = th.get("river_med_m", 700)
+    flat = th.get("flat_slope_pct", 4)
+    src = "OSM/Open-Meteo (proxy) — confirmar en SNCZI (MITECO)"
+    if not context.get("ok"):
+        # Sin datos de cauces NO se puede afirmar que el riesgo sea bajo: antes
+        # un fallo de Overpass puntuaba 100 («sin cauces») y maquillaba el score.
+        return CriterionScore(
+            "Inundabilidad",
+            50.0,
+            None,
+            "",
+            f"No disponible ({context.get('error', '')[:40]})",
+            source=src,
+        )
+    slope = slope_res.get("slope_pct") if slope_res.get("ok") else None
+    river_km = context.get("river_km")
+    if river_km is None:
+        return CriterionScore(
+            "Inundabilidad",
+            100.0,
+            None,
+            "",
+            "Sin cauces cartografiados en el entorno — riesgo bajo",
+            source=src,
+            meta={"river_m": None},
+        )
+    river_m = river_km * 1000
+    if slope is not None and river_m < high_m and slope < flat:
+        return CriterionScore(
+            "Inundabilidad",
+            15.0,
+            round(river_m),
+            "m",
+            f"⚠ Cauce a {river_m:.0f} m en terreno llano ({slope:.1f}%): "
+            "posible llanura de inundación — verificar en SNCZI",
+            source=src,
+            meta={"river_m": round(river_m)},
+        )
+    if river_m < med_m and (slope is None or slope < flat + 3):
+        return CriterionScore(
+            "Inundabilidad",
+            50.0,
+            round(river_m),
+            "m",
+            f"Cauce a {river_m:.0f} m: riesgo moderado — verificar en SNCZI",
+            source=src,
+            meta={"river_m": round(river_m)},
+        )
+    return CriterionScore(
+        "Inundabilidad",
+        90.0,
+        round(river_m),
+        "m",
+        f"Cauce a {river_m:.0f} m: riesgo bajo",
+        source=src,
+        meta={"river_m": round(river_m)},
+    )
+
+
+# ── Orquestador ─────────────────────────────────────────────────
+
+
+def evaluate_parcel(parcel: Parcel, cfg: dict) -> ViabilityResult:
+    """Evalúa una parcela contra todos los criterios."""
+    weights = cfg["weights"]
+    result = ViabilityResult(parcel=parcel)
+
+    prot = get_protected(parcel.lat, parcel.lon, cfg)
+    context = get_context(parcel.lat, parcel.lon, cfg)
+    # La pendiente se calcula una sola vez y se reutiliza en inundabilidad.
+    slope_res = get_slope(parcel.lat, parcel.lon, cfg)
+
+    surf_c, potential_mw = score_surface(parcel, cfg)
+    result.potential_mw = round(potential_mw, 1) if potential_mw else None
+
+    result.criteria = [
+        surf_c,
+        score_slope(slope_res, cfg),
+        score_irradiation(parcel, cfg),
+        score_grid(parcel, cfg),
+        score_protected(parcel, cfg, prot),
+        score_access(parcel, cfg, context),
+        score_flood(parcel, cfg, slope_res, context),
+    ]
+
+    wmap = {
+        "Superficie": weights["surface"],
+        "Pendiente": weights["slope"],
+        "Irradiación": weights["irradiation"],
+        "Conexión a red": weights["grid_distance"],
+        "Espacios protegidos": weights["protected_area"],
+        "Acceso / núcleos": weights["access_urban"],
+        "Inundabilidad": weights.get("flood", 0.0),
+    }
+    # Normalización defensiva: el resultado es 0-100 aunque los pesos no
+    # sumen exactamente 1.0 (p.ej. si se editan a mano en config.yaml).
+    wsum = sum(wmap.get(c.name, 0.0) for c in result.criteria) or 1.0
+    total = sum(c.score * wmap.get(c.name, 0.0) for c in result.criteria) / wsum
+    result.overall_score = round(total, 1)
+
+    # ── Avisos informativos (no afectan a la puntuación) ──────────
+    # 1) Pendiente en el tramo de sobrecoste.
+    for c in result.criteria:
+        if c.name == "Pendiente" and c.meta.get("sobrecoste"):
+            result.notes.append(
+                "Pendiente 15-30%: construible pero con sobrecoste de explanación/estructura."
+            )
+    # 2) Disparador legal <3 km a núcleo (Instrucción 1/2025).
+    if context.get("ok") and context.get("urban_km") is not None:
+        trig = cfg["thresholds"]["urban"].get("legal_trigger_km", 3)
+        if context["urban_km"] < trig:
+            result.notes.append(
+                f"A {context['urban_km']:.1f} km de {context.get('urban_name') or 'un núcleo'} "
+                f"(<{trig} km): activa evaluación de incidencia territorial (Instrucción 1/2025)."
+            )
+    # 3) Vía pecuaria cercana (OSM, cobertura parcial; confirmar en REVPA).
+    #    Sale de la misma consulta Overpass que el contexto: sin llamadas extra
+    #    (antes se pedía aparte y, si Overpass fallaba, se reintentaba dos veces).
+    if context.get("ok") and context.get("via_m") is not None:
+        nm = f" «{context['via_name']}»" if context.get("via_name") else ""
+        result.notes.append(
+            f"Posible vía pecuaria{nm} a ~{context['via_m']} m (OSM): dominio público con "
+            "servidumbre de paso — confirmar en REVPA."
+        )
+
+    # Aviso de completitud: criterios sin datos reales (puntuación neutral).
+    missing = [c.name for c in result.criteria if c.detail.startswith("No disponible")]
+    if missing:
+        result.notes.append(
+            "Fiabilidad reducida — sin datos en: "
+            + ", ".join(missing)
+            + " (se usó puntuación neutral)"
+        )
+
+    v = cfg["verdict"]
+    hard_fail = any(c.hard_fail for c in result.criteria)
+    if hard_fail:
+        result.verdict = "DESCARTAR"
+        for c in result.criteria:
+            if c.hard_fail:
+                result.notes.append(f"Descarte automático por {c.name}: {c.detail}")
+    elif result.overall_score >= v["viable_min_score"]:
+        if missing and v.get("require_complete_data", True):
+            # Un VIABLE debe estar respaldado por datos reales en TODOS los
+            # criterios: con huecos (puntuación neutral) se queda en REVISAR.
+            result.verdict = "REVISAR"
+            result.notes.append(
+                f"Score de VIABLE ({result.overall_score}) con datos incompletos: "
+                "se marca REVISAR hasta disponer de todos los criterios."
+            )
+        else:
+            result.verdict = "VIABLE"
+    elif result.overall_score >= v["review_min_score"]:
+        result.verdict = "REVISAR"
+    else:
+        result.verdict = "DESCARTAR"
+    return result
+
+
+def refine_with_geolocation(result: ViabilityResult, cfg: dict) -> ViabilityResult:
+    """Afina la ubicación de la parcela cuando importa.
+
+    Los portales geocodifican al municipio/paraje, no a la parcela; eso falsea
+    justo pendiente y distancia a red. Solo cuando merece la pena —parcela
+    prometedora (score ≥ umbral) o descartada por pendiente— se intenta obtener
+    la coordenada REAL del anuncio (referencia catastral / polígono-parcela vía
+    Catastro). Si se consigue y difiere, se RE-EVALÚA en la parcela real; si no,
+    se conservan las coordenadas aproximadas del anuncio con una nota.
+    """
+    g = cfg.get("geolocate", {})
+    if not g.get("enabled", True):
+        return result
+    p = result.parcel
+    if p.coord_precision == PRECISION_EXACT:
+        return result  # la coordenada ya es la de la parcela real
+    src_from = from_source_label(getattr(p, "source", ""))
+    min_score = g.get("min_score", cfg["verdict"]["viable_min_score"])
+    score_trigger = result.overall_score >= min_score
+    slope_fail = g.get("on_slope_hardfail", True) and any(
+        c.name == "Pendiente" and c.hard_fail for c in result.criteria
+    )
+    if not (score_trigger or slope_fail):
+        return result  # no merece la llamada
+
+    if not (p.ref_catastral or p.description or p.images):
+        result.notes.append(
+            "📍 No se pudo verificar la ubicación: el anuncio no aporta "
+            f"descripción ni referencia catastral (coordenadas aproximadas "
+            f"{src_from}; pendiente/red no garantizadas)."
+        )
+        return result
+
+    why = "score alto" if score_trigger else "descarte por pendiente"
+    log.info("Afinando ubicación de %s (%s)…", p.id, why)
+    loc = geolocate_listing(
+        p, cfg, description=p.description, ref_catastral=p.ref_catastral, images=p.images or None
+    )
+    if not loc.get("ok"):
+        result.notes.append("📍 " + loc["message"])
+        return result
+
+    moved = loc.get("moved_km") or 0.0
+    ref = f" (RC {loc['ref_catastral']})" if loc.get("ref_catastral") else ""
+    if moved < 0.1:
+        result.notes.append(f"📍 Ubicación confirmada por {loc['source']}{ref}.")
+        return result
+
+    # Re-evaluar pendiente, red y demás sobre la coordenada real.
+    p2 = replace(p, lat=loc["lat"], lon=loc["lon"], coord_precision=PRECISION_EXACT)
+    r2 = evaluate_parcel(p2, cfg)
+    r2.notes.insert(
+        0,
+        f"📍 Coordenadas afinadas con {loc['source']}{ref}: parcela real a "
+        f"{moved:.1f} km de la posición original {src_from}. Pendiente y "
+        f"distancia a red recalculadas sobre la parcela real (con coords "
+        f"aproximadas el veredicto era {result.verdict} {result.overall_score}/100).",
+    )
+    return r2

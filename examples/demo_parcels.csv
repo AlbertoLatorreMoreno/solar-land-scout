@@ -1,0 +1,16 @@
+id,title,lat,lon,size_m2,price_eur,municipality,url,precision,source
+demo-01,Parcela demo · Vega de Antequera,37.0350,-4.6200,180000,162000,Antequera,,exacta,demo
+demo-02,Parcela demo · Llanos de Mollina,37.1180,-4.6650,145000,116000,Mollina,,exacta,demo
+demo-03,Parcela demo · Campiña de Humilladero,37.1050,-4.7000,95000,80750,Humilladero,,exacta,demo
+demo-04,Parcela demo · Laguna de Fuente de Piedra,37.1050,-4.7600,120000,96000,Fuente de Piedra,,exacta,demo
+demo-05,Parcela demo · Secano de Campillos,37.0486,-4.8636,95000,71250,Campillos,,exacta,demo
+demo-06,Parcela demo · Cerros de Sierra de Yeguas,37.1250,-4.8700,210000,147000,Sierra de Yeguas,,exacta,demo
+demo-07,Parcela demo · Campiña de Teba,36.9900,-4.9300,130000,91000,Teba,,exacta,demo
+demo-08,Parcela demo · Meseta de Ronda,36.7800,-5.2000,75000,90000,Ronda,,exacta,demo
+demo-09,Parcela demo · Valle del Guadalhorce,36.7700,-4.6900,60000,108000,Cártama,,exacta,demo
+demo-10,Parcela demo · Vega de Coín,36.6600,-4.7600,48000,105600,Coín,,exacta,demo
+demo-11,Parcela demo · Sierra de las Nieves,36.6900,-4.9800,250000,125000,Yunquera,,exacta,demo
+demo-12,Parcela demo · Montes de Málaga,36.8000,-4.4000,160000,96000,Málaga,,exacta,demo
+demo-13,Parcela demo · Lomas de la Axarquía,36.8300,-4.1000,90000,81000,Vélez-Málaga,,exacta,demo
+demo-14,Parcela demo · Llanos de Archidona,37.1000,-4.4000,140000,119000,Archidona,,exacta,demo
+demo-15,Parcela demo · Huerta pequeña en Alhaurín,36.6400,-4.7000,12000,36000,Alhaurín el Grande,,exacta,demo

@@ -1,0 +1,40 @@
+# ── Private data: NEVER commit ───────────────────────────────────
+# Scraped listings, personal notes, business plans and the June-2026
+# snapshot of the original project live here.
+_privado/
+.env
+
+# ── Local outputs of the pipeline ────────────────────────────────
+.cache/
+output/
+resultados*.csv
+resultados*.json
+dashboard*.html
+*.log
+
+# Webapp: local/private builds and raw WFS downloads
+webapp/data/properties.local.js
+webapp/data/geo_overrides.json
+webapp/data/*_raw.json
+
+# ── Python ───────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+build/
+dist/
+.venv/
+venv/
+
+# ── Editors / OS / local tooling ─────────────────────────────────
+.claude/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

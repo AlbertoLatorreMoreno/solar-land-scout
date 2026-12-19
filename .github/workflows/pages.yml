@@ -1,0 +1,48 @@
+name: Demo en GitHub Pages
+
+# Publica la webapp estática (solo la demo pública: parcelas ficticias +
+# red eléctrica oficial). Requiere Settings › Pages › Source: «GitHub Actions».
+on:
+  push:
+    branches: [main]
+    paths:
+      - "webapp/index.html"
+      - "webapp/css/**"
+      - "webapp/js/**"
+      - "webapp/data/grid.js"
+      - "webapp/data/properties.js"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Preparar el sitio (solo archivos estáticos de la demo)
+        run: |
+          mkdir -p _site/data
+          cp -r webapp/index.html webapp/css webapp/js _site/
+          cp webapp/data/grid.js webapp/data/properties.js _site/data/
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

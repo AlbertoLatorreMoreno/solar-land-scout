@@ -1,0 +1,143 @@
+# ╔══════════════════════════════════════════════════════════════╗
+# ║  Configuración del agente de viabilidad de terrenos para       ║
+# ║  plantas fotovoltaicas (Andalucía) — valores por defecto        ║
+# ╚══════════════════════════════════════════════════════════════╝
+# Para usar otra configuración: copia este archivo y pásalo con
+#   solar-agent --config mi_config.yaml ...
+# o define la variable de entorno SOLAR_AGENT_CONFIG.
+
+# ── Zona de análisis ────────────────────────────────────────────
+region:
+  province: "malaga"       # clave de provincia andaluza (fuente Subastas BOE)
+
+# ── Características de la planta a evaluar ───────────────────────
+plant:
+  min_mw: 1                # potencia mínima objetivo
+  max_mw: 50               # potencia máxima objetivo
+  ha_per_mw: 2.0           # ratio suelo/potencia (estructura fija ~2 ha/MW)
+  # Inclinación y orientación de los paneles usadas para PVGIS:
+  panel_tilt_deg: 30
+  panel_azimuth_deg: 0     # 0 = sur
+  system_loss_pct: 14
+
+# ── Umbrales de los criterios de viabilidad ─────────────────────
+thresholds:
+  surface:
+    # superficie (ha) que da puntuación máxima
+    ideal_ha: 10           # ~5 MW con ratio 2 ha/MW
+  slope:
+    # Recalibrado según informe técnico: el montaje fijo admite hasta ~15-17°
+    # (≈27-30%) con sobrecoste; sólo >30% es realmente inviable. Antes el corte
+    # duro estaba en 15%, lo que descartaba parcelas construibles.
+    excellent_pct: 5       # <= 5%  -> óptima (100)
+    acceptable_pct: 15     # <= 15% (~8.5°) -> aceptable (estructura fija sin sobrecoste relevante)
+    review_pct: 25         # 15-25% -> construible con sobrecoste de explanación (REVISAR)
+    max_pct: 30            # > 30% (~17°) -> inviable, descarte automático
+  grid:
+    excellent_km: 2        # <= 2 km a subestación/línea -> óptimo
+    acceptable_km: 5       # <= 5 km -> aceptable (límite económico)
+    max_km: 10             # > 10 km -> muy penalizado
+  irradiation:
+    ref_kwh_kwp_year: 1750 # producción específica de referencia (Málaga)
+  urban:
+    min_distance_m: 500    # demasiado pegado a casco urbano penaliza
+    legal_trigger_km: 3    # <3 km a núcleo -> activa incidencia territorial (Instrucción 1/2025)
+    max_useful_km: 15      # más lejos = peor acceso/servicios
+  protected:
+    buffer_m: 1000         # radio de alerta de espacios protegidos
+  flood:
+    # Proxy de inundabilidad (OSM cauces + llaneza). Confirmar en SNCZI (MITECO).
+    river_high_m: 250      # cauce a <250 m + terreno llano -> riesgo alto (llanura de inundación)
+    river_med_m: 700       # cauce a <700 m -> riesgo moderado
+    flat_slope_pct: 4      # umbral de "llano" para sospechar inundabilidad
+
+# ── Pesos de cada criterio (deben sumar 1.0) ────────────────────
+weights:
+  surface: 0.18
+  slope: 0.15
+  irradiation: 0.12        # en Andalucía la irradiación apenas discrimina (todo es alto)
+  grid_distance: 0.24      # factor económico más crítico
+  protected_area: 0.14
+  access_urban: 0.07
+  flood: 0.10              # inundabilidad (nuevo, según informe)
+
+# ── Veredicto final ─────────────────────────────────────────────
+verdict:
+  viable_min_score: 70     # >= 70 -> VIABLE
+  review_min_score: 45     # 45-69 -> REVISAR ; < 45 -> DESCARTAR
+  # Un VIABLE exige datos reales en todos los criterios: si alguno falló
+  # (puntuación neutral), la parcela se queda en REVISAR.
+  require_complete_data: true
+
+# ── Selección de proveedores de datos ───────────────────────────
+providers:
+  protected: "official"    # official (EEA Red Natura 2000) | osm
+  grid: "official"         # official (Agencia Andaluza Energía) | osm
+  # Distancia a líneas eléctricas (OSM): solo informativa (no se puntúa) y
+  # añade una consulta Overpass lenta por parcela. Desactivada por defecto.
+  include_powerlines: false
+
+# ── Geolocalización real de la parcela (Catastro) ───────────────
+# Los portales no suelen dar la coordenada exacta del terreno (la geocodifican
+# al municipio/paraje). Cuando un terreno es prometedor o lo descarta la
+# pendiente, se intenta afinar con la referencia catastral / polígono-parcela
+# del anuncio vía Catastro, y se re-evalúa pendiente y distancia a red.
+# Las filas con `precision: exacta` en el CSV no se re-localizan.
+geolocate:
+  enabled: true
+  min_score: 70            # dispara verificación si score >= (todos los VIABLE)
+  on_slope_hardfail: true  # y también si la parcela se descarta por pendiente
+  province: "MALAGA"       # provincia por defecto para polígono/parcela (DNPPP)
+  # Lectura de la referencia catastral / mapa en las FOTOS y PLANOS del anuncio
+  # por VISIÓN (Claude). Solo se usa si el texto no trae RC ni el OCR la
+  # encuentra. Es de PAGO, así que viene desactivada: actívala solo si tienes
+  # el extra `vision` instalado y ANTHROPIC_API_KEY (si faltan, se omite).
+  # Ajustes pensados para gastar lo mínimo en tokens:
+  enable_vision: false
+  vision_model: "claude-haiku-4-5"  # modelo pequeño y económico
+  vision_max_images: 3              # menos imágenes = menos tokens (la RC suele estar en 1)
+  vision_max_edge_px: 1024          # reescala las imágenes; coste ≈ ancho×alto/750 tokens
+  # OCR local GRATIS (0 tokens). Se intenta ANTES que la visión de pago. Si no
+  # está el binario Tesseract instalado, se omite solo y se usa la visión.
+  enable_ocr: true
+  # (opcional) si la autodetección del binario/idioma falla, fíjalos a mano:
+  # tesseract_cmd: "C:\\Program Files\\Tesseract-OCR\\tesseract.exe"
+  # tesseract_lang: "eng"   # solo 'eng' instalado; añade 'spa' para tildes
+
+# ── APIs externas (todas gratuitas y sin clave) ─────────────────
+apis:
+  pvgis_base: "https://re.jrc.ec.europa.eu/api/v5_2/PVcalc"
+  elevation_base: "https://api.open-meteo.com/v1/elevation"
+  # Espejos públicos de Overpass (OpenStreetMap), en orden de preferencia. Si
+  # uno falla (timeout o error), baja al final de la cola en esa ejecución.
+  overpass_mirrors:
+    - "https://overpass-api.de/api/interpreter"
+    - "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+    - "https://overpass.kumi.systems/api/interpreter"
+    - "https://overpass.private.coffee/api/interpreter"
+  nominatim_base: "https://nominatim.openstreetmap.org/search"
+  nominatim_reverse: "https://nominatim.openstreetmap.org/reverse"
+  # Subastas judiciales y administrativas del BOE (fuente pública de terrenos).
+  boe_subastas_base: "https://subastas.boe.es/"
+  # Datos oficiales:
+  natura_eea_base: "https://bio.discomap.eea.europa.eu/arcgis/rest/services/ProtectedSites/Natura2000Sites/MapServer"
+  substations_wfs_base: "https://www.agenciaandaluzadelaenergia.es/mapwms/wfs"
+  substations_layer: "MIEA:subestaciones"
+  # Catastro (OVC) para geolocalizar la parcela real desde el anuncio. Gratis,
+  # sin clave. CPMRC: referencia catastral → coords; DNPPP: polígono/parcela → RC.
+  catastro_cpmrc: "http://ovc.catastro.meh.es/ovcservweb/OVCSWLocalizacionRC/OVCCoordenadas.asmx/Consulta_CPMRC"
+  catastro_dnppp: "http://ovc.catastro.meh.es/ovcservweb/OVCSWLocalizacionRC/OVCCallejero.asmx/Consulta_DNPPP"
+  # Inundabilidad: visor/capa oficial SNCZI (MITECO) para CONFIRMACIÓN MANUAL.
+  # El WMS no es accesible de forma fiable server-side, por lo que el criterio
+  # usa un proxy automático (OSM cauces + llaneza del terreno).
+  snczi_viewer: "https://sig.mapama.gob.es/snczi/"
+  # Caché en disco:
+  cache_dir: ".cache"
+  cache_ttl_days: 30
+  request_timeout_s: 45
+  # Timeout de Overpass. Algunos espejos sanos tardan ~25-30 s en responder
+  # una consulta normal; uno que cuelga solo cuesta esta espera una vez por
+  # ejecución, porque después pasa al final de la cola de espejos.
+  overpass_timeout_s: 60
+  # Identificación ante los servicios públicos (política de uso de Nominatim).
+  user_agent: "solar-land-agent/2.1 (open-source PV site screening)"

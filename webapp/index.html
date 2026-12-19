@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solar Land Scout · Andalucía — viabilidad fotovoltaica</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='34' fill='%23f59e0b'/%3E%3Cpath d='M54 22 38 54h12l-6 24 22-36H52z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <svg class="brand-logo" viewBox="0 0 100 100" aria-hidden="true">
+      <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#06b6d4"/><stop offset="1" stop-color="#6366f1"/>
+      </linearGradient></defs>
+      <circle cx="50" cy="50" r="40" fill="url(#lg)"/>
+      <path d="M56 18 36 56h14l-8 28 26-42H54z" fill="#fff"/>
+    </svg>
+    <div>
+      <h1>Solar Land Scout</h1>
+      <p>Terrenos fotovoltaicos · Andalucía</p>
+    </div>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" id="tab-map" role="tab" aria-selected="true">
+      <svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Zm0 2.2 6 2v9.6l-6-2V6.2Z"/></svg>
+      Mapa
+    </button>
+    <button class="tab" id="tab-list" role="tab" aria-selected="false">
+      <svg viewBox="0 0 24 24"><path d="M4 6h2v2H4V6Zm4 0h12v2H8V6ZM4 11h2v2H4v-2Zm4 0h12v2H8v-2ZM4 16h2v2H4v-2Zm4 0h12v2H8v-2Z"/></svg>
+      Listado
+    </button>
+  </nav>
+</header>
+
+<div class="demo-banner" id="demo-banner" role="note" hidden>
+  <span>🧪 <b>Demo:</b> parcelas ficticias evaluadas por el agente con datos oficiales reales
+  (red eléctrica, Red Natura 2000, PVGIS, pendiente). No son terrenos en venta.</span>
+</div>
+
+<main class="content">
+
+  <!-- ───────── Vista MAPA ───────── -->
+  <section id="view-map" class="view active">
+    <div id="map" aria-label="Mapa de Andalucía con la red eléctrica y las propiedades"></div>
+
+    <div class="map-panel" id="layers-panel">
+      <div class="map-panel-head">
+        <h3>Red eléctrica andaluza</h3>
+        <span class="badge-src" title="WFS oficial de la Agencia Andaluza de la Energía (visor MapMiea)">oficial 🏛️</span>
+      </div>
+      <div id="layer-toggles"></div>
+      <div class="map-panel-sep"></div>
+      <div class="map-panel-head"><h3>Propiedades</h3></div>
+      <div id="verdict-legend"></div>
+    </div>
+
+    <div class="map-actions">
+      <button class="chip-btn" id="btn-fit-andalucia">Andalucía</button>
+      <button class="chip-btn" id="btn-fit-props">Propiedades</button>
+    </div>
+
+    <div class="map-filter" id="map-filter">
+      <button class="map-filter-toggle" id="mf-toggle">
+        <svg viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8L3 5Z"/></svg>
+        Filtros <span class="mf-count" id="mf-count"></span>
+        <span class="mf-caret" id="mf-caret">▾</span>
+      </button>
+      <div class="map-filter-body" id="mf-body" hidden>
+        <div class="verdict-chips" id="mf-verdicts"></div>
+        <select id="mf-muni"><option value="">Todos los municipios</option></select>
+        <select id="mf-source"><option value="">Todos los orígenes</option></select>
+        <label class="range-field">Score ≥
+          <input type="range" id="mf-score" min="0" max="100" step="5" value="0">
+          <output id="mf-score-out">0</output>
+        </label>
+        <label class="num-field">Precio máx. €
+          <input type="number" id="mf-price" min="0" step="10000" placeholder="—">
+        </label>
+        <label class="num-field">€/m² máx.
+          <input type="number" id="mf-pricem2" min="0" step="0.1" placeholder="—">
+        </label>
+        <label class="num-field">Superficie mín. ha
+          <input type="number" id="mf-ha" min="0" step="1" placeholder="—">
+        </label>
+        <label class="num-field">Dist. red máx. km
+          <input type="number" id="mf-grid" min="0" step="1" placeholder="—">
+        </label>
+        <button class="chip-btn ghost" id="mf-reset">Restablecer filtros</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────── Vista LISTADO ───────── -->
+  <section id="view-list" class="view">
+    <div class="list-wrap">
+      <div class="toolbar">
+        <div class="toolbar-row">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24"><path d="M10 4a6 6 0 1 1 0 12 6 6 0 0 1 0-12Zm0-2a8 8 0 1 0 4.9 14.3l4.4 4.4 1.4-1.4-4.4-4.4A8 8 0 0 0 10 2Z"/></svg>
+            <input type="search" id="f-search" placeholder="Buscar por título, municipio o id…" autocomplete="off">
+          </div>
+          <div class="verdict-chips" id="f-verdicts"></div>
+          <select id="f-muni"><option value="">Todos los municipios</option></select>
+          <select id="f-source"><option value="">Todos los orígenes</option></select>
+          <label class="sort-field">Ordenar
+            <select id="f-sort" title="Ordenar el listado">
+              <option value="score:desc">Score ↓</option>
+              <option value="score:asc">Score ↑</option>
+              <option value="price_eur:asc">Precio ↑</option>
+              <option value="price_eur:desc">Precio ↓</option>
+              <option value="price_m2:asc">€/m² ↑</option>
+              <option value="size_ha:desc">Superficie ↓</option>
+              <option value="mw:desc">MW ↓</option>
+              <option value="grid_km:asc">Dist. red ↑</option>
+              <option value="slope_pct:asc">Pendiente ↑</option>
+            </select>
+          </label>
+          <button class="chip-btn ghost" id="f-reset">Restablecer</button>
+          <button class="chip-btn" id="btn-export" title="Descargar el listado filtrado en CSV">⬇ CSV</button>
+        </div>
+        <div class="toolbar-row ranges">
+          <label class="range-field">Score mínimo
+            <input type="range" id="f-score" min="0" max="100" step="5" value="0">
+            <output id="f-score-out">0</output>
+          </label>
+          <label class="num-field">Precio máx. €
+            <input type="number" id="f-price" min="0" step="10000" placeholder="—">
+          </label>
+          <label class="num-field">€/m² máx.
+            <input type="number" id="f-pricem2" min="0" step="0.1" placeholder="—">
+          </label>
+          <label class="num-field">Superficie mín. ha
+            <input type="number" id="f-ha" min="0" step="1" placeholder="—">
+          </label>
+          <label class="num-field">Dist. red máx. km
+            <input type="number" id="f-grid" min="0" step="1" placeholder="—">
+          </label>
+          <span class="result-count" id="result-count"></span>
+        </div>
+      </div>
+
+      <div class="table-card">
+        <table class="props-table">
+          <thead>
+            <tr id="table-head">
+              <th data-sort="score" class="sortable num">Score</th>
+              <th data-sort="title" class="sortable">Propiedad</th>
+              <th data-sort="municipality" class="sortable">Municipio</th>
+              <th data-sort="price_eur" class="sortable num">Precio</th>
+              <th data-sort="price_m2" class="sortable num">€/m²</th>
+              <th data-sort="size_ha" class="sortable num">Superficie</th>
+              <th data-sort="mw" class="sortable num">MW</th>
+              <th data-sort="grid_km" class="sortable num">Red</th>
+              <th data-sort="slope_pct" class="sortable num">Pend.</th>
+              <th>Punto débil</th>
+              <th data-sort="source" class="sortable">Origen</th>
+              <th data-sort="verdict" class="sortable">Veredicto</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="table-body"></tbody>
+        </table>
+        <div class="empty-state" id="empty-state" hidden>
+          <p>😶 Ninguna propiedad cumple los filtros.</p>
+          <button class="chip-btn" id="empty-reset">Quitar filtros</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────── Panel de detalle (compartido) ───────── -->
+  <aside class="detail" id="detail" aria-hidden="true">
+    <button class="detail-close" id="detail-close" aria-label="Cerrar">✕</button>
+    <div class="detail-body" id="detail-body"></div>
+  </aside>
+  <div class="detail-backdrop" id="detail-backdrop"></div>
+</main>
+
+<footer class="footer">
+  <span>Generado por <a href="https://github.com/AlbertoLatorreMoreno/solar-land-scout" target="_blank" rel="noopener"><strong>Solar Land Scout</strong></a> · pre-cribado automático, no sustituye estudios técnicos.</span>
+  <span>Fuentes: <a href="https://www.agenciaandaluzadelaenergia.es/MapMiea/" target="_blank" rel="noopener">Agencia Andaluza de la Energía</a> · <a href="https://joint-research-centre.ec.europa.eu/pvgis-online-tool_en" target="_blank" rel="noopener">PVGIS (JRC)</a> · <a href="https://natura2000.eea.europa.eu/" target="_blank" rel="noopener">EEA Red Natura 2000</a> · <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> · <a href="https://www.scne.es/" target="_blank" rel="noopener">IGN</a></span>
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="data/grid.js"></script>
+<script src="data/properties.js"></script>
+<script>
+  /* Datos propios (git-ignored): si existe data/properties.local.js, sustituye
+     a la demo. Solo se busca en local, nunca en la web publicada. */
+  if (location.protocol === "file:" || ["localhost", "127.0.0.1"].includes(location.hostname)) {
+    document.write('<script src="data/properties.local.js"><\/script>');
+  }
+</script>
+<script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+id,title,lat,lon,size_m2,price_eur,municipality,url,precision,source
+demo-01,Parcela demo · Vega de Antequera,37.0350,-4.6200,180000,162000,Antequera,,exacta,demo
+demo-04,Parcela demo · Laguna de Fuente de Piedra,37.1050,-4.7600,120000,96000,Fuente de Piedra,,exacta,demo
+demo-05,Parcela demo · Secano de Campillos,37.0486,-4.8636,95000,71250,Campillos,,exacta,demo
+demo-13,Parcela demo · Lomas de la Axarquía,36.8300,-4.1000,90000,81000,Vélez-Málaga,,exacta,demo
+demo-15,Parcela demo · Huerta pequeña en Alhaurín,36.6400,-4.7000,12000,36000,Alhaurín el Grande,,exacta,demo

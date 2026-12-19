@@ -1,0 +1,218 @@
+# ☀️ Solar Land Scout
+
+**Pre-screening of land for solar PV plants in Andalusia (Spain), built on official open data.**
+
+[![CI](https://github.com/AlbertoLatorreMoreno/solar-land-scout/actions/workflows/ci.yml/badge.svg)](https://github.com/AlbertoLatorreMoreno/solar-land-scout/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Live demo](https://img.shields.io/badge/demo-live-6366f1)](https://albertolatorremoreno.github.io/solar-land-scout/)
+
+🇪🇸 [Leer en español](README.es.md) · 🗺️ [Live demo](https://albertolatorremoreno.github.io/solar-land-scout/) · 📐 [Methodology](docs/METHODOLOGY.md)
+
+![Map with the official Andalusian power grid and the demo parcels](docs/img/map.jpg)
+
+Finding land for a solar plant means checking, parcel by parcel, things a
+listing never tells you: how far the nearest substation is, whether the plot
+sits inside a protected area, how steep it is, how much energy it would
+produce. Solar Land Scout does that first pass automatically. For each parcel
+it queries six official and open data sources, scores seven criteria and
+returns a **0–100 score** with a verdict, **VIABLE / REVISAR / DESCARTAR**
+(viable / review / discard), explained criterion by criterion.
+
+## Highlights
+
+- **Official data, not guesses.** Substations and power lines from the WFS of
+  the Andalusian Energy Agency, Natura 2000 sites from the European Environment
+  Agency, solar yield from PVGIS (European Commission), parcels from the
+  Spanish Catastro.
+- **Finds the real parcel.** Listings are usually geocoded to the centre of the
+  town. When it matters, the agent reads the cadastral reference (from the
+  text, local OCR of the photos or, optionally, Claude vision), locates the real
+  parcel and re-evaluates it there.
+- **Honest about uncertainty.** Every coordinate carries its precision; a
+  parcel can only be VIABLE if every criterion had real data; each verdict
+  lists its warnings.
+- **Resilient to flaky public APIs.** Disk cache, retries, Overpass mirror
+  rotation that demotes failing instances (including broken mirrors that answer
+  HTTP 200 with an error page), and fallbacks from official sources to OSM.
+- **Tested without the network.** 87 tests with simulated APIs, CI on Python
+  3.10–3.13, linted and formatted with ruff.
+- **Privacy by design.** The repository only ships fictitious demo parcels;
+  your own results are written to git-ignored files, and a test fails if real
+  listings ever reach the published demo.
+
+## How it works
+
+```mermaid
+flowchart LR
+    IN["Parcels<br/>(CSV or BOE auctions)"] --> AG{{"Agent"}}
+    subgraph DATA["Official and open data"]
+        GRID["Power grid<br/>Andalusian Energy Agency"]
+        NAT["Natura 2000<br/>EEA"]
+        PV["Solar yield<br/>PVGIS · JRC"]
+        DEM["Elevation<br/>Open-Meteo"]
+        OSM["Rivers, towns<br/>OpenStreetMap"]
+    end
+    AG --> GRID & NAT & PV & DEM & OSM
+    AG -. "approximate location" .-> CAT["Catastro<br/>real parcel"]
+    CAT -. "re-evaluate" .-> AG
+    AG --> SC["7 criteria → score 0–100<br/>+ discard rules → verdict"]
+    SC --> OUT["CSV · JSON · HTML dashboard"]
+    SC --> WEB["Web map with the<br/>official power grid"]
+```
+
+| Criterion | Weight | Source | Automatic discard |
+|---|---|---|---|
+| Grid connection (distance to substation) | 24 % | Andalusian Energy Agency (official) | > 10 km |
+| Surface → potential MW (2 ha/MW) | 18 % | Listing | < 1 ha |
+| Slope | 15 % | Open-Meteo elevation | > 30 % |
+| Protected areas | 14 % | EEA Natura 2000 (official) | Inside a site |
+| Irradiation (kWh/kWp·year) | 12 % | PVGIS (JRC) | — |
+| Flood risk (proxy) | 10 % | OpenStreetMap + elevation | — |
+| Access / distance to towns | 7 % | OpenStreetMap | — |
+
+Why these weights, the scoring curves and the limitations are explained in
+[docs/METHODOLOGY.md](docs/METHODOLOGY.md).
+
+## Quickstart
+
+Requires Python 3.10+ and an internet connection (the data sources are public
+APIs; no API keys are needed).
+
+```bash
+git clone https://github.com/AlbertoLatorreMoreno/solar-land-scout.git
+cd solar-land-scout
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -e .
+
+solar-agent --csv examples/sample_parcels.csv
+```
+
+The ranking is printed in the console (the output is in Spanish) and saved to
+`output/`: `results.csv`, `results.json` and a self-contained `dashboard.html`.
+Excerpt:
+
+```text
+#1  ✅  VIABLE  —  PUNTUACIÓN: 79.6/100
+    Parcela demo · Vega de Antequera  [Antequera]
+    18.0 ha · 162,000 € · ~9.0 MW  (37.0350, -4.6200)
+      Superficie                 ██████████ 100.0/100  · 18.0 ha → ~9.0 MW potenciales
+      Pendiente                  ███████░░░  69.6/100  · 15.1% (elev. 556.0 m) — elevada (construible con sobrecoste de explanación)
+      Irradiación                ███████░░░  70.5/100  · 1595 kWh/kWp/año (irrad. plano 2063 kWh/m²)
+      Conexión a red             ██████░░░░  57.6/100  · subestación «ANTEQUER» 66 kV a 5.4 km — supera el límite económico recomendado
+      Espacios protegidos        ██████████ 100.0/100  · Sin Red Natura/espacios protegidos en el radio de alerta
+      Acceso / núcleos           ███████░░░  69.1/100  · Núcleo más cercano: Antequera a 5.7 km
+      Inundabilidad              ██████████ 100.0/100  · Sin cauces cartografiados en el entorno — riesgo bajo
+      ⚠ Pendiente 15-30%: construible pero con sobrecoste de explanación/estructura.
+
+#2  ❌  DESCARTAR  —  PUNTUACIÓN: 71.1/100
+    Parcela demo · Laguna de Fuente de Piedra  [Fuente de Piedra]
+      Espacios protegidos        ░░░░░░░░░░   0.0/100  · ⛔ DENTRO de Red Natura: Laguna de Fuente de Piedra [ES0000033] — ZEPA + LIC/ZEC
+      ⚠ Descarte automático por Espacios protegidos
+…
+```
+
+Other ways to use it:
+
+```bash
+solar-agent --csv my_parcels.csv            # your own parcels (see examples/template.csv)
+solar-agent --source boe --provincia malaga  # land currently auctioned in the BOE
+python webapp/build_data.py --results "output/results*.json"
+python webapp/server.py                      # web map at http://localhost:8123
+```
+
+### Input format
+
+A CSV with `id,title,lat,lon,size_m2,price_eur,municipality,url` (only `lat`
+and `lon` are required). Optional columns: `precision` (`exacta` /
+`aproximada`), `descripcion`, `ref_catastral` and `fotos` (image URLs separated
+by `;`), used to locate the real parcel. Spanish Excel exports (`;` and decimal
+commas) are detected automatically.
+
+## The web map
+
+The [live demo](https://albertolatorremoreno.github.io/solar-land-scout/) shows the
+whole Andalusian power grid (lines by voltage and ~480 substations) together
+with the evaluated parcels. It has a list view with filters and CSV export, a
+detail panel with the seven criteria, deep links and an orthophoto basemap.
+
+![Detail of a parcel with its seven criteria](docs/img/detail.jpg)
+
+The demo parcels are **fictitious**, but they are scored by the real engine
+against real data. In the original study (June 2026) the agent screened
+**53 real land listings** from four portals in the province of Málaga and
+flagged 11 as viable; those listings are not published because of the portals'
+terms of use. One of them shows why locating the real parcel matters: the
+listing position scored 80/100, but the actual plot, found through its
+cadastral reference, has a 27 % slope and dropped to 70.
+
+## Project structure
+
+```text
+solar_agent/            Python package (CLI: solar-agent)
+├── cli.py              command line interface
+├── scoring.py          the 7 criteria, discard rules and verdict
+├── models.py           Parcel, CriterionScore, ViabilityResult
+├── config.yaml         weights, thresholds and API endpoints
+├── report.py           console, CSV and JSON reports
+├── dashboard.py        self-contained HTML dashboard (Leaflet)
+├── geo/                one module per data source
+│   ├── grid.py         substations (official WFS, OSM fallback)
+│   ├── protected.py    Natura 2000 (EEA ArcGIS REST, OSM fallback)
+│   ├── irradiation.py  PVGIS
+│   ├── terrain.py      slope from Open-Meteo elevation
+│   ├── context.py      rivers, towns, livestock routes (Overpass)
+│   ├── geocode.py      place-name geocoding with municipality guardrail
+│   ├── geolocate.py    real parcel via Catastro, OCR and optional vision
+│   └── cache.py        disk cache
+└── sources/
+    ├── manual.py       CSV input
+    └── boe.py          land auctions published in the BOE
+webapp/                 static web map + optional local server
+examples/               sample, demo and template CSVs
+docs/                   methodology (EN/ES) and product vision
+tests/                  87 tests, no network
+```
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+pytest              # tests (external APIs are simulated)
+ruff check .        # lint
+ruff format .       # format
+```
+
+Optional extras: `pip install -e ".[ocr]"` for local OCR of listing photos
+(needs the Tesseract binary) and `pip install -e ".[vision]"` for Claude vision
+(paid; set `ANTHROPIC_API_KEY` and enable `geolocate.enable_vision`).
+
+## Limitations
+
+This is a screening tool. It does not replace a geotechnical study, an
+environmental assessment, an urban-planning report or a grid access request.
+Distance to a substation says nothing about available capacity, the flood
+criterion is a proxy, and official grid data only covers Andalusia. More in
+[docs/METHODOLOGY.md](docs/METHODOLOGY.md#limitations). Where the project could
+go next: [docs/VISION.md](docs/VISION.md).
+
+## Data sources and attribution
+
+| Source | Used for | Terms |
+|---|---|---|
+| [Agencia Andaluza de la Energía](https://www.agenciaandaluzadelaenergia.es/MapMiea/) (WFS) | Substations and power lines | Free reuse crediting the Agency |
+| [EEA Natura 2000](https://natura2000.eea.europa.eu/) | Protected areas | EEA reuse policy |
+| [PVGIS](https://joint-research-centre.ec.europa.eu/pvgis-online-tool_en) (European Commission, JRC) | Solar yield | Free public API |
+| [Open-Meteo](https://open-meteo.com/) | Elevation (slope) | CC BY 4.0 |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) (Overpass, Nominatim) | Rivers, towns, livestock routes, geocoding | ODbL |
+| [Catastro](https://www.sedecatastro.gob.es/) (OVC web services) | Real parcel location | Free public service |
+| [IGN / CNIG](https://www.scne.es/) | Basemaps of the web map | CC BY 4.0 |
+| [Portal de Subastas del BOE](https://subastas.boe.es/) | Land auctions | Public information |
+
+The agent identifies itself with a User-Agent, caches every response and
+pauses between requests to respect the usage policies of these public services.
+
+## License
+
+[MIT](LICENSE) © 2026 Alberto Latorre Moreno
