@@ -25,28 +25,41 @@ criterios y devuelve una **puntuación de 0 a 100** con un veredicto
   Agencia Andaluza de la Energía, Red Natura 2000 de la Agencia Europea de
   Medio Ambiente, producción solar de PVGIS (Comisión Europea) y parcelas del
   Catastro.
-- **Encuentra la parcela real.** Los anuncios suelen estar geocodificados al
-  centro del pueblo. Cuando importa, el agente lee la referencia catastral (del
-  texto, con OCR local de las fotos u, opcionalmente, con visión de Claude),
-  localiza la parcela real y la vuelve a evaluar allí.
-- **Honesto con la incertidumbre.** Cada coordenada lleva su precisión; una
-  parcela solo puede ser VIABLE si todos los criterios tienen datos reales; cada
-  veredicto enumera sus avisos.
+- **Un agente donde no llegan las reglas: el verificador de ubicación.** Los
+  anuncios casi nunca dicen qué parcela catastral venden. Para los mejores
+  candidatos, Claude Code —con la suscripción del usuario, sin API de pago—
+  relaciona los lugares del anuncio con los nombres oficiales del Catastro a
+  través de un servidor MCP local. Da pistas con su cita literal; el código las
+  comprueba, sopesa todas las pruebas y decide. La puntuación sigue siendo
+  determinista, a propósito ([diseño](docs/AGENTS.md), en inglés).
+- **Honesto con la incertidumbre.** Cada coordenada lleva su precisión. Con
+  ubicación aproximada, los criterios que dependen del punto puntúan y avisan
+  pero nunca descartan: el veredicto es *provisional* hasta encontrar la parcela
+  real. Una parcela solo puede ser VIABLE si todos los criterios tienen datos
+  reales.
+- **Medido, no prometido.** El verificador compite con la cascada determinista
+  gratuita en [subastas reales](docs/BENCHMARK.md) cuya referencia catastral
+  oficial es la respuesta oculta: parcelas acertadas, equivocadas, turnos,
+  tokens, tiempo y coste nocional.
 - **Resistente a APIs públicas inestables.** Caché en disco, reintentos,
   rotación de espejos de Overpass que relega a los que fallan (incluidos los que
   responden HTTP 200 con una página de error) y respaldo de fuentes oficiales a
   OpenStreetMap.
-- **Probado sin red.** 90 tests con las APIs simuladas, CI con Python
-  3.10–3.13, lint y formato con ruff.
-- **Privacidad desde el diseño.** El repositorio solo incluye parcelas de
-  demostración ficticias; tus resultados se escriben en archivos ignorados por
-  git y un test falla si algún anuncio real llega a la demo publicada.
+- **Probado sin red.** 419 tests con las APIs simuladas y un doble de Claude
+  Code, CI con Python 3.10–3.13, lint y formato con ruff.
+- **Privacidad desde el diseño.** Los nombres y NIF de los textos registrales
+  se eliminan con un anonimizador de reglas antes de guardar nada o enseñárselo
+  al agente (es una heurística, probada con los formatos de las subastas del BOE,
+  incluidos los linderos en mayúsculas sin puntuar: reduce mucho la exposición,
+  pero no garantiza el 100 %); el repositorio solo
+  incluye parcelas ficticias y resultados agregados del benchmark, y un test
+  falla si algún anuncio real llega a la demo publicada.
 
 ## Cómo funciona
 
 ```mermaid
 flowchart LR
-    IN["Parcelas<br/>(CSV o subastas del BOE)"] --> AG{{"Agente"}}
+    IN["Parcelas<br/>(CSV o subastas del BOE)"] --> AG{{"Flujo de cribado<br/>(determinista)"}}
     subgraph DATA["Datos oficiales y abiertos"]
         GRID["Red eléctrica<br/>Agencia Andaluza de la Energía"]
         NAT["Red Natura 2000<br/>EEA"]
@@ -74,6 +87,60 @@ flowchart LR
 
 El porqué de estos pesos, las curvas de puntuación y las limitaciones están en
 [docs/METODOLOGIA.md](docs/METODOLOGIA.md).
+
+## Agente verificador de ubicación
+
+Cada parcela se puntúa donde la sitúa el anuncio (casi siempre el centro del
+pueblo), con veredicto provisional. Después se verifican las mejores
+candidatas: las N1 mejores por la puntuación completa y las N2 mejores por la
+puntuación sin criterios de ubicación (superficie y, a igualdad, €/m²); una
+parcela que está en las dos listas es *doble candidata*, buena con y sin su
+ubicación.
+
+1. **Ficha de pruebas:** el texto frente a todas las parcelas del municipio
+   (superficie, distancia a sus topónimos, nombre en el Catastro, linderos,
+   cultivo, construcciones) y, si alguna foto es un certificado del Catastro, la
+   referencia que lleva impresa. El código sopesa las pruebas y solo acepta una
+   parcela si destaca con claridad.
+2. **Cascada gratuita:** referencia catastral o «polígono X, parcela Y» del
+   anuncio → Catastro.
+3. **Agente** (`solar-agent --verificar`), si nada de eso basta: `claude -p`
+   relaciona los lugares del texto y las fotos con los nombres oficiales del
+   municipio, y la ficha de pruebas se rehace con esas pistas. Hacen falta los
+   ficheros de descarga masiva del Catastro de la provincia (gratis); sin ellos,
+   el agente busca la parcela con las herramientas MCP del proyecto (Catastro por
+   referencia, por polígono/parcela y junto a un punto; topónimos de OpenStreetMap).
+4. **Comprobación determinista:** la referencia existe, el municipio coincide y,
+   si viene de la cascada o del agente de búsqueda, la superficie está a ±25 %.
+   Si no, no cuenta. Si el Catastro no contesta, queda «sin comprobar», nunca
+   «no existe».
+5. **Recalificación en la parcela real**, donde ya descartan todas las reglas.
+   Si no aparece, sigue provisional y nunca se descarta por eso. Si hay varias
+   posibles, queda *ambigua*, con las tres mejores en el mapa para elegir a mano.
+
+Las mismas herramientas se pueden usar a mano: abre Claude Code en el
+repositorio y escribe `/verificar-ubicacion <anuncio>`. El servidor local del
+mapa web lanza el verificador desde el botón **Verificar ubicación**.
+[Cómo está hecho](docs/AGENTS.md) · [benchmark](docs/BENCHMARK.md) (en inglés)
+
+<!-- PILOT:START -->
+**Pilotos** (10 lotes de desarrollo sin referencia en el texto, Claude Haiku,
+tope de 12 turnos): la cascada gratuita no encontró ninguna parcela; el agente
+encontró 1 y no propuso ninguna equivocada, con unos 11 turnos, 60 k tokens de
+entrada y menos de un minuto por ejecución. Añadir una herramienta de búsqueda
+por superficie lo empeoró —7 parcelas equivocadas en los mismos 10 lotes—
+porque en cada zona hay decenas de parcelas de tamaño parecido y la
+comprobación las aceptaba; esa herramienta queda apagada en el modo automático
+([detalle](docs/BENCHMARK.md), en inglés).
+<!-- PILOT:END -->
+
+<!-- CARD:START -->
+**Ficha de pruebas + agente de pistas** (75 lotes de desarrollo, con validación
+cruzada): 13 parcelas aceptadas, ninguna equivocada, y 12 de ellas citadas en el
+texto; en otros 13 lotes la correcta está entre las tres propuestas. El agente de
+pistas aporta 1 de esos 13: con textos registrales suma poco
+([detalle](docs/BENCHMARK.md)).
+<!-- CARD:END -->
 
 ## Inicio rápido
 
@@ -118,6 +185,7 @@ Otras formas de usarlo:
 ```bash
 solar-agent --csv mis_parcelas.csv            # tus parcelas (ver examples/template.csv)
 solar-agent --source boe --provincia malaga   # terrenos en subasta en el BOE
+solar-agent --csv mis_parcelas.csv --verificar # + el verificador de ubicación (Claude Code)
 python webapp/build_data.py --results "output/results*.json"
 python webapp/server.py                       # mapa web en http://localhost:8123
 ```
@@ -126,8 +194,10 @@ python webapp/server.py                       # mapa web en http://localhost:812
 
 Un CSV con `id,title,lat,lon,size_m2,price_eur,municipality,url` (solo `lat` y
 `lon` son obligatorias). Columnas opcionales: `precision` (`exacta` /
-`aproximada`), `descripcion`, `ref_catastral` y `fotos` (URLs separadas por
-`;`), que sirven para localizar la parcela real. Los CSV de Excel en español
+`aproximada`; si falta, se trata como aproximada), `descripcion`, `ref_catastral`,
+`fotos` y `planos` (URLs separadas por `;`; `planos` son las que el portal marca
+como plano, aunque en `fotos` también se buscan capturas con la finca marcada) y `punto` (`exacto` / `oculto`: lo que dice el portal del punto de su
+mapa), que sirven para localizar la parcela real. Los CSV de Excel en español
 (`;` y coma decimal) se detectan solos.
 
 ## El mapa web
@@ -140,7 +210,7 @@ CSV, ficha con los siete criterios, enlaces directos y ortofoto del PNOA.
 ![Ficha de una parcela con sus siete criterios](docs/img/detail.jpg)
 
 Las parcelas de la demo son **ficticias**, pero las puntúa el motor real con
-datos reales. En el estudio original (junio de 2026) el agente cribó **53
+datos reales. En el estudio original (junio de 2026) el flujo cribó **53
 anuncios reales** de cuatro portales de la provincia de Málaga y marcó 11 como
 viables; esos anuncios no se publican por las condiciones de uso de los
 portales. Uno de ellos muestra por qué importa localizar la parcela real: con la
@@ -152,7 +222,12 @@ su referencia catastral, tiene un 27 % de pendiente y bajó a 70.
 ```text
 solar_agent/            paquete Python (CLI: solar-agent)
 ├── cli.py              interfaz de línea de comandos
-├── scoring.py          los 7 criterios, reglas de descarte y veredicto
+├── verification.py     candidatas → cascada / agente → comprobación → recalificación
+├── agents/             verificador de ubicación: claude -p, servidor MCP (solar-mcp) y herramientas
+├── bench/              benchmark: dataset, ejecución e informe (CLI: solar-bench)
+├── pii.py              anonimización de textos registrales
+├── textparse.py        superficies, clase y referencias catastrales en español
+├── scoring.py          los 7 criterios, descartes, veredicto y candidatas N1/N2
 ├── models.py           Parcel, CriterionScore, ViabilityResult
 ├── config.yaml         pesos, umbrales y endpoints de las APIs
 ├── report.py           informes por consola, CSV y JSON
@@ -161,8 +236,10 @@ solar_agent/            paquete Python (CLI: solar-agent)
 └── sources/            entrada por CSV y subastas del BOE
 webapp/                 mapa web estático + servidor local opcional
 examples/               CSV de ejemplo, de la demo y plantilla
-docs/                   metodología (EN/ES) y visión de producto
-tests/                  90 tests, sin red
+docs/                   metodología (EN/ES), agente, benchmark y visión de producto
+tests/                  419 tests, sin red
+.mcp.json               el servidor MCP para Claude Code (modo manual)
+.claude/commands/       /verificar-ubicacion (modo manual)
 ```
 
 ## Desarrollo
@@ -174,10 +251,13 @@ ruff check .        # lint
 ruff format .       # formato
 ```
 
-Extras opcionales: `pip install -e ".[ocr]"` para el OCR local de las fotos
-(requiere el binario de Tesseract) y `pip install -e ".[vision]"` para la
-visión con Claude (de pago: define `ANTHROPIC_API_KEY` y activa
-`geolocate.enable_vision`).
+Extras opcionales: `pip install -e ".[ocr]"` para leer la referencia catastral
+impresa en las fotos (hace falta además el programa
+[Tesseract](https://github.com/tesseract-ocr/tesseract); si no está, avisa y no
+las lee) y `pip install -e ".[agente]"` para el servidor MCP del verificador de
+ubicación (Python 3.11 o superior). El
+verificador necesita además [Claude Code](https://code.claude.com/) instalado y
+con sesión iniciada con tu suscripción; no usa ninguna clave de API.
 
 ## Limitaciones
 
@@ -198,7 +278,7 @@ dónde podría crecer: [docs/VISION.md](docs/VISION.md) (en inglés).
 | [Open-Meteo](https://open-meteo.com/) | Elevación (pendiente) | CC BY 4.0 |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) (Overpass, Nominatim) | Cauces, núcleos, vías pecuarias, geocodificación | ODbL |
 | [Catastro](https://www.sedecatastro.gob.es/) (servicios OVC) | Ubicación de la parcela real | Servicio público gratuito |
-| [IGN / CNIG](https://www.scne.es/) | Mapas base del mapa web | CC BY 4.0 |
+| [IGN / CNIG](https://www.scne.es/) | Mapas base del mapa web; ortofoto PNOA para cotejar las capturas de los anuncios | CC BY 4.0 |
 | [Portal de Subastas del BOE](https://subastas.boe.es/) | Subastas de terrenos | Información pública |
 
 El agente se identifica con un User-Agent, cachea todas las respuestas y hace

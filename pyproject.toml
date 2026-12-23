@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "solar-land-scout"
-version = "2.1.0"
+version = "2.2.0"
 description = "Pre-screening of land parcels for solar PV plants in Andalusia (Spain) using official open data."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -29,24 +29,35 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# OCR local y gratuito de fotos/planos (requiere además el binario Tesseract).
-ocr = ["pytesseract>=0.3.10", "Pillow>=10.0"]
-# Visión con Claude para leer la referencia catastral de imágenes (de pago).
-vision = ["anthropic>=0.40", "Pillow>=10.0"]
-dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.6"]
+# Leer la referencia catastral impresa en las fotos. El programa Tesseract se
+# instala aparte (se le llama directamente, sin pytesseract).
+ocr = ["Pillow>=10.0"]
+# Agente verificador de ubicación: servidor MCP local para Claude Code (que se
+# usa con la suscripción del usuario, sin API de pago). El SDK MCP 2.x pide
+# Python 3.11 o superior.
+agente = ["mcp>=2.4; python_version >= '3.11'", "Pillow>=10.0"]
+dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.6", "Pillow>=10.0", "mcp>=2.4; python_version >= '3.11'"]
 
 [project.scripts]
 solar-agent = "solar_agent.cli:main"
+solar-bench = "solar_agent.bench.cli:main"
+solar-mcp = "solar_agent.agents.mcp_server:main"
 
 [project.urls]
 Homepage = "https://github.com/AlbertoLatorreMoreno/solar-land-scout"
 Demo = "https://albertolatorremoreno.github.io/solar-land-scout/"
 
 [tool.setuptools]
-packages = ["solar_agent", "solar_agent.geo", "solar_agent.sources"]
+packages = [
+    "solar_agent",
+    "solar_agent.agents",
+    "solar_agent.bench",
+    "solar_agent.geo",
+    "solar_agent.sources",
+]
 
 [tool.setuptools.package-data]
-solar_agent = ["config.yaml"]
+solar_agent = ["config.yaml", "evidence_weights.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

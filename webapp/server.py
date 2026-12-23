@@ -1,24 +1,27 @@
-"""Servidor local de la webapp con el agente geolocalizador integrado.
+"""Servidor local de la webapp con el verificador de ubicación integrado.
 
 Sirve la webapp estática (igual que ``python -m http.server``) y añade:
 
-  GET  /api/health          → {"ok": true}  (el frontend muestra el botón)
-  POST /api/geolocate {id}  → busca la parcela real y re-evalúa la ficha.
+  GET  /api/health          → {"ok": true, "agent": …}  (el frontend muestra el botón)
+  POST /api/geolocate {id}  → busca la parcela real, la valida y re-evalúa la ficha.
 
-El botón «🛰 Afinar ubicación» intenta, en orden de fiabilidad (todo gratis,
-sin API de pago):
+El botón «🛰 Verificar ubicación» usa el mismo flujo que ``solar-agent
+--verificar`` (``solar_agent/verification.py``):
 
-  1. Catastro por referencia catastral / polígono-parcela, si el CSV de
-     entrada aporta descripción, RC o fotos (``--csv``) — + OCR local.
-  2. Paraje del título/descripción vía Nominatim/OSM, con guardarraíl de
-     municipio (geocode.py).
+  1. Ficha de pruebas y, si no basta, cascada determinista: lo que dice el
+     anuncio (``--csv`` con descripción, RC, fotos o planos) frente al Catastro.
+  2. Si no basta, el agente verificador: Claude Code con tu suscripción y las
+     herramientas del servidor MCP local (sin API de pago). Se desactiva con
+     ``--sin-agente`` o si ``claude`` no está instalado.
+  3. Validación determinista (la referencia existe, municipio coherente,
+     superficie ±25 %) y re-evaluación con el motor de la CLI en la parcela real.
 
-Si encuentra una coordenada mejor, RE-EVALÚA la parcela entera con el mismo
-motor que la CLI (``evaluate_parcel``) y lo guarda en
-``data/geo_overrides.json`` (git-ignored), que ``build_data.py`` aplica a los
-datos locales (``properties.local.js``). La demo pública no se modifica.
+Si se verifica, se guarda en ``data/geo_overrides.json`` (git-ignored), que
+``build_data.py`` aplica a los datos locales (``properties.local.js``). La
+demo pública no se modifica. Si no se encuentra la parcela, la ficha sigue
+con veredicto provisional.
 
-Uso:  python webapp/server.py [--port 8123] [--csv mis_terrenos.csv ...]
+Uso:  python webapp/server.py [--port 8123] [--csv mis_terrenos.csv ...] [--sin-agente]
 """
 
 from __future__ import annotations
@@ -40,12 +43,18 @@ sys.path.insert(0, HERE)
 
 import build_data  # noqa: E402
 
+from solar_agent.agents import AgentError  # noqa: E402
+from solar_agent.agents.verifier import find_claude  # noqa: E402
 from solar_agent.config import load_config  # noqa: E402
-from solar_agent.geo import haversine_km  # noqa: E402
-from solar_agent.geo.geocode import geocode  # noqa: E402
-from solar_agent.geo.geolocate import geolocate_listing  # noqa: E402
-from solar_agent.models import PRECISION_EXACT, Parcel  # noqa: E402
-from solar_agent.scoring import evaluate_parcel  # noqa: E402
+from solar_agent.duplicates import same_land, twins_note  # noqa: E402
+from solar_agent.models import (  # noqa: E402
+    PRECISION_APPROX,
+    Parcel,
+    ViabilityResult,
+    normalize_point,
+)
+from solar_agent.sources.manual import load_csv  # noqa: E402
+from solar_agent.verification import verify_result  # noqa: E402
 
 log = logging.getLogger("webapp.server")
 DEFAULT_PORT = 8123
@@ -53,8 +62,8 @@ OVERRIDES = os.path.join(HERE, "data", "geo_overrides.json")
 _LOCK = threading.Lock()
 
 CFG = load_config()
-CFG.setdefault("geolocate", {})["enable_vision"] = False  # sin API de pago
 EXTRA_CSVS: list[str] = []  # CSV de entrada con descripción/RC/fotos (--csv)
+AGENT = {"on": False}  # ¿se puede lanzar el agente (claude -p)?
 
 
 # ── Datos ───────────────────────────────────────────────────────────
@@ -72,8 +81,15 @@ def _load_props() -> list[dict]:
     return json.loads(payload.strip().rstrip(";"))
 
 
+def _csv_point(row: dict) -> tuple[float, float] | None:
+    try:
+        return float(row.get("lat", "")), float(row.get("lon", ""))
+    except ValueError:
+        return None
+
+
 def _csv_extras(pid: str) -> dict:
-    """Descripción/RC/fotos del anuncio, buscadas en los CSV de ``--csv``."""
+    """Descripción, RC, punto, fotos y planos del anuncio, de los CSV de ``--csv``."""
     for path in EXTRA_CSVS:
         try:
             with open(path, encoding="utf-8-sig", newline="") as f:
@@ -81,15 +97,39 @@ def _csv_extras(pid: str) -> dict:
                     row = {(k or "").strip().lower(): (v or "") for k, v in row.items()}
                     if str(row.get("id", "")).strip() != pid:
                         continue
-                    fotos = row.get("fotos", "")
+                    fotos, planos = row.get("fotos", ""), row.get("planos", "")
+                    point = _csv_point(row)
                     return {
                         "description": row.get("descripcion", "").strip(),
                         "ref_catastral": row.get("ref_catastral", "").strip(),
                         "images": [u for u in re.split(r"[;|]", fotos) if u.strip()],
+                        "plans": [u for u in re.split(r"[;|]", planos) if u.strip()],
+                        "point": point,
+                        "point_kind": normalize_point(row.get("punto")) if point else "",
                     }
         except OSError as e:
             log.warning("CSV %s: %s", path, e)
-    return {"description": "", "ref_catastral": "", "images": []}
+    return {
+        "description": "",
+        "ref_catastral": "",
+        "images": [],
+        "plans": [],
+        "point": None,
+        "point_kind": "",
+    }
+
+
+def _csv_twins(parcel: Parcel) -> list[Parcel]:
+    """Otros anuncios de la misma finca en los CSV de ``--csv``."""
+    out: dict[str, Parcel] = {}
+    for path in EXTRA_CSVS:
+        try:
+            for p in load_csv(path):
+                if p.id != parcel.id and same_land(parcel, p):
+                    out.setdefault(p.id, p)
+        except (OSError, ValueError) as e:
+            log.warning("CSV %s: %s", path, e)
+    return list(out.values())
 
 
 def _load_overrides() -> dict:
@@ -107,83 +147,14 @@ def _save_override(pid: str, data: dict) -> None:
             json.dump(ov, f, ensure_ascii=False, indent=1)
 
 
-# ── Geolocalización + re-evaluación ─────────────────────────────────
+# ── Verificación de la ubicación ────────────────────────────────────
 
 
-def _find_better_coords(prop: dict, extras: dict) -> dict:
-    """Devuelve {ok, lat, lon, source, level, moved_km} o {ok: False, message}."""
-    lat0, lon0 = prop["lat"], prop["lon"]
-    parcel = Parcel(
-        id=prop["id"],
-        title=prop["title"],
-        lat=lat0,
-        lon=lon0,
-        municipality=prop.get("municipality", ""),
-        url=prop.get("url", ""),
-        source=prop.get("source", ""),
-    )
-    has_listing_data = bool(extras["description"] or extras["ref_catastral"] or extras["images"])
-
-    # 1) Catastro / OCR (exacto) — solo si el anuncio aporta algo que leer.
-    if has_listing_data:
-        loc = geolocate_listing(
-            parcel,
-            CFG,
-            description=extras["description"],
-            ref_catastral=extras["ref_catastral"],
-            images=extras["images"] or None,
-        )
-        if loc.get("ok"):
-            moved = loc.get("moved_km")
-            if moved is None:
-                moved = haversine_km(lat0, lon0, loc["lat"], loc["lon"])
-            return {
-                "ok": True,
-                "lat": loc["lat"],
-                "lon": loc["lon"],
-                "source": loc.get("source", "Catastro"),
-                "level": "catastro",
-                "moved_km": round(moved, 2),
-            }
-
-    # 2) Paraje del título + descripción vía Nominatim/OSM (aproximado, gratis).
-    lat, lon, level = geocode(
-        CFG, prop["title"], prop.get("municipality", ""), extras.get("description", "")
-    )
-    if lat is not None and level == "paraje":
-        moved = haversine_km(lat0, lon0, lat, lon)
-        # Tope de seguridad: un paraje a >18 km del punto original casi seguro
-        # es un homónimo en otro sitio. Mejor quedarse con la coordenada
-        # aproximada que mover el marcador a un error.
-        if moved > 18.0:
-            log.info("Paraje de %s descartado: %.1f km es demasiado lejos", prop["id"], moved)
-        elif moved >= 0.15:
-            return {
-                "ok": True,
-                "lat": lat,
-                "lon": lon,
-                "source": "paraje del anuncio (OSM/Nominatim)",
-                "level": "paraje",
-                "moved_km": round(moved, 2),
-            }
-
-    detail = (
-        "la descripción y las fotos del anuncio no contienen una "
-        "referencia catastral ni un polígono/parcela utilizables"
-        if has_listing_data
-        else "no hay referencia catastral, descripción ni fotos del anuncio (pásalas con --csv)"
-    )
-    return {
-        "ok": False,
-        "message": f"No se pudo mejorar la ubicación: {detail}, y tampoco se encontró "
-        "un paraje geocodificable. La coordenada sigue siendo aproximada.",
-    }
-
-
-def _reevaluate(prop: dict, lat: float, lon: float, level: str) -> dict:
-    """Evalúa de nuevo la parcela en la coordenada nueva (mismo motor que la
-    CLI) y devuelve los campos de la ficha en formato de la webapp."""
-    parcel = Parcel(
+def _parcel_from_prop(prop: dict, extras: dict) -> Parcel:
+    # El punto del anuncio, no el del mapa: si la finca ya se movió a una parcela,
+    # usar ese sería darle la razón a la verificación anterior.
+    lat, lon = extras["point"] if extras["point_kind"] else (prop["lat"], prop["lon"])
+    return Parcel(
         id=prop["id"],
         title=prop["title"],
         lat=lat,
@@ -193,79 +164,63 @@ def _reevaluate(prop: dict, lat: float, lon: float, level: str) -> dict:
         municipality=prop.get("municipality", ""),
         url=prop.get("url", ""),
         source=prop.get("source", ""),
-        coord_precision=PRECISION_EXACT if level == "catastro" else "",
+        description=extras["description"],
+        ref_catastral=extras["ref_catastral"],
+        images=extras["images"],
+        plans=extras["plans"],
+        point_kind=extras["point_kind"],
+        coord_precision=PRECISION_APPROX,
     )
-    web = build_data.to_property(evaluate_parcel(parcel, CFG).to_dict())
-    return {
-        k: web[k]
-        for k in ("criteria", "score", "verdict", "slope_pct", "grid_km", "grid_sub", "grid_kv")
-    }
 
 
-def geolocate_property(pid: str) -> dict:
+def geolocate_property(pid: str, *, ref: str = "", runner=None) -> dict:
+    """Verifica la ubicación de una parcela, o aplica la que se ha elegido a mano."""
     props = _load_props()
     prop = next((p for p in props if p["id"] == pid), None)
     if not prop:
         return {"ok": False, "message": f"Parcela {pid} no encontrada."}
 
-    found = _find_better_coords(prop, _csv_extras(pid))
-    if not found.get("ok"):
-        return {"ok": False, "message": found["message"]}
-
-    old_score, old_verdict = prop.get("score"), prop.get("verdict")
-    changes = _reevaluate(prop, found["lat"], found["lon"], found["level"])
-    note = (
-        f"📍 Coordenadas afinadas por {found['source']}: marcador movido "
-        f"{found['moved_km']:.1f} km. Parcela re-evaluada en el punto nuevo "
-        f"(antes: {old_verdict} {old_score}/100)."
+    parcel = _parcel_from_prop(prop, _csv_extras(pid))
+    result = ViabilityResult(
+        parcel=parcel,
+        overall_score=prop.get("score") or 0.0,
+        verdict=prop.get("verdict", ""),
+        provisional=True,
+        candidate=list(prop.get("candidate") or []),
     )
-    override = {
-        "lat": round(found["lat"], 6),
-        "lon": round(found["lon"], 6),
-        "old_lat": prop["lat"],
-        "old_lon": prop["lon"],
-        "level": found["level"],
-        "source": found["source"],
-        "moved_km": found["moved_km"],
-        "note": note,
-        **changes,
-    }
-
-    prop.update(
-        {
-            k: v
-            for k, v in override.items()
-            if k
-            in (
-                "lat",
-                "lon",
-                "criteria",
-                "score",
-                "verdict",
-                "slope_pct",
-                "grid_km",
-                "grid_sub",
-                "grid_kv",
-            )
-        }
-    )
-    prop["refined"] = found["level"]
-    prop["moved_km"] = found["moved_km"]
-    prop["notes"] = [note] + [n for n in prop.get("notes", []) if not n.startswith("📍")]
-    if found["level"] == "catastro":
-        prop["precision"], prop["precision_label"] = (
-            "verificada",
-            "Verificada (Catastro, parcela real)",
+    twins = _csv_twins(parcel)
+    try:
+        r2 = verify_result(
+            result,
+            CFG,
+            use_agent=AGENT["on"] and not ref,
+            runner=runner,
+            chosen_ref=ref,
+            twins=twins,
         )
-    else:
-        prop["precision"], prop["precision_label"] = ("mejorada", "Mejorada (paraje del anuncio)")
+    except AgentError as e:  # pragma: no cover  (verify_result ya lo recoge)
+        return {"ok": False, "message": f"Agente no disponible: {e}"}
+    status = r2.verification.get("status")
+    if status != "verificada":
+        msg = next((n for n in reversed(r2.notes) if n.startswith("📍")), "")
+        return {
+            "ok": False,
+            "message": msg.lstrip("📍 ") or "No se pudo verificar la ubicación.",
+            "verification": r2.verification,
+        }
 
+    if twins:
+        r2.notes.append(twins_note(parcel, twins))
+    web = build_data.to_property(r2.to_dict())
+    override = {k: web[k] for k in build_data.OVERRIDE_KEYS if k in web}
+    prop.update(override)
+    prop["precision"], prop["precision_label"] = build_data.precision_of(web, web["source"], None)
     # Solo se persiste sobre datos locales: la demo versionada no se toca.
     if _props_path() == build_data.LOCAL_OUT:
         _save_override(pid, override)
         _write_local_props(props)  # sobrevive a un F5 sin regenerar nada
         log.info("Ubicación de %s guardada (geo_overrides.json)", pid)
-    return {"ok": True, "prop": prop, "message": note}
+    return {"ok": True, "prop": prop, "message": web["notes"][0].lstrip("📍 ")}
 
 
 def _write_local_props(props: list[dict]) -> None:
@@ -301,7 +256,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/api/health":
-            return self._json(200, {"ok": True, "agent": "solar-land-agent"})
+            return self._json(200, {"ok": True, "agent": AGENT["on"]})
         if self.path == "/data/properties.local.js" and not os.path.exists(build_data.LOCAL_OUT):
             # Sin datos propios: JS vacío (evita un 404 en la consola).
             body = b"// Sin datos locales: se muestra la demo.\n"
@@ -343,25 +298,39 @@ class Handler(SimpleHTTPRequestHandler):
             pid = str(data.get("id", "")).strip()
             if not pid:
                 return self._json(400, {"ok": False, "message": "Falta el id"})
-            log.info("Geolocalizando parcela %s…", pid)
-            return self._json(200, geolocate_property(pid))
+            ref = str(data.get("ref", "")).strip().upper()
+            if ref and not re.fullmatch(r"[0-9A-Z]{14}", ref):
+                return self._json(400, {"ok": False, "message": "Referencia no válida"})
+            log.info("Verificando la ubicación de %s%s…", pid, f" en {ref}" if ref else "")
+            return self._json(200, geolocate_property(pid, ref=ref))
         except Exception as e:  # noqa: BLE001
             log.exception("geolocate falló")
             return self._json(500, {"ok": False, "message": f"Error interno: {e}"})
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Webapp + agente geolocalizador (local).")
+    ap = argparse.ArgumentParser(description="Webapp + verificador de ubicación (local).")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     ap.add_argument(
         "--csv",
         nargs="*",
         default=[],
         help="CSV de entrada con descripcion/ref_catastral/fotos, para "
-        "que «Afinar ubicación» pueda consultar el Catastro.",
+        "que «Verificar ubicación» tenga el texto y las fotos del anuncio.",
+    )
+    ap.add_argument(
+        "--sin-agente",
+        action="store_true",
+        help="No lanzar el agente (Claude Code): solo la cascada determinista.",
     )
     args = ap.parse_args(argv)
     EXTRA_CSVS.extend(args.csv)
+    if not args.sin_agente:
+        try:
+            find_claude(CFG)
+            AGENT["on"] = True
+        except AgentError as e:
+            log.warning("Agente desactivado: %s", e)
 
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -371,8 +340,9 @@ def main(argv=None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(
-        f"Webapp + agente geolocalizador en http://localhost:{args.port} "
-        f"(datos: {os.path.relpath(_props_path(), ROOT)})"
+        f"Webapp + verificador de ubicación en http://localhost:{args.port} "
+        f"(datos: {os.path.relpath(_props_path(), ROOT)}; "
+        f"agente: {'sí' if AGENT['on'] else 'no'})"
     )
     try:
         srv.serve_forever()

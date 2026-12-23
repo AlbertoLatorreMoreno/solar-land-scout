@@ -8,15 +8,20 @@ en una puntuación ponderada 0-100 y emite un veredicto.
 from __future__ import annotations
 
 import logging
-from dataclasses import replace
 
 from .geo.context import get_context
-from .geo.geolocate import geolocate_listing
 from .geo.grid import get_grid
 from .geo.irradiation import get_pv_yield
 from .geo.protected import get_protected
 from .geo.terrain import get_slope
-from .models import PRECISION_EXACT, CriterionScore, Parcel, ViabilityResult, from_source_label
+from .models import (
+    POINT_INDEPENDENT,
+    PRECISION_EXACT,
+    CriterionScore,
+    Parcel,
+    ViabilityResult,
+    from_source_label,
+)
 
 log = logging.getLogger(__name__)
 
@@ -332,10 +337,21 @@ def score_flood(parcel: Parcel, cfg: dict, slope_res: dict, context: dict) -> Cr
 # ── Orquestador ─────────────────────────────────────────────────
 
 
+POINT_CRITERIA_LABEL = "pendiente, red, espacios protegidos, inundabilidad, acceso e irradiación"
+
+
 def evaluate_parcel(parcel: Parcel, cfg: dict) -> ViabilityResult:
-    """Evalúa una parcela contra todos los criterios."""
+    """Evalúa una parcela contra todos los criterios.
+
+    Con coordenada exacta (``coord_precision == "exacta"``) todos los criterios
+    pueden descartar. Con ubicación aproximada, los que dependen del punto
+    puntúan y avisan pero no descartan: el veredicto queda **provisional** y
+    solo descarta lo independiente del punto (superficie < 1 ha).
+    """
     weights = cfg["weights"]
     result = ViabilityResult(parcel=parcel)
+    if parcel.catastro_class == "UR":
+        return _urban_discard(parcel, cfg, result)
 
     prot = get_protected(parcel.lat, parcel.lon, cfg)
     context = get_context(parcel.lat, parcel.lon, cfg)
@@ -404,13 +420,28 @@ def evaluate_parcel(parcel: Parcel, cfg: dict) -> ViabilityResult:
             + " (se usó puntuación neutral)"
         )
 
-    v = cfg["verdict"]
-    hard_fail = any(c.hard_fail for c in result.criteria)
-    if hard_fail:
-        result.verdict = "DESCARTAR"
+    exact = parcel.coord_precision == PRECISION_EXACT
+    if not exact:
+        # Ubicación aproximada: lo que depende del punto no puede descartar.
+        result.provisional = True
         for c in result.criteria:
-            if c.hard_fail:
-                result.notes.append(f"Descarte automático por {c.name}: {c.detail}")
+            if c.hard_fail and c.name not in POINT_INDEPENDENT:
+                c.hard_fail, c.would_discard = False, True
+
+    v = cfg["verdict"]
+    hard = [c for c in result.criteria if c.hard_fail]
+    would = [c for c in result.criteria if c.would_discard]
+    if hard:
+        result.verdict = "DESCARTAR"
+        for c in hard:
+            result.notes.append(f"Descarte automático por {c.name}: {c.detail}")
+    elif would:
+        result.verdict = "REVISAR"
+        for c in would:
+            result.notes.append(
+                f"Descartaría por {c.name} si esta ubicación aproximada fuera la real: "
+                f"{c.detail} — pendiente de verificar la parcela."
+            )
     elif result.overall_score >= v["viable_min_score"]:
         if missing and v.get("require_complete_data", True):
             # Un VIABLE debe estar respaldado por datos reales en TODOS los
@@ -422,69 +453,86 @@ def evaluate_parcel(parcel: Parcel, cfg: dict) -> ViabilityResult:
             )
         else:
             result.verdict = "VIABLE"
-    elif result.overall_score >= v["review_min_score"]:
+    elif result.overall_score >= v["review_min_score"] or result.provisional:
+        # Con ubicación aproximada, una puntuación baja tampoco descarta.
         result.verdict = "REVISAR"
     else:
         result.verdict = "DESCARTAR"
+    if result.provisional:
+        result.notes.insert(
+            0,
+            f"📍 Veredicto provisional: ubicación aproximada {from_source_label(parcel.source)}. "
+            f"Los criterios que dependen del punto ({POINT_CRITERIA_LABEL}) puntúan pero no "
+            "descartan hasta verificar la parcela real.",
+        )
     return result
 
 
-def refine_with_geolocation(result: ViabilityResult, cfg: dict) -> ViabilityResult:
-    """Afina la ubicación de la parcela cuando importa.
+def _urban_discard(parcel: Parcel, cfg: dict, result: ViabilityResult) -> ViabilityResult:
+    """Suelo urbano según el Catastro: se descarta sin consultar el resto de datos."""
+    surf_c, potential_mw = score_surface(parcel, cfg)
+    result.potential_mw = round(potential_mw, 1) if potential_mw else None
+    result.criteria = [surf_c]
+    result.overall_score = 0.0
+    result.verdict = "DESCARTAR"
+    ref = f" (RC {parcel.ref_catastral})" if parcel.ref_catastral else ""
+    result.notes.append(
+        f"Descarte automático: suelo urbano según el Catastro{ref}. "
+        "El proyecto solo criba suelo rústico."
+    )
+    return result
 
-    Los portales geocodifican al municipio/paraje, no a la parcela; eso falsea
-    justo pendiente y distancia a red. Solo cuando merece la pena —parcela
-    prometedora (score ≥ umbral) o descartada por pendiente— se intenta obtener
-    la coordenada REAL del anuncio (referencia catastral / polígono-parcela vía
-    Catastro). Si se consigue y difiere, se RE-EVALÚA en la parcela real; si no,
-    se conservan las coordenadas aproximadas del anuncio con una nota.
+
+# ── Candidatos a verificación de ubicación ─────────────────────────
+
+
+def _surface_only_key(r: ViabilityResult) -> tuple:
+    """Puntuación sin los criterios de ubicación (solo la superficie, que no
+    depende del punto); a igualdad, el más barato por m²."""
+    surface = next((c.score for c in r.criteria if c.name == "Superficie"), 0.0)
+    ppm = r.parcel.price_per_m2
+    return (-surface, ppm if ppm is not None else float("inf"))
+
+
+def select_candidates(
+    results: list[ViabilityResult], cfg: dict, twins: dict[int, list] | None = None
+) -> list[ViabilityResult]:
+    """Elige qué parcelas verifica el agente y las marca en ``result.candidate``.
+
+    * **N1**: las mejores por la puntuación provisional completa.
+    * **N2**: las mejores por la puntuación SIN los criterios de ubicación (la
+      superficie; a igualdad, el menor precio por m²).
+
+    Se toma la unión. Una parcela en las dos listas se verifica una sola vez y
+    se marca como doble candidato (buena señal: es buena con y sin la
+    ubicación). No se rellena con las siguientes de la lista. Solo compiten las
+    parcelas con ubicación no exacta y no descartadas.
+
+    ``twins``: los anuncios de una misma finca (:func:`.duplicates.find_twins`). Solo
+    ocupan un puesto, el del primero que salga.
     """
-    g = cfg.get("geolocate", {})
-    if not g.get("enabled", True):
-        return result
-    p = result.parcel
-    if p.coord_precision == PRECISION_EXACT:
-        return result  # la coordenada ya es la de la parcela real
-    src_from = from_source_label(getattr(p, "source", ""))
-    min_score = g.get("min_score", cfg["verdict"]["viable_min_score"])
-    score_trigger = result.overall_score >= min_score
-    slope_fail = g.get("on_slope_hardfail", True) and any(
-        c.name == "Pendiente" and c.hard_fail for c in result.criteria
-    )
-    if not (score_trigger or slope_fail):
-        return result  # no merece la llamada
-
-    if not (p.ref_catastral or p.description or p.images):
-        result.notes.append(
-            "📍 No se pudo verificar la ubicación: el anuncio no aporta "
-            f"descripción ni referencia catastral (coordenadas aproximadas "
-            f"{src_from}; pendiente/red no garantizadas)."
-        )
-        return result
-
-    why = "score alto" if score_trigger else "descarte por pendiente"
-    log.info("Afinando ubicación de %s (%s)…", p.id, why)
-    loc = geolocate_listing(
-        p, cfg, description=p.description, ref_catastral=p.ref_catastral, images=p.images or None
-    )
-    if not loc.get("ok"):
-        result.notes.append("📍 " + loc["message"])
-        return result
-
-    moved = loc.get("moved_km") or 0.0
-    ref = f" (RC {loc['ref_catastral']})" if loc.get("ref_catastral") else ""
-    if moved < 0.1:
-        result.notes.append(f"📍 Ubicación confirmada por {loc['source']}{ref}.")
-        return result
-
-    # Re-evaluar pendiente, red y demás sobre la coordenada real.
-    p2 = replace(p, lat=loc["lat"], lon=loc["lon"], coord_precision=PRECISION_EXACT)
-    r2 = evaluate_parcel(p2, cfg)
-    r2.notes.insert(
-        0,
-        f"📍 Coordenadas afinadas con {loc['source']}{ref}: parcela real a "
-        f"{moved:.1f} km de la posición original {src_from}. Pendiente y "
-        f"distancia a red recalculadas sobre la parcela real (con coords "
-        f"aproximadas el veredicto era {result.verdict} {result.overall_score}/100).",
-    )
-    return r2
+    vcfg = cfg.get("verifier", {})
+    n1, n2 = int(vcfg.get("n1", 5)), int(vcfg.get("n2", 5))
+    pool = [
+        r
+        for r in results
+        if r.parcel.coord_precision != PRECISION_EXACT and r.verdict != "DESCARTAR"
+    ]
+    by_score = sorted(pool, key=lambda r: -r.overall_score)
+    by_surface = sorted(pool, key=_surface_only_key)
+    chosen: list[ViabilityResult] = []
+    for tag, ranked, n in (("N1", by_score, n1), ("N2", by_surface, n2)):
+        taken: list[ViabilityResult] = []
+        for r in ranked:
+            if len(taken) >= n:
+                break
+            same = {id(r.parcel), *(id(p) for p in (twins or {}).get(id(r.parcel), ()))}
+            r = next((c for c in chosen if id(c.parcel) in same), r)
+            if any(r is t for t in taken):
+                continue
+            taken.append(r)
+            if tag not in r.candidate:
+                r.candidate.append(tag)
+            if not any(r is c for c in chosen):
+                chosen.append(r)
+    return chosen

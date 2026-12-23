@@ -7,8 +7,9 @@ intenta obtener la coordenada REAL de la parcela a partir del anuncio:
 
   1. Referencia catastral (14/20 car.) hallada en la descripción → Catastro CPMRC
   2. "Polígono X Parcela Y" + municipio                          → Catastro DNPPP → CPMRC
-  3. Pista visual (RC o coordenadas) extraída de una foto/plano durante la
-     adquisición, o vía OCR opcional de las imágenes.
+
+Las fotos no se miran aquí: la referencia que lleven impresa puede ser de otra finca, y eso
+lo sopesa la ficha de pruebas (:mod:`solar_agent.evidence`, que las lee con :mod:`.ocr`).
 
 Si no logra acercarse, devuelve las coordenadas aproximadas del anuncio con
 ``confidence="none"`` y un mensaje. Los servicios del Catastro son gratuitos y
@@ -20,16 +21,17 @@ Como CLI:    ``python -m solar_agent.geo.geolocate --municipio Alora --desc-file
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import json
 import logging
 import re
+import threading
+import time
 import unicodedata
 import xml.etree.ElementTree as ET
 
+import requests
+
 from . import cache as _cache
-from . import get_session, haversine_km, http_get
+from . import haversine_km, http_get
 
 log = logging.getLogger(__name__)
 
@@ -124,6 +126,23 @@ def parse_latlon_hints(text: str) -> list[tuple[float, float]]:
 # ── Cliente Catastro ─────────────────────────────────────────────
 
 
+_failures = threading.local()
+
+
+def service_failures() -> int:
+    """Consultas al Catastro sin contestar (caída, red o límite) en este hilo.
+
+    Las funciones de este módulo devuelven None tanto si algo no existe como si el
+    servicio no contesta. Quien tenga que distinguirlo compara esta cuenta antes y
+    después: «no contesta» nunca debe acabar contado como «no existe».
+    """
+    return getattr(_failures, "n", 0)
+
+
+def _note_failure() -> None:
+    _failures.n = service_failures() + 1
+
+
 def _localname(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
@@ -165,7 +184,7 @@ def cadastral_ref_to_coords(rc14: str, cfg: dict) -> dict | None:
         return cached or None  # [] cachea el "no válido"
     url = cfg["apis"].get("catastro_cpmrc", _DEF_CPMRC)
     try:
-        r = http_get(url, {"Provincia": "", "Municipio": "", "SRS": "EPSG:4326", "RC": rc}, cfg)
+        r = _ovc_get(url, {"Provincia": "", "Municipio": "", "SRS": "EPSG:4326", "RC": rc}, cfg)
         root = ET.fromstring(r.content)
         if _catastro_error(root):
             _cache.put_json(cfg, ckey, [])
@@ -184,6 +203,7 @@ def cadastral_ref_to_coords(rc14: str, cfg: dict) -> dict | None:
         return res
     except Exception as e:  # noqa: BLE001
         log.debug("Catastro CPMRC falló (%s): %s", rc, e)
+        _note_failure()
         return None
 
 
@@ -199,7 +219,7 @@ def poligono_parcela_to_ref(
         return cached or None
     url = cfg["apis"].get("catastro_dnppp", _DEF_DNPPP)
     try:
-        r = http_get(
+        r = _ovc_get(
             url,
             {"Provincia": prov, "Municipio": muni, "Poligono": poligono, "Parcela": parcela},
             cfg,
@@ -213,266 +233,271 @@ def poligono_parcela_to_ref(
         _cache.put_json(cfg, ckey, rc)
         return rc or None
     except Exception as e:  # noqa: BLE001
+        _note_failure()
         log.debug(
             "Catastro DNPPP falló (%s/%s pol %s par %s): %s", prov, muni, poligono, parcela, e
         )
         return None
 
 
-# ── OCR opcional de imágenes (best-effort, sin dependencia obligatoria) ──
-
-
-def ocr_images_text(images: list[str] | None, cfg: dict) -> str:
-    """Extrae texto de las imágenes del anuncio (planos/mapas) si hay un OCR
-    disponible. Desactivado salvo geolocate.enable_ocr y pytesseract instalado.
-    Alternativa más potente y por defecto: ``vision_extract_location`` (Claude).
-    """
-    if not images or not cfg.get("geolocate", {}).get("enable_ocr", False):
-        return ""
-    try:
-        import io
-
-        import pytesseract  # type: ignore
-        from PIL import Image  # type: ignore
-    except Exception as e:  # noqa: BLE001
-        log.debug("OCR no disponible (instala pytesseract+Pillow+Tesseract): %s", e)
-        return ""
-    if not _locate_tesseract(cfg, pytesseract):
-        log.debug("Binario Tesseract no encontrado; OCR omitido.")
-        return ""
-    lang = _ocr_lang(cfg, pytesseract)
-    chunks = []
-    sess = get_session(cfg)
-    for src in images[:8]:
-        try:
-            if src.startswith("http"):
-                data = sess.get(src, timeout=cfg["apis"].get("request_timeout_s", 30)).content
-                img = Image.open(io.BytesIO(data))
-            else:
-                img = Image.open(src)
-            chunks.append(pytesseract.image_to_string(img, lang=lang))
-        except Exception as e:  # noqa: BLE001
-            log.debug("OCR falló en %s: %s", src, e)
-    return "\n".join(chunks)
-
-
-def _locate_tesseract(cfg: dict, pytesseract) -> bool:
-    """Apunta pytesseract al binario de Tesseract. Usa geolocate.tesseract_cmd,
-    el PATH, o las rutas típicas de Windows. Devuelve True si lo encuentra."""
-    import os
-    import shutil
-
-    cmd = cfg.get("geolocate", {}).get("tesseract_cmd", "")
-    if cmd and os.path.exists(cmd):
-        pytesseract.pytesseract.tesseract_cmd = cmd
-    elif not shutil.which("tesseract"):
-        for p in (
-            r"C:\Program Files\Tesseract-OCR\tesseract.exe",
-            r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
-            os.path.expandvars(r"%LOCALAPPDATA%\Programs\Tesseract-OCR\tesseract.exe"),
-        ):
-            if os.path.exists(p):
-                pytesseract.pytesseract.tesseract_cmd = p
-                break
-    try:
-        pytesseract.get_tesseract_version()
-        return True
-    except Exception:  # noqa: BLE001
-        return False
-
-
-def _ocr_lang(cfg: dict, pytesseract) -> str:
-    """Idioma(s) de OCR según lo instalado: prefiere spa+eng, cae a eng."""
-    forced = cfg.get("geolocate", {}).get("tesseract_lang", "")
-    if forced:
-        return forced
-    try:
-        langs = set(pytesseract.get_languages())
-    except Exception:  # noqa: BLE001
-        return "eng"
-    if {"spa", "eng"} <= langs:
-        return "spa+eng"
-    if "eng" in langs:
-        return "eng"
-    return next((x for x in langs if x != "osd"), "eng")
-
-
-# ── Lectura por VISIÓN de la referencia catastral en fotos/planos ────
-
-# Prompt corto a propósito: se paga como tokens de entrada en CADA llamada.
-_VISION_SYSTEM = (
-    "Extraes datos catastrales de imágenes de un anuncio de un terreno en España. "
-    "Si en alguna imagen aparece ESCRITA de forma legible una referencia catastral "
-    "(14-20 caracteres alfanuméricos, p.ej. 29012A02200223) o unas coordenadas "
-    "(lat/lon en grados), devuélvelas. No inventes ni deduzcas del paisaje; si no "
-    "hay nada escrito, devuelve nulos. Responde SOLO con JSON: "
-    '{"found":bool,"ref_catastral":str|null,"lat":num|null,"lon":num|null}'
+_DEF_DNPRC = (
+    "http://ovc.catastro.meh.es/ovcservweb/OVCSWLocalizacionRC/OVCCallejero.asmx/Consulta_DNPRC"
+)
+_DEF_RCCOOR_DIST = (
+    "http://ovc.catastro.meh.es/ovcservweb/OVCSWLocalizacionRC/"
+    "OVCCoordenadas.asmx/Consulta_RCCOOR_Distancia"
 )
 
-_VISION_IMG_TYPES = {
-    "image/jpeg": "image/jpeg",
-    "image/jpg": "image/jpeg",
-    "image/png": "image/png",
-    "image/gif": "image/gif",
-    "image/webp": "image/webp",
-}
-_EXT_TYPES = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".gif": "image/gif",
-    ".webp": "image/webp",
-}
+
+def normalize_ref(value: str | None) -> str:
+    """Referencia catastral de parcela (14 car., mayúsculas, sin separadores)."""
+    return re.sub(r"[\s.\-/]+", "", value or "").upper()[:14]
 
 
-def _downscale(data: bytes, media: str, max_edge: int) -> tuple[bytes, str]:
-    """Reduce la imagen a `max_edge` px de lado mayor para AHORRAR TOKENS (el
-    coste de una imagen ≈ ancho×alto/750 tokens). Best-effort: si no está Pillow
-    o falla, devuelve la original (la API la recorta a 1568 px de todas formas).
-    """
-    if max_edge <= 0:
-        return data, media
+# Formato de referencia de parcela rústica: municipio (5) + sector (letra) +
+# polígono (3) + parcela (5). Las urbanas empiezan por 7 dígitos.
+_RUSTIC_REF = re.compile(r"^\d{5}[A-Z]\d{8}$")
+
+
+class CatastroLimitError(RuntimeError):
+    """El Catastro ha cortado por su límite de peticiones por hora."""
+
+
+# Hasta cuándo no se le vuelve a preguntar tras un aviso de límite.
+_LIMIT_PAUSE_S = 900
+_limit_until = [0.0]
+
+
+def catastro_limited() -> bool:
+    return time.time() < _limit_until[0]
+
+
+def _ovc_get(url: str, params: dict, cfg: dict):
+    """GET a un servicio OVC del Catastro. Todos comparten el límite por hora: si uno
+    corta, los demás tampoco preguntan (contestan tarde y con un error)."""
+    if catastro_limited():
+        raise CatastroLimitError("en pausa por el límite de peticiones por hora")
     try:
-        import io
-
-        from PIL import Image  # type: ignore
-
-        img = Image.open(io.BytesIO(data))
-        w, h = img.size
-        if max(w, h) <= max_edge:
-            return data, media
-        scale = max_edge / float(max(w, h))
-        img = img.convert("RGB").resize((max(1, int(w * scale)), max(1, int(h * scale))))
-        buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=80, optimize=True)
-        return buf.getvalue(), "image/jpeg"
-    except Exception as e:  # noqa: BLE001
-        log.debug("Sin reescalado (instala Pillow para abaratar visión): %s", e)
-        return data, media
+        return http_get(url, params, cfg)
+    except requests.HTTPError as e:
+        # 403 «Ha superado el limite de peticiones por hora»: insistir solo lo alarga.
+        if e.response is not None and "peticiones por hora" in e.response.text:
+            if not catastro_limited():
+                log.warning(
+                    "El Catastro ha cortado por su límite de peticiones por hora: no se le "
+                    "pregunta más en %d min y las fichas que faltan quedan sin comprobar.",
+                    _LIMIT_PAUSE_S // 60,
+                )
+            _limit_until[0] = time.time() + _LIMIT_PAUSE_S
+            raise CatastroLimitError(str(e)) from e
+        raise
 
 
-def _image_blocks(images: list[str], cfg: dict, max_images: int) -> list[dict]:
-    """Descarga las imágenes, las REDUCE de tamaño y las prepara como bloques
-    base64 para la API (minimizando tokens)."""
-    sess = get_session(cfg)
-    timeout = cfg["apis"].get("request_timeout_s", 30)
-    max_edge = int(cfg.get("geolocate", {}).get("vision_max_edge_px", 1024))
-    blocks: list[dict] = []
-    for src in images[:max_images]:
-        try:
-            if src.startswith("http"):
-                r = sess.get(src, timeout=timeout)
-                r.raise_for_status()
-                data = r.content
-                ct = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-                media = _VISION_IMG_TYPES.get(ct)
-            else:
-                from pathlib import Path
-
-                data = Path(src).read_bytes()
-                media = _EXT_TYPES.get(Path(src).suffix.lower())
-            if media is None:  # adivina por extensión de la URL
-                for ext, m in _EXT_TYPES.items():
-                    if ext in src.lower():
-                        media = m
-                        break
-            if media is None or not data:
-                continue
-            data, media = _downscale(data, media, max_edge)  # ahorro de tokens
-            if len(data) > 4_500_000:
-                continue  # demasiado grande (límite API ~5MB)
-            blocks.append(
-                {
-                    "type": "image",
-                    "source": {
-                        "type": "base64",
-                        "media_type": media,
-                        "data": base64.standard_b64encode(data).decode("ascii"),
-                    },
-                }
-            )
-        except Exception as e:  # noqa: BLE001
-            log.debug("No se pudo preparar imagen %s: %s", src, e)
-    return blocks
+def _dnprc(rc: str, cfg: dict):
+    url = cfg["apis"].get("catastro_dnprc", _DEF_DNPRC)
+    r = _ovc_get(url, {"Provincia": "", "Municipio": "", "RC": rc}, cfg)
+    return ET.fromstring(r.content)
 
 
-def vision_extract_location(images: list[str] | None, cfg: dict, municipio: str = "") -> dict:
-    """Lee la referencia catastral (o coordenadas de un mapa) de las fotos/planos
-    del anuncio usando Claude (visión). Devuelve {} o
-    {"ref_catastral": ...} / {"coords_hint": (lat, lon)}.
+def _names_and_buildings(root) -> tuple[list[str], list[str]]:
+    """Nombres de lugar (paraje y vías) y construcciones de una ficha del Catastro.
 
-    Degrada con elegancia: si geolocate.enable_vision es falso, no hay imágenes,
-    falta el SDK ``anthropic`` o falta ANTHROPIC_API_KEY, devuelve {} sin romper.
+    La vía de un diseminado suele ser el nombre rural de la zona («QUILIN» en
+    una finca cuyo paraje es LAS PUENTEZUELAS). Cada inmueble distinto del suelo
+    (cargo ≠ 0000) es una construcción, aunque la lista no diga de qué uso.
     """
-    gcfg = cfg.get("geolocate", {})
-    if not images or not gcfg.get("enable_vision", True):
-        return {}
-    model = gcfg.get("vision_model", "claude-haiku-4-5")  # el más barato por defecto
-    max_images = int(gcfg.get("vision_max_images", 3))
-    max_edge = int(gcfg.get("vision_max_edge_px", 1024))
-    sig = hashlib.md5("|".join(images[:max_images]).encode("utf-8")).hexdigest()
-    ckey = f"vision:{model}:{max_edge}:{sig}"
+    names: list[str] = []
+    buildings: list[str] = []
+    for el in root.iter():
+        tag, txt = _localname(el.tag), (el.text or "").strip()
+        if tag in ("npa", "nv") and txt and txt not in names:
+            names.append(txt)
+        elif tag == "lcd" and txt and txt not in buildings:
+            buildings.append(txt)
+        elif tag == "rcdnp" and _first_text(el, "car") not in (None, "0000"):
+            if "INMUEBLE" not in buildings:
+                buildings.append("INMUEBLE")
+    return names, buildings
+
+
+def cadastral_ref_details(rc14: str, cfg: dict) -> dict | None:
+    """Ficha de una parcela en el Catastro (``Consulta_DNPRC``).
+
+    Devuelve ``{ref, cls, municipality, province, use, surface_m2, poligono,
+    parcela, paraje, crops}`` o None si la referencia no existe. ``cls`` es la
+    clase catastral: ``"RU"`` (rústica) o ``"UR"`` (urbana). En rústica, la
+    superficie es la suma de las subparcelas (``ssp``).
+
+    Si la parcela tiene varios inmuebles (p. ej. la finca y una construcción),
+    el Catastro devuelve una lista sin clase ni superficie: se consulta el
+    inmueble del suelo (cargo ``0000``) con su referencia de 20 caracteres.
+    """
+    rc = normalize_ref(rc14)
+    if len(rc) < 14:
+        return None
+    ckey = f"catastro:dnprc:v3:{rc}"
     cached = _cache.get_json(cfg, ckey, ttl_days=365)
     if cached is not None:
-        return cached or {}
-
+        return cached or None
     try:
-        import anthropic  # import perezoso: dependencia opcional
-    except Exception:  # noqa: BLE001
-        log.info("Visión desactivada: falta el paquete 'anthropic' (pip install anthropic).")
-        return {}
-    blocks = _image_blocks(images, cfg, max_images)
-    if not blocks:
-        return {}
-    try:
-        client = anthropic.Anthropic()  # ANTHROPIC_API_KEY del entorno
+        root = _dnprc(rc, cfg)
+        if _catastro_error(root) or not _first_text(root, "pc1"):
+            _cache.put_json(cfg, ckey, {})
+            return None
+        names, buildings = _names_and_buildings(root)
+        if not _first_text(root, "cn"):
+            items = [el for el in root.iter() if _localname(el.tag) == "rcdnp"]
+            land = next(
+                (i for i in items if _first_text(i, "car") == "0000"), items[0] if items else None
+            )
+            if land is not None:
+                parts = [_first_text(land, t) or "" for t in ("pc1", "pc2", "car", "cc1", "cc2")]
+                if len("".join(parts)) == 20:
+                    sub = _dnprc("".join(parts), cfg)
+                    if _first_text(sub, "pc1") and not _catastro_error(sub):
+                        root = sub
+                        more = _names_and_buildings(sub)
+                        names += [n for n in more[0] if n not in names]
+                        buildings += [b for b in more[1] if b not in buildings]
     except Exception as e:  # noqa: BLE001
-        log.info("Visión desactivada: no hay cliente Anthropic (¿falta ANTHROPIC_API_KEY?): %s", e)
-        return {}
-
-    instruction = {
-        "type": "text",
-        "text": (
-            f"Municipio: {municipio or '?'}. Extrae la referencia catastral "
-            "o coordenadas si están escritas en las imágenes. Solo JSON."
-        ),
+        log.debug("Catastro DNPRC falló (%s): %s", rc, e)
+        _note_failure()
+        return None  # error de red: no se cachea
+    ssp = [int(el.text) for el in root.iter() if _localname(el.tag) == "ssp" and el.text]
+    crops = []
+    for el in root.iter():
+        if _localname(el.tag) == "dcc" and el.text and el.text.strip() not in crops:
+            crops.append(el.text.strip())
+    sfc = _first_text(root, "sfc")
+    cls = _first_text(root, "cn") or ("RU" if _RUSTIC_REF.match(rc) else "UR")
+    res = {
+        "ref": rc,
+        "cls": cls,
+        "municipality": _first_text(root, "nm") or "",
+        "province": _first_text(root, "np") or "",
+        "use": _first_text(root, "luso") or "",
+        # Rústica: suelo = suma de subparcelas. Urbana: superficie construida.
+        "surface_m2": float(sum(ssp)) if ssp else (float(sfc) if sfc else None),
+        "poligono": _first_text(root, "cpo") or "",
+        "parcela": _first_text(root, "cpa") or "",
+        "paraje": _first_text(root, "npa") or "",
+        "crops": crops[:4],
+        "address": _first_text(root, "ldt") or "",
+        # Todos los nombres de lugar de la ficha (paraje y vías) y lo construido.
+        "names": names,
+        "buildings": buildings,
     }
-    try:
-        # Sin thinking y con salida mínima: el JSON ocupa <50 tokens. Esto evita
-        # pagar tokens de razonamiento (lo más caro) en una tarea de extracción.
-        resp = client.messages.create(
-            model=model,
-            max_tokens=200,
-            system=_VISION_SYSTEM,
-            messages=[{"role": "user", "content": blocks + [instruction]}],
-        )
-    except Exception as e:  # noqa: BLE001
-        log.warning("Visión (Anthropic) no disponible: %s", e)
-        return {}
+    _cache.put_json(cfg, ckey, res)
+    return res
 
-    text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
-    m = re.search(r"\{.*\}", text, re.S)
-    if not m:
-        _cache.put_json(cfg, ckey, {})
-        return {}
+
+def parcels_near(lat: float, lon: float, cfg: dict) -> list[dict]:
+    """Parcelas catastrales junto a un punto (``Consulta_RCCOOR_Distancia``).
+
+    Devuelve ``[{ref, distance_m, address}]`` ordenadas por distancia (el
+    servicio solo busca en un radio corto, del orden de decenas de metros).
+    """
+    ckey = f"catastro:rccoor_dist:{lat:.5f}:{lon:.5f}"
+    cached = _cache.get_json(cfg, ckey, ttl_days=365)
+    if cached is not None:
+        return cached
+    url = cfg["apis"].get("catastro_rccoor_dist", _DEF_RCCOOR_DIST)
+    params = {"SRS": "EPSG:4326", "Coordenada_X": f"{lon:.6f}", "Coordenada_Y": f"{lat:.6f}"}
     try:
-        data = json.loads(m.group(0))
-    except Exception:  # noqa: BLE001
-        return {}
-    out: dict = {}
-    rc = data.get("ref_catastral")
-    if rc:
-        out["ref_catastral"] = re.sub(r"\s+", "", str(rc)).upper()[:20]
-    lat, lon = data.get("lat"), data.get("lon")
-    if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
-        out["coords_hint"] = (float(lat), float(lon))
+        r = _ovc_get(url, params, cfg)
+        root = ET.fromstring(r.content)
+    except Exception as e:  # noqa: BLE001
+        log.debug("Catastro RCCOOR_Distancia falló (%s, %s): %s", lat, lon, e)
+        _note_failure()
+        return []
+    out = []
+    for pcd in (el for el in root.iter() if _localname(el.tag) == "pcd"):
+        pc1, pc2 = _first_text(pcd, "pc1"), _first_text(pcd, "pc2")
+        if not (pc1 and pc2):
+            continue
+        dis = _first_text(pcd, "dis")
+        out.append(
+            {
+                "ref": (pc1 + pc2)[:14],
+                "distance_m": float(dis) if dis else None,
+                "address": _first_text(pcd, "ldt") or "",
+            }
+        )
+    out.sort(key=lambda d: d["distance_m"] if d["distance_m"] is not None else 1e9)
     _cache.put_json(cfg, ckey, out)
-    if out:
-        log.info(
-            "Visión extrajo %s de las fotos/planos del anuncio.",
-            "referencia catastral" if "ref_catastral" in out else "coordenadas",
+    return out
+
+
+# Servicio WFS INSPIRE del Catastro (parcelas con geometría y superficie).
+_DEF_WFS_CP = "http://ovc.catastro.meh.es/INSPIRE/wfsCP.aspx"
+_WFS_FEATURE = re.compile(r"<cp:CadastralParcel\b.*?</cp:CadastralParcel>", re.S)
+_WFS_REF = re.compile(r"<cp:nationalCadastralReference>\s*([0-9A-Z]{14})\s*<")
+_WFS_AREA = re.compile(r"<cp:areaValue[^>]*>\s*([\d.]+)\s*<")
+_WFS_POS = re.compile(r"<cp:referencePoint>.*?<gml:pos>\s*(-?[\d.]+)\s+(-?[\d.]+)\s*<", re.S)
+# Una caja de 1 km de lado trae ~300 parcelas en ~9 s; una de 3 km, ~1.500 en
+# ~36 s; más grande, el servicio deja de responder a tiempo.
+WFS_MAX_RADIUS_M = 1000
+
+
+def parse_wfs_parcels(xml_text: str) -> list[dict]:
+    """Parcelas de una respuesta GML del WFS INSPIRE: ``[{ref, area_m2, lat, lon}]``."""
+    out = []
+    for feat in _WFS_FEATURE.findall(xml_text or ""):
+        ref, area, pos = _WFS_REF.search(feat), _WFS_AREA.search(feat), _WFS_POS.search(feat)
+        if not (ref and area and pos):
+            continue
+        out.append(
+            {
+                "ref": ref.group(1),
+                "area_m2": float(area.group(1)),
+                "lat": float(pos.group(1)),
+                "lon": float(pos.group(2)),
+            }
         )
     return out
+
+
+def parcels_in_box(lat: float, lon: float, radius_m: float, cfg: dict) -> list[dict] | None:
+    """Parcelas del Catastro en un cuadrado de lado 2·radio centrado en el punto.
+
+    Usa el WFS INSPIRE (``GetFeature`` con BBOX), que da la superficie oficial de
+    cada parcela. Devuelve ``[{ref, area_m2, lat, lon, distance_m}]`` por
+    distancia al centro, o None si el servicio falla (no se cachea).
+    """
+    import math
+
+    radius_m = max(50.0, min(float(radius_m), WFS_MAX_RADIUS_M))
+    ckey = f"catastro:wfscp:{lat:.4f}:{lon:.4f}:{int(radius_m)}"
+    cached = _cache.get_json(cfg, ckey, ttl_days=365)
+    if cached is not None:
+        return cached
+    dlat = radius_m / 111_320.0
+    dlon = radius_m / (111_320.0 * max(0.1, math.cos(math.radians(lat))))
+    bbox = f"{lat - dlat:.6f},{lon - dlon:.6f},{lat + dlat:.6f},{lon + dlon:.6f},EPSG::4326"
+    params = {
+        "service": "wfs",
+        "version": "2.0.0",
+        "request": "GetFeature",
+        "typeNames": "CP:CadastralParcel",
+        "srsName": "EPSG::4326",
+        "bbox": bbox,
+    }
+    try:
+        r = http_get(cfg["apis"].get("catastro_wfs_cp", _DEF_WFS_CP), params, cfg)
+        text = r.content.decode("iso-8859-1", errors="replace")
+    except Exception as e:  # noqa: BLE001
+        log.debug("Catastro WFS INSPIRE falló (%s, %s): %s", lat, lon, e)
+        _note_failure()
+        return None
+    if "ExceptionReport" in text[:2000]:
+        log.debug("Catastro WFS INSPIRE devolvió una excepción: %s", text[:300])
+        return None
+    items = parse_wfs_parcels(text)
+    for it in items:
+        it["distance_m"] = round(haversine_km(lat, lon, it["lat"], it["lon"]) * 1000)
+    items.sort(key=lambda d: d["distance_m"])
+    _cache.put_json(cfg, ckey, items)
+    return items
 
 
 # ── API principal ────────────────────────────────────────────────
@@ -484,7 +509,6 @@ def geolocate_listing(
     *,
     description: str = "",
     ref_catastral: str = "",
-    images: list[str] | None = None,
     coords_hint: tuple[float, float] | None = None,
 ) -> dict:
     """Estima la coordenada real de la parcela a partir del anuncio.
@@ -519,7 +543,9 @@ def geolocate_listing(
             res = cadastral_ref_to_coords(rc, cfg)
             if res:
                 return _ok(res["lat"], res["lon"], src_rc, ref=res["ref"], address=res["address"])
-        for pol, par in parse_poligono_parcela(t):
+        from ..textparse import polygon_parcel_from_text  # (textparse importa este módulo)
+
+        for pol, par in [(a, b) for a, b, explicit in polygon_parcel_from_text(t) if explicit]:
             rc = poligono_parcela_to_ref(provincia, municipio, pol, par, cfg)
             if rc:
                 res = cadastral_ref_to_coords(rc, cfg)
@@ -529,8 +555,9 @@ def geolocate_listing(
                     )
         return None
 
-    # Orden de COSTE creciente: campo/descr (gratis) → OCR local (gratis) →
-    # visión de pago (solo si lo anterior falla). Cada paso corta en cuanto acierta.
+    # Cascada determinista y gratuita: campo RC → texto. Cada paso corta en cuanto
+    # acierta. Lo que no resuelve la cascada lo busca el agente verificador
+    # (solar_agent.agents.verifier), solo para los candidatos.
 
     # 0) Referencia catastral explícita del CSV — gratis, 0 tokens.
     if ref_catastral:
@@ -549,46 +576,15 @@ def geolocate_listing(
     if hit:
         return hit
 
-    # 2) OCR LOCAL de fotos/planos — GRATIS (0 tokens). Solo si enable_ocr.
-    ocr_text = ocr_images_text(images, cfg)
-    if ocr_text:
-        hit = _try_text(
-            ocr_text, "Catastro (RC por OCR de una foto)", "Catastro (polígono/parcela por OCR)"
-        )
-        if hit:
-            return hit
-
-    # 3) VISIÓN (de pago, barata) — último recurso para leer la RC de una foto.
-    #    El resultado se cachea, así que no se repite la llamada.
-    vis = vision_extract_location(images, cfg, municipio=municipio)
-    vis_rc = vis.get("ref_catastral")
-    if vis_rc:
-        res = cadastral_ref_to_coords(vis_rc, cfg)
-        if res:
-            return _ok(
-                res["lat"],
-                res["lon"],
-                "Catastro (RC leída por visión en una foto/plano)",
-                ref=res["ref"],
-                address=res["address"],
-            )
-    vis_hint = vis.get("coords_hint")
-
-    # 4) Pista de coordenadas (visión sobre un mapa, parámetro, o texto/OCR).
+    # 2) Pista de coordenadas (parámetro o texto).
     hints = [coords_hint] if coords_hint else []
-    hints += [vis_hint] if vis_hint else []
-    hints += parse_latlon_hints(" ".join(filter(None, [description, ocr_text])))
+    hints += parse_latlon_hints(description)
     for lat, lon in hints:
         # Sanity: cerca del punto aproximado del anuncio (evita basura).
         if base_lat is None or haversine_km(base_lat, base_lon, lat, lon) <= 60:
-            src = (
-                "mapa leído por visión en una foto"
-                if vis_hint and (lat, lon) == vis_hint
-                else "pista visual del anuncio"
-            )
-            return _ok(lat, lon, src, confidence="hint")
+            return _ok(lat, lon, "pista de coordenadas del anuncio", confidence="hint")
 
-    # 5) Sin suerte: conservar las coordenadas aproximadas del anuncio
+    # 3) Sin suerte: conservar las coordenadas aproximadas del anuncio
     #    (sea cual sea la fuente: portal, subasta del BOE, CSV manual…).
     from ..models import from_source_label, source_label
 

@@ -16,7 +16,8 @@ previo, no una restricción física.
 
 La columna `precision` indica si la coordenada es la de la parcela real
 (`exacta`) o una aproximación (`aproximada`, p. ej. el centro del municipio,
-que es lo que publican casi todos los portales).
+que es lo que publican casi todos los portales). Si no se indica, se trata
+como aproximada.
 
 ## Los siete criterios
 
@@ -51,8 +52,24 @@ que es lo que publican casi todos los portales).
 4. **Sin VIABLE con datos incompletos:** si algún criterio no se pudo calcular
    (una API pública falló y recibió puntuación neutral), una parcela que sería
    `VIABLE` se queda en `REVISAR` y el motivo queda en sus avisos.
+5. **Suelo urbano según el Catastro** → `DESCARTAR`: el proyecto solo criba
+   suelo rústico.
 
-El agente añade además **avisos que no cambian la puntuación**: pendiente entre
+### Ubicación aproximada: veredicto provisional
+
+Seis de los siete criterios dependen del punto (pendiente, red, espacios
+protegidos, inundabilidad, acceso e irradiación). Si la coordenada no es la de
+la parcela real, esos criterios **puntúan y avisan, pero no descartan**, y el
+veredicto queda **provisional**:
+
+- un criterio que descartaría se marca («descartaría si esta ubicación fuera la
+  real») y la parcela pasa a `REVISAR`;
+- una media ponderada baja tampoco descarta (también sale del punto);
+- solo descarta lo que no depende del punto: menos de 1 ha.
+
+Con coordenada exacta se aplican todas las reglas de arriba.
+
+El flujo añade además **avisos que no cambian la puntuación**: pendiente entre
 el 15 % y el 30 % (construible con sobrecoste), núcleo urbano a menos de 3 km
 (activa la evaluación de incidencia territorial de la *Instrucción 1/2025*
 citada en el informe de referencia) y vías pecuarias cartografiadas en OSM,
@@ -60,23 +77,42 @@ que son dominio público y no se pueden vallar.
 
 ## Localizar la parcela real
 
-Los portales suelen geocodificar el terreno al centro del municipio, lo que
-hace poco fiables la pendiente y la distancia a red. Cuando importa (score ≥ 70
-o descarte por pendiente), el agente busca la parcela real, de lo más barato a
-lo más caro:
+Los portales suelen geocodificar el terreno al centro del municipio, así que los
+criterios que dependen del punto no son fiables. Todas las parcelas conservan su
+veredicto provisional y se verifican las mejores candidatas:
 
-1. **Referencia catastral** en el CSV o en el texto → Catastro OVC
-   (`Consulta_CPMRC`) → coordenadas.
-2. **«Polígono X, parcela Y»** en el texto → Catastro (`Consulta_DNPPP`) →
-   referencia → coordenadas.
-3. **OCR local** (Tesseract, gratis) de las fotos y planos del anuncio.
-4. **Visión con Claude** (opcional, de pago, **desactivada por defecto**): un
-   modelo pequeño lee la referencia de una imagen. Las imágenes se reescalan,
-   se envían como mucho tres, la respuesta es corta y el resultado se cachea.
+1. **Candidatas.** N1 = las mejores por la puntuación provisional completa;
+   N2 = las mejores por la puntuación sin criterios de ubicación (la superficie;
+   a igualdad, el menor precio por m²). Se verifica la unión, sin rellenar; una
+   parcela que está en las dos se verifica una vez y se marca como doble
+   candidata. 5 + 5 por defecto (`verifier` en `config.yaml`).
+2. **Ficha de pruebas** ([AGENTS.md](AGENTS.md#the-evidence-card-code-decides-not-the-model),
+   en inglés): el texto se compara con todas las parcelas del municipio
+   (superficie, distancia a sus topónimos y al paraje que los lleva oficialmente,
+   linderos, cultivo y construcciones; y, si el anuncio los trae, el punto de su
+   mapa y la forma y los alrededores de la finca en sus planos y capturas, cotejados
+   con la ortofoto del PNOA o con las lindes del Catastro, y la referencia catastral
+   impresa en sus fotos, leída con Tesseract) y solo se acepta una si
+   llega al 90 % de probabilidad. Si la finca está en varios anuncios, la parcela
+   encontrada en uno vale para los demás.
+3. **Cascada determinista y gratuita:** referencia catastral en el CSV o en el
+   texto → Catastro OVC (`Consulta_CPMRC`); «polígono X, parcela Y» →
+   (`Consulta_DNPPP`).
+4. **Verificador de ubicación** (`solar-agent --verificar`): Claude Code, con la
+   suscripción del usuario, relaciona los lugares del texto y las fotos con los
+   nombres oficiales del Catastro; sus pistas se comprueban y la ficha de pruebas
+   se rehace ([AGENTS.md](AGENTS.md)). Sin los ficheros de descarga masiva, busca
+   él la parcela.
+5. **Comprobación determinista** de lo encontrado: la referencia existe, el
+   municipio coincide con el del anuncio y, si viene de la cascada o del agente,
+   la superficie está a ±25 % (la ficha de pruebas ya la ha sopesado).
+6. **Recalificación en la parcela real**, donde ya descartan todas las reglas.
+   El aviso conserva el veredicto provisional anterior para que quede trazado.
+   Si la parcela no aparece, sigue provisional y nunca se descarta por eso; si
+   hay varias posibles, la ubicación queda *ambigua* y se listan las tres mejores
+   para revisarlas a mano.
 
-Si la parcela se mueve, se **vuelve a evaluar en la ubicación real** y el aviso
-conserva el veredicto anterior para que quede trazado. Las filas marcadas como
-`exacta` se saltan este paso.
+Las filas marcadas como `exacta` se saltan este paso.
 
 ## Decisiones de diseño
 
@@ -88,7 +124,7 @@ conserva el veredicto anterior para que quede trazado. Las filas marcadas como
 - **La pendiente puntúa por tramos, sin corte duro en el 15 %.** La estructura
   fija admite hasta ~15–17° (27–30 %) con sobrecoste; el corte original
   descartaba parcelas construibles.
-- **Degradación elegante.** Si falla un servicio oficial, el agente usa
+- **Degradación elegante.** Si falla un servicio oficial, el flujo usa
   OpenStreetMap; si también falla, el criterio recibe una puntuación neutral y
   el resultado lo dice.
 
@@ -98,12 +134,13 @@ conserva el veredicto anterior para que quede trazado. Las filas marcadas como
   evaluación ambiental, el informe urbanístico ni la solicitud de acceso a red.
 - **Distancia a una subestación no es capacidad disponible.** La capacidad hay
   que consultarla en los mapas de capacidad de las distribuidoras.
-- **Se asume suelo rústico.** El agente no comprueba la clasificación
-  urbanística: dale parcelas rústicas.
+- **Se asume suelo rústico.** Las parcelas que el Catastro clasifica como
+  urbanas se descartan cuando se conoce su referencia catastral; si no, la
+  clasificación urbanística no se comprueba.
 - La **inundabilidad es un proxy.** Hay que confirmarla en el SNCZI (MITECO).
 - La **cobertura de OSM es parcial** en cauces y vías pecuarias; la fuente
   autoritativa de estas últimas es la REVPA (Junta de Andalucía).
 - El modelo de elevación es grueso (~90 m): la pendiente describe el entorno
   del punto, no cada rincón de la parcela.
-- Los datos oficiales de red cubren solo **Andalucía**; fuera, el agente usa
+- Los datos oficiales de red cubren solo **Andalucía**; fuera, el flujo usa
   subestaciones de OSM con menos confianza.

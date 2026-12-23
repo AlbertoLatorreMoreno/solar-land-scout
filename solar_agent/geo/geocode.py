@@ -233,6 +233,48 @@ def nominatim_search(cfg: dict, query: str) -> tuple[float, float] | None:
     return lat, lon
 
 
+def nominatim_candidates(cfg: dict, query: str, limit: int = 5) -> list[dict]:
+    """Varios resultados de Nominatim para un topónimo, con su nombre completo.
+
+    Lo usa el agente verificador: ante un paraje ambiguo necesita ver las
+    alternativas (nombre, tipo y coordenadas), no solo la primera.
+    """
+    key = f"nominatim_n{limit}:" + query.lower()
+    cached = get_json(cfg, key, ttl_days=180)
+    if cached is not None:
+        return cached
+    _throttle_nominatim()
+    try:
+        r = get_session(cfg).get(
+            cfg["apis"].get("nominatim_base", NOMINATIM_SEARCH),
+            params={
+                "q": query,
+                "format": "json",
+                "limit": limit,
+                "countrycodes": "es",
+                "accept-language": "es",
+            },
+            timeout=cfg["apis"].get("request_timeout_s", 30),
+        )
+        _last_call[0] = time.time()
+        r.raise_for_status()
+        data = r.json()
+    except Exception as e:  # noqa: BLE001
+        log.warning("Nominatim falló para %r: %s", query, e)
+        return []
+    out = [
+        {
+            "nombre": d.get("display_name", ""),
+            "tipo": f"{d.get('class', '')}/{d.get('type', '')}",
+            "lat": round(float(d["lat"]), 6),
+            "lon": round(float(d["lon"]), 6),
+        }
+        for d in data
+    ]
+    put_json(cfg, key, out)
+    return out
+
+
 def reverse_municipality(cfg: dict, lat: float, lon: float) -> str:
     """Municipio en el que cae una coordenada (Nominatim reverse, cacheado)."""
     key = f"revmuni:{lat:.4f}:{lon:.4f}"

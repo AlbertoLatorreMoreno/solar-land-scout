@@ -49,19 +49,29 @@ Your own results always go to `properties.local.js`, which is git-ignored, so
 they cannot end up in the public repository by accident (a test also checks
 that `properties.js` only contains demo parcels).
 
-## Location refinement (local server only)
+## Location verification (local server only)
 
-Each parcel with an approximate location shows a **🛰 Afinar ubicación** button.
-The server looks for the real parcel through the Catastro (cadastral reference
-or polygon/parcel from the listing text, plus local OCR of the photos) and,
-failing that, through the place name in the title. If it finds a better point,
-it **re-evaluates the parcel with the same engine as the CLI** and stores the
-result in `data/geo_overrides.json`.
+Markers are **hollow** when the location is approximate (the verdict is
+provisional) and **filled** when it is exact or verified; N1/N2 badges mark the
+candidates for verification. Each parcel with an approximate location shows a
+**🛰 Verificar ubicación** button that runs the same flow as
+`solar-agent --verificar` ([docs/AGENTS.md](../docs/AGENTS.md)): the evidence
+card (the text and photos against every parcel of the municipality), the free
+cascade (cadastral reference or polygon/parcel from the listing), then the
+location verifier (Claude Code on your subscription, with the
+project's MCP tools), then the deterministic check. If the parcel is
+verified, it is **re-evaluated with the same engine as the CLI**, the card shows
+the agent's evidence and the cadastral reference, and the result is stored in
+`data/geo_overrides.json`. If not, the card says why and the verdict stays
+provisional. When several parcels are possible the location is **ambiguous**: the
+card lists the best three with their probability and evidence, **Ver en el mapa**
+shows them as numbered pins, and **Es esta** picks one by hand, which is checked
+in the Catastro and re-scored like any other.
 
-Pass the CSV that contains the listing texts so the Catastro can be queried:
+Pass the CSV that contains the listing texts and photos:
 
 ```bash
-python webapp/server.py --csv my_parcels.csv
+python webapp/server.py --csv my_parcels.csv              # --sin-agente: cascade only
 ```
 
 ## Deep links

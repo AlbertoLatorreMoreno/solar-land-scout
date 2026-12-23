@@ -22,7 +22,8 @@ def test_config_por_defecto_es_coherente():
     assert sum(cfg["weights"].values()) == pytest.approx(1.0)
     v = cfg["verdict"]
     assert v["review_min_score"] < v["viable_min_score"]
-    assert cfg["geolocate"]["enable_vision"] is False  # la visión de pago es opt-in
+    # Nada de API de pago: la visión con Claude por API se quitó en la 2.2.0.
+    assert not any(k.startswith("vision") or k == "enable_vision" for k in cfg["geolocate"])
 
 
 def test_config_alternativa_por_variable_de_entorno(tmp_path, monkeypatch):
@@ -153,3 +154,59 @@ def test_servidor_solo_acepta_json_de_su_origen(ctype, origin, ok):
         h.headers["Origin"] = origin
     h.server = SimpleNamespace(server_port=8123)
     assert h._same_origin_json() is ok
+
+
+def test_boton_verificar_ubicacion_usa_el_verificador(monkeypatch):
+    from dataclasses import replace
+
+    import server
+
+    from solar_agent.models import ViabilityResult
+
+    prop = {"id": "x1", "title": "Olivar", "lat": 37.0, "lon": -4.5, "size_m2": 50_000,
+            "municipality": "Baena", "source": "manual", "score": 66.0, "verdict": "REVISAR",
+            "candidate": ["N1"], "notes": []}  # fmt: skip
+    monkeypatch.setattr(server, "_load_props", lambda: [prop])
+    monkeypatch.setattr(server, "_props_path", lambda: build_data.PUBLIC_OUT)  # no persiste
+    seen = {}
+
+    def fake_verify(result, cfg, *, use_agent, runner, chosen_ref, twins):
+        seen.update(use_agent=use_agent, provisional=result.provisional)
+        if chosen_ref:
+            seen["ref"] = chosen_ref
+        if prop["municipality"] != "Baena":
+            result.verification = {"status": "no_encontrada", "method": "agente"}
+            result.notes.append("📍 Parcela real no localizada: sin pistas.")
+            return result
+        p = replace(result.parcel, lat=37.6, lon=-4.3, coord_precision="exacta")
+        return ViabilityResult(
+            parcel=p, overall_score=81.0, verdict="VIABLE", candidate=result.candidate,
+            notes=["📍 Ubicación verificada por agente (RC 14021A00500012)."],
+            verification={"status": "verificada", "method": "agente"},
+        )  # fmt: skip
+
+    monkeypatch.setattr(server, "verify_result", fake_verify)
+    monkeypatch.setitem(server.AGENT, "on", True)
+    out = server.geolocate_property("x1")
+    assert out["ok"] and seen == {"use_agent": True, "provisional": True}
+    assert (prop["lat"], prop["verdict"], prop["precision"]) == (37.6, "VIABLE", "verificada")
+    assert out["message"].startswith("Ubicación verificada")
+
+    prop["municipality"] = "Cabra"
+    out = server.geolocate_property("x1")
+    assert not out["ok"] and out["verification"]["status"] == "no_encontrada"
+
+    # Elegida a mano en el mapa: se aplica esa y no se gasta el agente.
+    prop["municipality"] = "Baena"
+    assert server.geolocate_property("x1", ref="14021A00500012")["ok"]
+    assert seen["ref"] == "14021A00500012" and seen["use_agent"] is False
+
+
+def test_la_web_recibe_las_candidatas_de_una_ubicacion_ambigua():
+    cands = [{"ref": "14021A00500012", "p": 0.4, "lat": 37.6, "lon": -4.3}]
+    v = build_data._verification({"status": "ambigua", "candidates": cands, "previous": {}})
+    assert v == {"status": "ambigua", "candidates": cands}
+    label = build_data.precision_of(
+        {"verification": {"status": "verificada", "method": "a mano"}}, "", None
+    )
+    assert label == ("verificada", "Verificada (parcela real del Catastro, elegida a mano)")

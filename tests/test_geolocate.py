@@ -38,22 +38,6 @@ def test_parse_latlon_hint_andalucia():
     assert any(abs(la - 36.8694) < 1e-4 and abs(lo + 4.7440) < 1e-4 for la, lo in hints)
 
 
-def test_vision_desactivada_devuelve_vacio():
-    cfg = load_config()
-    cfg.setdefault("geolocate", {})["enable_vision"] = False
-    from solar_agent.geo.geolocate import vision_extract_location
-
-    assert vision_extract_location(["http://x/foto.jpg"], cfg) == {}
-
-
-def test_vision_sin_imagenes_devuelve_vacio():
-    cfg = load_config()
-    from solar_agent.geo.geolocate import vision_extract_location
-
-    assert vision_extract_location(None, cfg) == {}
-    assert vision_extract_location([], cfg) == {}
-
-
 def test_geolocate_fallback_sin_datos():
     # Sin descripción ni RC no hay red: devuelve las coords del anuncio + mensaje.
     cfg = load_config()

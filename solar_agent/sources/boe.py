@@ -23,7 +23,9 @@ import time
 from ..geo import get_session
 from ..geo.cache import get_json, put_json
 from ..geo.geocode import geocode
-from ..models import PRECISION_APPROX, Parcel
+from ..geo.geolocate import cadastral_ref_details, cadastral_ref_to_coords, normalize_ref
+from ..models import PRECISION_APPROX, PRECISION_EXACT, Parcel
+from ..textparse import surface_m2_from_text
 
 log = logging.getLogger(__name__)
 
@@ -67,7 +69,13 @@ def parse_eur(s: str) -> int | None:
 
 
 def surface_from_text(*texts: str) -> int | None:
-    """Superficie en m² a partir de texto libre («2,5 ha», «12.500 m²»)."""
+    """Superficie en m² a partir de texto libre («2,5 ha», «12.500 m²»).
+
+    Parser de la versión 2.1.0. Se conserva como línea base del benchmark
+    (``RulesV1``); el flujo usa :func:`solar_agent.textparse.surface_m2_from_text`,
+    que además entiende cifras en letra y el formato «1 ha 36 a 71 ca» y no
+    confunde el verbo («en 2019 ha sido inscrita») con hectáreas.
+    """
     t = " ".join(x or "" for x in texts)
     m = re.search(r"([\d.,]+)\s*(?:ha|hect[áa]reas?)\b", t, re.I)
     if m:
@@ -153,7 +161,8 @@ def parse_detail(html: str) -> dict:
         d["descripcion"] = m.group(1).strip()
     if looks_like_land(d.get("descripcion") or plain[:4000]):
         d["tipo"] = "terreno"
-    d["size_m2"] = surface_from_text(d.get("descripcion", ""), plain[:4000])
+    size = surface_m2_from_text(d.get("descripcion", "")) or surface_m2_from_text(plain[:4000])
+    d["size_m2"] = int(size) if size else None
     return d
 
 
@@ -236,35 +245,53 @@ def fetch_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) -
 def load_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) -> list[Parcel]:
     """Subastas de suelo como parcelas listas para evaluar.
 
-    Las coordenadas se aproximan por localidad/paraje; si la subasta trae
-    referencia catastral, el evaluador localizará después la parcela real.
+    Si la subasta trae referencia catastral, la parcela se localiza desde el
+    principio en el Catastro (coordenada exacta, superficie oficial y clase).
+    Las que el Catastro clasifica como urbanas NO se omiten: el evaluador las
+    descarta con el motivo «suelo urbano según el Catastro», así todas aparecen
+    en el resultado. Sin referencia, las coordenadas se aproximan por
+    localidad/paraje y el veredicto es provisional hasta verificar la parcela.
     """
     _, name = PROVINCES[province]
     parcels: list[Parcel] = []
     for row in fetch_auctions(cfg, province, max_details):
-        lat, lon, level = geocode(
-            cfg, row["title"], row["municipality"], row["descripcion"], province=name
-        )
+        lat = lon = None
+        precision, size, cls = PRECISION_APPROX, row["size_m2"], ""
+        rc = normalize_ref(row.get("ref_catastral"))
+        det = cadastral_ref_details(rc, cfg) if len(rc) == 14 else None
+        if det:
+            cls = det["cls"]
+            if cls == "UR":
+                log.info("%s: el Catastro la clasifica como urbana; se descartará", row["id"])
+            xy = cadastral_ref_to_coords(rc, cfg)
+            if xy:
+                lat, lon, precision = xy["lat"], xy["lon"], PRECISION_EXACT
+            size = det["surface_m2"] or size
         if lat is None:
-            log.warning(
-                "Sin coordenadas para %s (%s); se omite", row["id"], row["municipality"] or "?"
+            lat, lon, level = geocode(
+                cfg, row["title"], row["municipality"], row["descripcion"], province=name
             )
-            continue
+            if lat is None:
+                log.warning(
+                    "Sin coordenadas para %s (%s); se omite", row["id"], row["municipality"] or "?"
+                )
+                continue
+            log.debug("%s geocodificada a nivel %s", row["id"], level)
         parcels.append(
             Parcel(
                 id=row["id"],
                 title=row["title"],
                 lat=lat,
                 lon=lon,
-                size_m2=row["size_m2"],
+                size_m2=size,
                 price_eur=row["price_eur"],
                 municipality=row["municipality"],
                 url=row["url"],
                 source=row["source"],
                 description=row["descripcion"],
                 ref_catastral=row["ref_catastral"],
-                coord_precision=PRECISION_APPROX,
+                coord_precision=precision,
+                catastro_class=cls,
             )
         )
-        log.debug("%s geocodificada a nivel %s", row["id"], level)
     return parcels

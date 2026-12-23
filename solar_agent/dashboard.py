@@ -7,7 +7,7 @@ import html
 import json
 from datetime import datetime
 
-from .models import ViabilityResult
+from .models import ViabilityResult, rank_key
 
 
 def _esc(s):
@@ -47,7 +47,7 @@ def _result_to_dict(r: ViabilityResult) -> dict:
 def write_dashboard(
     results: list[ViabilityResult], cfg: dict, path: str = "dashboard.html"
 ) -> None:
-    ranked = sorted(results, key=lambda r: r.overall_score, reverse=True)
+    ranked = sorted(results, key=rank_key)
     data = [_result_to_dict(r) for r in ranked]
     for i, d in enumerate(data, 1):
         d["rank"] = i

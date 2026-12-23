@@ -176,6 +176,16 @@ def source_of(parcel: dict) -> str:
 
 def precision_of(parcel: dict, source: str, ov: dict | None) -> tuple[str, str]:
     """Precisión honesta de la coordenada: de dónde sale y cuánto fiarse."""
+    ver = parcel.get("verification") or {}
+    if ver.get("status") == "verificada":
+        how = {
+            "agente": "hallada por el agente",
+            "pruebas": "hallada por la ficha de pruebas",
+            "pistas": "hallada con las pistas del agente",
+            "a mano": "elegida a mano",
+            "repetido": "hallada en otro anuncio de la misma finca",
+        }.get(ver.get("method"), "hallada por el anuncio")
+        return ("verificada", f"Verificada (parcela real del Catastro, {how})")
     if ov:
         lvl = (ov.get("level") or "").lower()
         if lvl == "catastro":
@@ -230,8 +240,12 @@ def to_property(r: dict) -> dict:
         "url": p.get("url", ""),
         "source": source_of(p),
         "coord_precision": p.get("coord_precision", ""),
+        "ref_catastral": p.get("ref_catastral", ""),
         "score": r.get("overall_score"),
         "verdict": r.get("verdict", ""),
+        "provisional": bool(r.get("provisional")),
+        "candidate": list(r.get("candidate") or []),
+        "verification": _verification(r.get("verification") or {}),
         "mw": r.get("potential_mw"),
         "notes": list(r.get("notes", [])),
         "grid_km": grid.get("value"),
@@ -247,11 +261,48 @@ def to_property(r: dict) -> dict:
                 "unit": c.get("unit", ""),
                 "detail": c.get("detail", ""),
                 "hard_fail": bool(c.get("hard_fail")),
+                "would_discard": bool(c.get("would_discard")),
                 "source": c.get("source", ""),
             }
             for c in r.get("criteria", [])
         ],
     }
+
+
+# Campos que cambia una verificación de ubicación (botón del servidor local).
+OVERRIDE_KEYS = (
+    "lat",
+    "lon",
+    "coord_precision",
+    "ref_catastral",
+    "criteria",
+    "score",
+    "verdict",
+    "provisional",
+    "verification",
+    "notes",
+    "slope_pct",
+    "grid_km",
+    "grid_sub",
+    "grid_kv",
+    "irr_kwh",
+)
+
+
+def _verification(v: dict) -> dict:
+    """Lo que la ficha muestra de la verificación (sin trazas internas)."""
+    if not v:
+        return {}
+    keep = (
+        "status", "method", "source", "ref_catastral", "confidence", "evidence", "checks",
+        "reasons", "moved_km", "model", "usage", "tool_calls", "agent_status", "error_kind",
+        "candidates",
+    )  # fmt: skip
+    out = {k: v[k] for k in keep if v.get(k) not in (None, "", [], {})}
+    prev = v.get("previous") or {}
+    if prev:
+        out["previous"] = {"verdict": prev.get("verdict"), "score": prev.get("score")}
+    return out
 
 
 def apply_overrides(props: list[dict], overrides: dict) -> int:
@@ -261,27 +312,16 @@ def apply_overrides(props: list[dict], overrides: dict) -> int:
         ov = overrides.get(prop["id"])
         if not ov:
             continue
-        prop.update(
-            {
-                k: ov[k]
-                for k in (
-                    "lat",
-                    "lon",
-                    "criteria",
-                    "score",
-                    "verdict",
-                    "slope_pct",
-                    "grid_km",
-                    "grid_sub",
-                    "grid_kv",
-                    "match_url",
-                )
-                if k in ov
-            }
-        )
-        prop["refined"] = ov.get("level", "agente")
-        prop["moved_km"] = ov.get("moved_km")
-        prop["notes"] = [ov["note"]] + [x for x in prop.get("notes", []) if not x.startswith("📍")]
+        if "verification" in ov:  # formato 2.2: la ficha verificada completa
+            prop.update({k: ov[k] for k in OVERRIDE_KEYS if k in ov})
+        else:  # formato 2.1 (afinado sin verificación)
+            prop.update({k: ov[k] for k in OVERRIDE_KEYS if k in ov and k != "notes"})
+            prop["refined"] = ov.get("level", "agente")
+            prop["moved_km"] = ov.get("moved_km")
+            note = ov.get("note")
+            prop["notes"] = ([note] if note else []) + [
+                x for x in prop.get("notes", []) if not x.startswith("📍")
+            ]
         n += 1
     return n
 

@@ -10,6 +10,27 @@ import pytest
 
 from solar_agent import scoring
 from solar_agent.config import load_config
+from solar_agent.geo import nomenclator, plan_context
+
+
+@pytest.fixture(autouse=True)
+def sin_nomenclator(monkeypatch):
+    """El nomenclátor no contesta, salvo en los tests que ponen su propia respuesta."""
+
+    def offline(*args, **kwargs):
+        raise OSError("sin red en los tests")
+
+    monkeypatch.setattr(nomenclator, "http_get", offline)
+
+
+@pytest.fixture(autouse=True)
+def sin_ortofoto(monkeypatch):
+    """Tampoco contesta el IGN: sin ortofoto, el entorno de una captura aérea no cuenta."""
+
+    def offline(*args, **kwargs):
+        raise OSError("sin red en los tests")
+
+    monkeypatch.setattr(plan_context, "orthophoto", offline)
 
 
 @pytest.fixture
@@ -17,6 +38,9 @@ def cfg(tmp_path):
     """Configuración por defecto con la caché en una carpeta temporal."""
     c = load_config()
     c["apis"]["cache_dir"] = str(tmp_path / "cache")
+    c["apis"]["catastro_cat_dir"] = ""  # nada de datos privados de la máquina
+    c["verifier"]["evidence"] = False  # pide red; los tests que la usan la activan
+    c["geolocate"]["enable_ocr"] = False  # que haya Tesseract o no, no cambia ningún test
     return c
 
 

@@ -7,6 +7,10 @@ Sólo `lat` y `lon` son obligatorias. Opcionales:
   intenta afinar la ubicación) o ``aproximada`` (centro del municipio/paraje).
 * ``descripcion``, ``ref_catastral``, ``fotos`` (URLs separadas por ``;``):
   datos del anuncio para localizar la parcela real vía Catastro.
+* ``planos``: como ``fotos``, las que el portal marca como plano. Se miran antes y
+  se compara su forma con la de las parcelas.
+* ``punto``: ``exacto`` si lat/lon son el punto que el anuncio da por exacto, u
+  ``oculto`` si el portal avisa de que es aproximado. Es una pista, no la verdad.
 * ``source``: origen del dato (por defecto ``manual``).
 
 Robusto frente a Excel: detecta automáticamente el separador (`,` `;` o
@@ -20,7 +24,7 @@ import csv
 import logging
 import re
 
-from ..models import Parcel, normalize_precision
+from ..models import Parcel, normalize_point, normalize_precision
 
 log = logging.getLogger(__name__)
 
@@ -80,6 +84,7 @@ def load_csv(path: str) -> list[Parcel]:
                 refc = (row.get("ref_catastral") or row.get("referencia") or "").strip()
                 fotos = (row.get("fotos") or row.get("images") or "").strip()
                 imgs = [u.strip() for u in re.split(r"[;|]", fotos) if u.strip()]
+                planos = [u.strip() for u in re.split(r"[;|]", row.get("planos") or "")]
                 parcels.append(
                     Parcel(
                         id=(row.get("id") or f"manual-{i + 1}").strip(),
@@ -94,6 +99,8 @@ def load_csv(path: str) -> list[Parcel]:
                         description=desc,
                         ref_catastral=refc,
                         images=imgs,
+                        plans=[u for u in planos if u],
+                        point_kind=normalize_point(row.get("punto")),
                         coord_precision=normalize_precision(
                             row.get("precision") or row.get("precision_coord")
                         ),

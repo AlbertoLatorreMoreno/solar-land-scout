@@ -182,9 +182,13 @@ const subLayer = L.layerGroup(
 
 /* Marcadores de propiedades */
 const markers = new Map();
+/* Hueco = ubicación aproximada (veredicto provisional); relleno = parcela
+   exacta o verificada. La marca N1/N2 señala los candidatos a verificación. */
+const isExact = (p) => ["exacta", "verificada"].includes(p.precision);
+const candLabel = (p) => (p.candidate || []).join("·");
 const makeIcon = (p) => L.divIcon({
   className: "",
-  html: `<div class="prop-marker${p.refined ? " refined" : ""}${p.precision === "aproximada" ? " approx" : ""}" data-id="${esc(p.id)}" style="background:${vinfo(p).color}" title="${esc(p.precision_label || "")}">${Math.round(p.score)}</div>`,
+  html: `<div class="prop-marker${isExact(p) ? "" : " hollow"}${p.precision === "verificada" ? " verified" : ""}" data-id="${esc(p.id)}" style="--vc:${vinfo(p).color}" title="${esc(p.precision_label || "")}${p.provisional ? " · veredicto provisional" : ""}">${Math.round(p.score)}${candLabel(p) ? `<span class="cand">${esc(candLabel(p))}</span>` : ""}</div>`,
   iconSize: [34, 34], iconAnchor: [17, 17],
 });
 for (const p of PROPS) {
@@ -247,20 +251,22 @@ function toast(msg, ms = 7000) {
   t._h = setTimeout(() => t.classList.remove("show"), ms);
 }
 
-async function refineLocation(p, btn) {
+async function refineLocation(p, btn, ref = "") {
+  const label = btn.innerHTML;
   btn.disabled = true;
-  btn.innerHTML = '<span class="spin"></span> Buscando ubicación…';
+  btn.innerHTML = `<span class="spin"></span> ${ref ? "Recalificando…" : "Verificando (puede tardar unos minutos)…"}`;
   try {
     const r = await fetch("/api/geolocate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: p.id }),
+      body: JSON.stringify(ref ? { id: p.id, ref } : { id: p.id }),
     });
     const d = await r.json();
     if (!d.ok) {
-      toast("🤷 " + d.message);
+      toast("🤷 " + d.message, 7000);
+      if (d.verification && !ref) { p.verification = d.verification; openDetail(p, { fromList: views.list.classList.contains("active") }); return; }
       btn.disabled = false;
-      btn.innerHTML = "🛰 Afinar ubicación";
+      btn.innerHTML = label;
       return;
     }
     // actualizar la propiedad en memoria
@@ -275,10 +281,73 @@ async function refineLocation(p, btn) {
     map.flyTo([p.dLat, p.dLon], Math.max(map.getZoom(), 13), { duration: 0.8 });
     toast("✅ " + d.message);
   } catch {
-    toast("⚠ No se pudo contactar con el agente. Arranca la web con: python webapp/server.py");
+    toast("⚠ No se pudo contactar con el verificador. Arranca la web con: python webapp/server.py");
     btn.disabled = false;
-    btn.innerHTML = "🛰 Afinar ubicación";
+    btn.innerHTML = label;
   }
+}
+
+/* Candidatas de una ubicación ambigua, para compararlas en el mapa */
+const candLayer = L.layerGroup().addTo(map);
+function showCandidates(p, focus) {
+  candLayer.clearLayers();
+  const pts = [];
+  ((p.verification || {}).candidates || []).forEach((c, i) => {
+    if (c.lat == null) return;
+    pts.push([c.lat, c.lon]);
+    L.marker([c.lat, c.lon], {
+      zIndexOffset: 2000,
+      icon: L.divIcon({ className: "", html: `<div class="cand-pin${i === focus ? " on" : ""}">${i + 1}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] }),
+    }).bindTooltip(`Candidata ${i + 1} · ${fmtPct(c.p)} · ${esc(c.ref)}`).on("click", () => openDetail(p)).addTo(candLayer);
+  });
+  const c = p.verification.candidates[focus];
+  closeDetail();
+  showView("map");
+  if (c && c.lat != null) map.flyTo([c.lat, c.lon], 16, { duration: 0.9 });
+  else if (pts.length) map.fitBounds(pts, { padding: [60, 60] });
+}
+const fmtPct = (x) => (x < 0.01 ? "< 1 %" : `${Math.round(100 * x)} %`);
+
+/* Evidencias de la verificación de ubicación (cascada o agente) */
+const VER_STATUS = {
+  verificada: "✅ Parcela verificada",
+  rechazada: "⚠ Propuesta rechazada por la validación",
+  no_encontrada: "🔎 Parcela no localizada",
+  ambigua: "❔ Ubicación ambigua: elige a mano",
+  error: "⚠ Verificador no disponible",
+};
+function verificationBlock(p) {
+  const v = p.verification || {};
+  if (!v.status) return "";
+  const ref = v.ref_catastral || (v.status === "verificada" ? p.ref_catastral : "");
+  const refLink = ref
+    ? `<a href="https://www1.sedecatastro.gob.es/Cartografia/mapa.aspx?refcat=${encodeURIComponent(ref)}" target="_blank" rel="noopener">${esc(ref)}</a>`
+    : "";
+  const METHOD = { pruebas: "ficha de pruebas", "a mano": "elección a mano", repetido: "otro anuncio de la misma finca" };
+  const AGENT = { agente: "agente", pistas: "pistas del agente + ficha de pruebas" };
+  const who = AGENT[v.method] ? `${AGENT[v.method]}${v.model ? " · " + esc(v.model) : ""}` : (v.method ? METHOD[v.method] || "reglas + Catastro" : "");
+  const sede = (r) => `<a href="https://www1.sedecatastro.gob.es/Cartografia/mapa.aspx?refcat=${encodeURIComponent(r)}" target="_blank" rel="noopener">${esc(r)}</a>`;
+  const cands = (v.candidates || []).map((c, i) => `<li>
+      <div class="cand-head"><b>${fmtPct(c.p)}</b> ${sede(c.ref)} <small>${fmtNum(c.surface_m2 / 10000, 2)} ha${(c.names || [])[0] ? " · " + esc(c.names[0]) : ""}</small></div>
+      ${(c.evidence || []).length ? `<small>${c.evidence.map(esc).join(" · ")}</small>` : ""}
+      <div class="cand-act">
+        ${c.lat != null ? `<button type="button" class="btn small" data-see="${i}">Ver en el mapa</button>` : ""}
+        ${AGENT_ON ? `<button type="button" class="btn small" data-pick="${esc(c.ref)}">Es esta</button>` : ""}
+      </div></li>`).join("");
+  const u = v.usage || {};
+  const usage = u.turns ? `${u.turns} turnos · ${fmtNum((u.input_tokens || 0) / 1000, 1)}k tokens de entrada · ${fmtNum(u.agent_time_s, 0)} s` : "";
+  const ev = (v.evidence || []).map((e) => `<li>${esc(e)}</li>`).join("");
+  const why = (v.reasons || []).map((e) => `<li>${esc(e)}</li>`).join("");
+  return `<div class="ver-block ${esc(v.status)}">
+    <div class="ver-head"><b>${VER_STATUS[v.status] || esc(v.status)}</b>${who ? ` <small>· ${who}</small>` : ""}${v.confidence ? ` <small>· confianza ${esc(v.confidence)}</small>` : ""}</div>
+    ${refLink ? `<div>${v.status === "verificada" ? "Referencia catastral" : "Propuesta rechazada"}: ${refLink}${v.moved_km != null ? ` · a ${fmtNum(v.moved_km)} km del punto del anuncio` : ""}</div>` : ""}
+    ${(v.parcels || []).length > 1 ? `<div>Finca de ${v.parcels.length} parcelas: ${v.parcels.map(sede).join(" · ")}</div>` : ""}
+    ${cands ? `<p class="hint">Ninguna destaca lo suficiente. Compáralas con el plano o las fotos del anuncio.</p><ol class="cand-list">${cands}</ol>` : ""}
+    ${ev ? `<ul class="ver-ev">${ev}</ul>` : ""}
+    ${why ? `<ul class="ver-ev bad">${why}</ul>` : ""}
+    ${v.previous ? `<small>Antes de verificar: ${esc(v.previous.verdict)} ${fmtNum(v.previous.score, 1)}/100 (provisional)</small>` : ""}
+    ${usage ? `<small class="ver-usage">${usage}</small>` : ""}
+  </div>`;
 }
 
 /* ───────── Panel de detalle ───────── */
@@ -297,19 +366,22 @@ function openDetail(p, { fromList = false } = {}) {
     <div class="crit" style="--c:${critColor(c.score)};--p:${Math.max(2, c.score)}%">
       <div class="crit-top"><b>${esc(c.name)}</b>
         ${c.hard_fail ? '<span class="hf">DESCARTA</span>' : ""}
+        ${c.would_discard ? '<span class="hf soft" title="Descartaría si la ubicación aproximada fuera la real">DESCARTARÍA</span>' : ""}
         <span class="pts">${fmtNum(c.score, 0)}<small>/100</small></span></div>
       <div class="crit-bar"><i></i></div>
       <small>${esc(c.detail)}${c.source ? " · <em>" + esc(c.source) + "</em>" : ""}</small>
     </div>`).join("");
 
   const notes = [
-    ...(p.approx ? ["📍 Ubicación aproximada: el anuncio se geocodificó al casco urbano y el marcador se ha separado ligeramente de otros del mismo punto."] : []),
+    ...(p.approx ? ["📍 Ubicación aproximada: el marcador se ha separado ligeramente de otros del mismo punto."] : []),
     ...(p.notes || []),
   ];
 
   document.getElementById("detail-body").innerHTML = `
     <div class="detail-hero">
       <span class="verdict-pill" style="--c:${v.color}">${esc(v.label)}</span>
+      ${p.provisional ? '<span class="tag-chip warn" title="Ubicación aproximada: lo que depende del punto no descarta">Provisional</span>' : ""}
+      ${candLabel(p) ? `<span class="tag-chip" title="${(p.candidate || []).length > 1 ? "Doble candidato: bueno con y sin los criterios de ubicación" : "Candidato a verificación de ubicación"}">${(p.candidate || []).length > 1 ? "Doble candidato" : "Candidato " + esc(candLabel(p))}</span>` : ""}
       <span class="src-chip" style="--c:${sinfo(p).color}"><i></i>${esc(sinfo(p).label)}</span>
       <h2>${esc(p.title)}</h2>
       <p class="muni">${esc(p.municipality)} · id ${p.url
@@ -319,11 +391,10 @@ function openDetail(p, { fromList = false } = {}) {
         <span class="prec-chip" style="--c:${pinfo(p).color}">${pinfo(p).icon} Ubicación: ${esc(p.precision_label || "aproximada")}${p.refined && p.moved_km ? ` · movida ${fmtNum(p.moved_km)} km` : ""}</span>
         ${p.match_url ? `<a class="geo-link" href="${esc(p.match_url)}" target="_blank" rel="noopener">ver anuncio gemelo</a>` : ""}
       </div>
-      ${(!["verificada", "exacta"].includes(p.precision) && AGENT_ON)
-        ? `<button class="btn geo-btn" id="btn-geo">🛰 Afinar ubicación</button>
-           <p class="geo-status hint">${p.precision === "aproximada"
-             ? "La coordenada es del municipio, no de la parcela: el agente buscará la parcela real (Catastro / paraje) y recalculará pendiente y red."
-             : "El agente intentará verificar la parcela real por Catastro y recalculará pendiente y red."}</p>`
+      ${verificationBlock(p)}
+      ${(!isExact(p) && AGENT_ON)
+        ? `<button class="btn geo-btn" id="btn-geo">🛰 Verificar ubicación</button>
+           <p class="geo-status hint">La coordenada no es la de la parcela: el verificador buscará la parcela real (Catastro, topónimos y fotos del anuncio), la validará y recalificará el terreno allí.</p>`
         : ""}
       <div class="hero-grid">
         <div class="score-donut">
@@ -366,6 +437,8 @@ function openDetail(p, { fromList = false } = {}) {
 
   const geoBtn = document.getElementById("btn-geo");
   if (geoBtn) geoBtn.onclick = () => refineLocation(p, geoBtn);
+  document.querySelectorAll("#detail-body [data-see]").forEach((b) => { b.onclick = () => showCandidates(p, +b.dataset.see); });
+  document.querySelectorAll("#detail-body [data-pick]").forEach((b) => { b.onclick = () => { candLayer.clearLayers(); refineLocation(p, b, b.dataset.pick); }; });
 
   document.getElementById("btn-share").onclick = async (e) => {
     const url = location.origin + location.pathname + "?sel=" + encodeURIComponent(p.id);
@@ -577,7 +650,7 @@ function renderList() {
     const w = p.worst;
     return `<tr data-id="${esc(p.id)}">
       <td class="num"><span class="score-pill" style="--c:${v.color};--p:${p.score || 0}"><i>${Math.round(p.score)}</i></span></td>
-      <td class="cell-title"><b title="${esc(p.title)}">${esc(p.title)}</b><small>id ${esc(p.id)}</small></td>
+      <td class="cell-title"><b title="${esc(p.title)}">${esc(p.title)}</b><small>id ${esc(p.id)}${p.provisional ? " · provisional" : ""}${candLabel(p) ? " · " + esc(candLabel(p)) : ""}</small></td>
       <td>${esc(p.municipality)}</td>
       <td class="num">${fmtEur(p.price_eur)}</td>
       <td class="num">${p.price_m2 != null ? fmtNum(p.price_m2, 2) : "—"}</td>

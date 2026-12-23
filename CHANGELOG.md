@@ -1,5 +1,158 @@
 # Changelog
 
+## 2.2.0 — December 2026 · location verifier
+
+- **Location verifier, the project's agent** ([docs/AGENTS.md](docs/AGENTS.md)):
+  Claude Code on the user's own subscription (no paid API) finds the real
+  cadastral parcel of the best candidates, through a local MCP server
+  (`solar-mcp`) with the Catastro, OpenStreetMap place names and the listing's
+  photos. Automatic mode: `solar-agent --verificar [--modelo sonnet]` runs
+  `claude -p` per candidate with only those tools, a turn budget and a JSON
+  answer with its evidence. Manual mode: `/verificar-ubicacion` in Claude Code.
+- **Evidence card** (`evidence.py`): the agent proposes, the code decides. The
+  listing's text is compared with every parcel of the municipality — area,
+  distance to its place names, Catastro name, boundaries, crop, buildings — and
+  each piece of evidence weighs what it is worth there (probabilistic record
+  linkage, Fellegi–Sunter). One parcel is accepted only at a probability of 0.90
+  or more. It replaces choosing by a ±25 % area filter, which rejected right
+  parcels and accepted dozens of wrong ones.
+- **Named places and boundaries.** With the Catastro's bulk CAT files, which name
+  every parcel, track, road and stream of a municipality, the card also measures
+  the distance to the land that officially bears the text's place name and
+  whether the parcel touches the very road or stream the text mentions. Every
+  piece of evidence except "borders public land" is then evaluated over the
+  whole municipality. Without those files, the parcel's own Catastro name is the
+  evidence, with weights learnt from whole municipalities, never from the
+  candidates.
+- **The agent gives clues, not parcels** (`agents/clues.py`): it matches the places
+  in the listing with the Catastro's official names, each with a literal quote.
+  Code checks every clue and the evidence card decides again; the model never
+  sees the candidates. Without CAT files, the earlier search agent runs instead.
+- **The listing's map point and plans count as evidence** (`listing_signals.py`,
+  `geo/plan_shape.py`): metres to the point if the portal declares it exact, the
+  approximate area if it is hidden, the outline of the highlighted property
+  compared with every parcel of the municipality (Pillow, no model) and the parcel
+  numbers around it, copied by the clue agent. The hidden point only sorts
+  candidates: it cannot be what gets a parcel accepted, and neither can the
+  outline when the listing's area and point both contradict it. A note warns when
+  the parcel found is under half the advertised area. New CSV columns `planos`
+  and `punto`. The agent now sees the plans first and at nearly original size;
+  portals put them last, beyond the four photos it used to get. The weights are
+  set by hand until there are enough listings with a known answer.
+- **Properties made of several parcels.** If the text cites two or more and their
+  official areas add up to the listing's, they are accepted as a group. If it cites
+  none, the plans can point to them: one plan per parcel, or one with all of them and
+  the numbers the agent reads in it. They must touch, add up to the listing's area and
+  be the only possible group.
+- **The same property in several listings** (`duplicates.py`). Same municipality and the
+  very same area to the square metre, if it is not a round figure: 27 such pairs in 245
+  listings, none contradicting another. If one listing is not enough, the others are
+  tried and the parcel found counts for all of them; they take a single N1/N2 place and
+  each carries a note with the others and their prices. Their texts are never merged: a
+  first version did, and it accepted a wrong parcel.
+- **What surrounds the property in a plan or a screenshot** (`geo/plan_context.py`,
+  Pillow, no model). The parcels whose outline is most alike, and the finalists, are
+  placed where the image draws the property, and what is around is compared: with the
+  IGN's PNOA orthophoto if it is an aerial view, with the Catastro's boundaries if it is
+  a map. In images with a known answer, 0 of 644 wrong parcels reached the level that
+  counts as a match. It also makes the photo gallery useful: listings often carry a
+  screenshot with the property marked that the portal does not label as a plan, and one
+  is only used if its surroundings confirm it. Switch: `verifier.plan_context`.
+- **The cadastral reference printed in a photo** (`geo/ocr.py`, Tesseract, no model).
+  Some galleries include the property's Catastro certificate. Only the photos that look
+  like paper are read, and a full reference only counts if its two check letters match;
+  without them it is a weaker clue. It enters the evidence card, and a parcel is only
+  accepted because of a photo if the listing's area or exact point backs it: the
+  certificate may be the neighbour's. In 97 listings, 13 galleries carry a legible one;
+  with the citation hidden, 14 of 41 are placed instead of 12 and no new one is wrong.
+  It replaces the OCR of the free cascade, which took the first reference it read as the
+  property, unchecked, and was silently off without `pytesseract`. That package is no
+  longer needed: the Tesseract program is called directly, and a warning says if it is
+  missing. Switch: `geolocate.enable_ocr`.
+- **Villages are resolved to their municipality** with the Andalusian gazetteer:
+  portals sometimes put "Castell de Ferro" where the municipality, Gualchos, should be.
+- **Ambiguous locations.** When no parcel stands out, the best three are kept
+  with their probability and evidence: numbered pins on the web map and an **Es
+  esta** button to pick one by hand, which is checked and re-scored like any
+  other. They are also kept when the agent's own proposal is rejected.
+- **Every answer is checked deterministically** before it counts: the
+  reference exists, the municipality matches and, for the cascade and the agent,
+  the area is within ±25 %.
+- **Catastro request limit respected.** When the web service says the hourly
+  limit is reached, every query pauses instead of insisting, whichever of its
+  four services said so. The Catastro's bulk CAT files, if present in
+  `apis.catastro_cat_dir`, are read before asking the web service
+  (`geo/catastro_cat.py`). An unanswered query is no longer reported as
+  "does not exist": answers are checked against the local downloads
+  (`geo/catastro_local.py`) or marked as not checked, and the search agent is not
+  launched while the service is cut off.
+- **Provisional verdicts.** Every parcel is scored at its approximate location;
+  the criteria that depend on the point score and warn but no longer discard
+  until the real parcel is found. Only an area under 1 ha discards. With exact
+  coordinates, every rule applies as before.
+- **Candidates N1/N2** replace the old trigger (score ≥ 70 or a slope discard):
+  the best by the full score plus the best by area and price per m², verified
+  once each; a parcel in both lists is a double candidate (`verifier` in
+  `config.yaml`).
+- **Web map:** all parcels shown; hollow markers for approximate locations,
+  filled for exact or verified ones; N1/N2 badges; the card shows the agent's
+  evidence and the cadastral reference; the local server's button runs the
+  verifier.
+- **Benchmark** (`solar-bench`, [docs/BENCHMARK.md](docs/BENCHMARK.md)): the
+  verifier against the free deterministic cascade on real BOE land auctions,
+  with the structured cadastral reference as the hidden answer; parcels found,
+  wrong parcels, no answer, turns, tokens, time and notional cost.
+- **Privacy:** personal data in registry texts (owners' names, ID numbers,
+  neighbours) is removed by a rule-based redactor before anything is stored or
+  shown to the agent (`solar_agent/pii.py`). It also handles upper-case
+  boundaries without punctuation («…GARCIA LOPEZ SUR, FINCA DE…»), boundaries
+  split by full stops and «DON» in capitals. On the 327 stored auction texts, a
+  pattern check for leftover names went from 39 flagged texts to 5, all of them
+  false alarms («SUERTE DE TIERRA DE SECANO…»); it is still a heuristic.
+- **Search by area** (`catastro_parcelas_por_superficie`, Catastro INSPIRE WFS):
+  available in the MCP server and in manual mode, **off in automatic mode**
+  (`verifier.area_search`). In the development pilot it took the agent from 0 to
+  7 wrong parcels out of 10: every area holds dozens of parcels of similar size.
+- **Stage metrics** (`solar-bench etapas`, free, no agent): clues read from
+  the text → anchors in the gazetteers → candidate parcels, each measured
+  against the hidden answer, to see where the search gets lost
+  ([docs/BENCHMARK.md](docs/BENCHMARK.md#where-the-search-gets-lost-stage-metrics)).
+  New building blocks: place names and boundaries read by rules
+  (`textparse.toponyms_from_text`, `linderos_from_text`), the Andalusian
+  official gazetteer (`geo/nomenclator.py`, IECA) and every parcel of a
+  municipality with its geometry from the Catastro's INSPIRE ATOM download
+  (`geo/catastro_atom.py`), which lets boundaries be checked geometrically.
+- **Evidence evaluation** (`solar-bench pruebas`): fits the weights and
+  cross-validates them leaving out each municipality; new benchmark system
+  `pruebas` and a "right parcel in the top 3" column.
+- **Clue agent evaluation** (`solar-bench pistas`): asks the agent only about the
+  lots the rules cannot settle, can be resumed, and compares both sets of
+  decisions; new benchmark system `pistas:<model>`.
+- **MCP startup:** `.mcp.json` runs the project's virtual environment directly
+  (no activation needed; `SOLAR_MCP` overrides it), and `claude -p` waits for the
+  server before the first turn (`MCP_CONNECTION_NONBLOCKING=false`).
+- **Removed:** Claude vision through the paid API (`enable_vision`, the
+  `vision` extra). Reading facts from the text stays rule-based.
+- **Bugs found while building the benchmark, fixed:**
+  - areas written in words or as «1 ha 36 a 71 ca» were not read, nor «N metros
+    con M decímetros cuadrados»; portal styles («43.914, 6 m²», «20,477 m²») were
+    misread, and the text's figure (sometimes a shed's) overrode the listing's;
+  - polygon and parcel written in words («parcela número dos del polígono
+    diecisiete»), with typos or without the word *polígono* were not read;
+  - several parcels cited together («polígono 2, parcelas 94, 150 y 151») and
+    numbers glued to the next word («parcela 54hoya») were not read; «parcela 5
+    del polígono 8 y parcela 3 del polígono 9» also gave parcel 3 of polygon 8;
+  - a parcel the text does not cite could be accepted over the ones it does, if
+    the portal's point fell on it;
+  - «en 2019 ha sido inscrita» was read as 2,019 hectares;
+  - polygon/parcel lookups always used the province in `config.yaml` (Málaga),
+    so they failed for auctions in the other seven provinces;
+  - BOE lots with a structured cadastral reference started from the town centre:
+    they now start from the real parcel, with the official area; lots the
+    Catastro classifies as urban are kept and discarded with that reason;
+  - the ranking put a discarded parcel above a viable one when its weighted
+    score was higher; it now orders by verdict, then score.
+
 ## 2.1.0 — December 2026 · public release
 
 First public version, prepared for GitHub.
