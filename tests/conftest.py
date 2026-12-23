@@ -1,16 +1,40 @@
 """Fixtures compartidas: configuración aislada y APIs geográficas simuladas.
 
 Ningún test hace peticiones de red: las funciones que consultan servicios
-externos se sustituyen por dobles con respuestas controladas.
+externos se sustituyen por dobles con respuestas controladas. Si a alguno se le
+escapa una, falla (``sin_red``).
 """
 
 from __future__ import annotations
+
+import socket
 
 import pytest
 
 from solar_agent import scoring
 from solar_agent.config import load_config
-from solar_agent.geo import nomenclator, plan_context
+from solar_agent.geo import catastro_atom, nomenclator, plan_context
+
+
+@pytest.fixture(autouse=True)
+def sin_red(monkeypatch):
+    """Corta internet, y el test que lo intente falla aunque el programa siga adelante.
+
+    Sin esto no se nota: aquí el Catastro contesta y en los servidores de GitHub no, y
+    cinco tests esperaban allí 25 minutos antes de darse por buenos.
+    """
+    tried, real = [], socket.getaddrinfo
+
+    def getaddrinfo(host, *args, **kwargs):
+        if host in (None, "", "localhost", "127.0.0.1", "::1"):
+            return real(host, *args, **kwargs)
+        tried.append(str(host))
+        raise socket.gaierror(f"sin red en los tests: {host}")
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(catastro_atom, "_down_until", [0.0])  # que un test no calle a otro
+    yield
+    assert not tried, f"el test ha salido a internet: {', '.join(sorted(set(tried)))}"
 
 
 @pytest.fixture(autouse=True)

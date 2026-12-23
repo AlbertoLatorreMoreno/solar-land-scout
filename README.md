@@ -43,7 +43,7 @@ returns a **0–100 score** with a verdict, **VIABLE / REVISAR / DESCARTAR**
 - **Resilient to flaky public APIs.** Disk cache, retries, Overpass mirror
   rotation that demotes failing instances (including broken mirrors that answer
   HTTP 200 with an error page), and fallbacks from official sources to OSM.
-- **Tested without the network.** 419 tests with simulated APIs and a stand-in
+- **Tested without the network.** 421 tests with simulated APIs and a stand-in
   for Claude Code, CI on Python 3.10–3.13, linted and formatted with ruff.
 - **Privacy by design.** Owners' names and ID numbers in registry texts are
   removed by a rule-based redactor before anything is stored or shown to the
@@ -249,7 +249,7 @@ solar_agent/            Python package (CLI: solar-agent)
 webapp/                 static web map + optional local server
 examples/               sample, demo and template CSVs
 docs/                   methodology (EN/ES), agent, benchmark and product vision
-tests/                  419 tests, no network
+tests/                  421 tests, no network
 .mcp.json               the MCP server for Claude Code (manual mode)
 .claude/commands/       /verificar-ubicacion (manual mode)
 ```

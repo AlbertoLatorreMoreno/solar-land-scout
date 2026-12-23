@@ -15,6 +15,7 @@ def catastro(monkeypatch):
     fake = FakeCatastro()
     monkeypatch.setattr(ver, "cadastral_ref_details", fake.details)
     monkeypatch.setattr(ver, "cadastral_ref_to_coords", fake.coords)
+    monkeypatch.setattr(ver, "local_parcel", lambda *a, **k: None)  # sin descargas
     return fake
 
 

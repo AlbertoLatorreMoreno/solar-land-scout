@@ -20,11 +20,14 @@ import io
 import logging
 import math
 import re
+import time
 import zipfile
 from collections import defaultdict
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+
+import requests
 
 from . import get_session
 from .cache import get_json, put_json
@@ -328,6 +331,24 @@ class Municipality:
 # ── Descarga y caché ──────────────────────────────────────────────────
 
 
+# Si el servidor no contesta, se le deja en paz un rato: cada petición agota cuatro
+# esperas (unos 3 minutos) y con un solo anuncio se le hacen hasta nueve.
+_PAUSE_S = 600
+_down_until = [0.0]
+
+
+def _fetch(url: str, cfg: dict, timeout: float) -> requests.Response:
+    if time.time() < _down_until[0]:
+        raise OSError("el servidor no contestaba hace un momento")
+    try:
+        r = get_session(cfg).get(url, timeout=timeout)
+    except (requests.ConnectionError, requests.Timeout):
+        _down_until[0] = time.time() + _PAUSE_S
+        raise
+    r.raise_for_status()
+    return r
+
+
 def province_code(province: str) -> str | None:
     return PROVINCE_CODES.get(plain(province).split(" ")[0] if province else "")
 
@@ -340,8 +361,7 @@ def atom_municipalities(cfg: dict, prov: str) -> dict[str, dict]:
         return cached
     url = cfg["apis"].get("catastro_atom_province", ATOM_PROVINCE).format(p=prov)
     try:
-        r = get_session(cfg).get(url, timeout=cfg["apis"].get("request_timeout_s", 45))
-        r.raise_for_status()
+        r = _fetch(url, cfg, cfg["apis"].get("request_timeout_s", 45))
     except Exception as e:  # noqa: BLE001
         log.warning("Índice ATOM de la provincia %s no disponible: %s", prov, e)
         return {}
@@ -430,8 +450,7 @@ def download_municipality(cfg: dict, code: str) -> Path | None:
         log.warning("El ATOM del Catastro no tiene el municipio %s", code)
         return None
     try:
-        r = get_session(cfg).get(url, timeout=max(120, cfg["apis"].get("request_timeout_s", 45)))
-        r.raise_for_status()
+        r = _fetch(url, cfg, max(120, cfg["apis"].get("request_timeout_s", 45)))
         zipfile.ZipFile(io.BytesIO(r.content)).testzip()
     except Exception as e:  # noqa: BLE001
         log.warning("Descarga ATOM del municipio %s fallida: %s", code, e)

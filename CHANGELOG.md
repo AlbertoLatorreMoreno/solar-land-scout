@@ -85,7 +85,9 @@
   (`geo/catastro_cat.py`). An unanswered query is no longer reported as
   "does not exist": answers are checked against the local downloads
   (`geo/catastro_local.py`) or marked as not checked, and the search agent is not
-  launched while the service is cut off.
+  launched while the service is cut off. If the server of the bulk downloads does not
+  answer, it is left alone for 10 minutes: with nothing cached, each listing asked it
+  nine times and waited about 28 minutes.
 - **Provisional verdicts.** Every parcel is scored at its approximate location;
   the criteria that depend on the point score and warn but no longer discard
   until the real parcel is found. Only an area under 1 ha discards. With exact

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import time
+
+import requests
+
 from solar_agent.geo import catastro_atom as atom
 
 
@@ -63,6 +67,40 @@ def test_municipio_sin_provincia_exige_nombre_exacto_y_unico(cfg, monkeypatch):
     assert atom.find_municipality(cfg, "", "Baena") == "14007"
     assert atom.find_municipality(cfg, "", "Baen") is None
     assert atom.find_municipality(cfg, "", "Repetido") is None
+
+
+def test_si_el_servidor_no_contesta_no_se_insiste(cfg, monkeypatch):
+    now, asked = [time.time()], []
+
+    class Mudo:
+        def get(self, url, timeout):
+            asked.append(url)
+            raise requests.ConnectTimeout("no contesta")
+
+    monkeypatch.setattr(atom, "get_session", lambda cfg: Mudo())
+    monkeypatch.setattr(atom.time, "time", lambda: now[0])
+    assert atom.municipality_parcels(cfg, "14007") is None
+    assert atom.find_municipality(cfg, "", "Baena") is None  # sin provincia: las ocho
+    assert len(asked) == 1
+    now[0] += atom._PAUSE_S + 1
+    assert atom.atom_municipalities(cfg, "14") == {} and len(asked) == 2
+
+
+def test_un_indice_con_error_no_para_los_demas(cfg, monkeypatch):
+    class Resp:
+        text = '<link href="https://x/29/29012-ALORA/A.ES.SDGC.CP.29012.zip"/>'
+
+        def __init__(self, url):
+            self.broken = "/14/" in url
+
+        def raise_for_status(self):
+            if self.broken:
+                raise requests.HTTPError("500")
+
+    session = type("S", (), {"get": lambda self, url, timeout: Resp(url)})()
+    monkeypatch.setattr(atom, "get_session", lambda cfg: session)
+    assert atom.atom_municipalities(cfg, "14") == {}
+    assert atom.atom_municipalities(cfg, "29")["29012"]["nombre"] == "ALORA"
 
 
 def test_codigo_de_municipio_por_nombre(cfg, monkeypatch):
