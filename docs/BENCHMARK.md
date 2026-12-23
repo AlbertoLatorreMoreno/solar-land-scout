@@ -131,8 +131,10 @@ What it says, bluntly:
 * **The limit is the text.** When the card fails, tens of parcels usually fit the
   clues as well as the right one, or better. The right parcel is among the first
   10 in 33 of 75 lots.
-* **Listings without a citation are unsolved.** Five Idealista listings with a hidden
-  reference: 0 of 5, with and without the agent. Photos have not been measured.
+* **Listings without a citation are mostly unsolved.** In a first try with five Idealista
+  listings and the reference hidden, 0 of 5 were placed, with and without the agent. With
+  the map point, the plans and the photos, 14 of 41 are, and 1 is placed wrongly
+  ([AGENTS.md](AGENTS.md#the-reference-printed-in-a-photo)).
 
 These lots were used to design the system, so the figures are optimistic. The
 `test` split has not been run.
