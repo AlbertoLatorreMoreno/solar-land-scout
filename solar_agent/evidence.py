@@ -69,7 +69,7 @@ from .geo.catastro_atom import (
 )
 from .geo.catastro_cat import cat_details, cat_municipality
 from .geo.geocode import nominatim_candidates
-from .geo.geolocate import cadastral_ref_details
+from .geo.geolocate import cadastral_ref_details, note_failures, service_failures
 from .geo.nomenclator import nga_search, plain
 from .geo.ocr import printed_refs
 from .geo.plan_context import Scenes
@@ -666,8 +666,15 @@ def fetch_details(refs: list[str], cfg: dict, workers: int = 4) -> dict[str, dic
     """
     out: dict[str, dict | None] = {r: cat_details(r, cfg) for r in refs}
     web = [r for r, d in out.items() if d is None]
+
+    def ask(ref: str) -> tuple[dict | None, int]:
+        before = service_failures()
+        return cadastral_ref_details(ref, cfg), service_failures() - before
+
     with ThreadPoolExecutor(max_workers=workers) as ex:
-        out.update(zip(web, ex.map(lambda r: cadastral_ref_details(r, cfg), web), strict=True))
+        for ref, (det, failed) in zip(web, ex.map(ask, web), strict=True):
+            out[ref] = det
+            note_failures(failed)  # la cuenta es por hilo: la de estos, a quien pregunta
     return out
 
 
