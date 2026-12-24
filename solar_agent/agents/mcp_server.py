@@ -75,8 +75,8 @@ def listing_sources(anuncio: str | None, cfg: dict) -> tuple[list[str], list[str
         names = ("SOLAR_FOTOS", "SOLAR_PLANOS")
         photos, plans = (json.loads(os.environ.get(n) or "[]") for n in names)
         return photos, plans
-    if not anuncio:
-        return [], []
+    if not anuncio:  # no saber qué anuncio es no es que no tenga fotos
+        raise ValueError("falta en «anuncio» la ruta de su .json; sin ella no se sabe cuáles son")
     path = data_file(anuncio, cfg)
     if path.suffix.lower() != ".json":
         raise ValueError("el anuncio tiene que ser un .json")

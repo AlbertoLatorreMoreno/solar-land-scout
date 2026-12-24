@@ -26,6 +26,7 @@ import ipaddress
 import logging
 import math
 import os
+import socket
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, replace
@@ -34,9 +35,13 @@ from pathlib import Path
 
 from requests import RequestException, Session
 from requests.adapters import HTTPAdapter
+from requests.exceptions import ConnectionError as Unreachable
+from requests.utils import select_proxy
 from urllib3.connection import HTTPConnection, HTTPSConnection
 from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
+from urllib3.util import parse_url
 
+from ..config import PACKAGE_DIR
 from . import get_session
 from .catastro_atom import Municipality, is_public_domain
 
@@ -115,7 +120,24 @@ class _SecurePool(HTTPSConnectionPool):
     ConnectionCls = _SecureConnection
 
 
+def _check_destination(url: str) -> None:
+    """Con un proxy la conexión es a él: antes de pedir nada se mira adónde apunta el nombre."""
+    host = (parse_url(url).host or "").strip("[]")
+    try:
+        found = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except OSError as e:
+        raise Unreachable(f"no se puede comprobar la dirección de {host}: {e}") from e
+    for *_, address in found:
+        if not _is_public(address[0]):
+            raise ValueError(f"dirección de este equipo o de la red local: {host} ({address[0]})")
+
+
 class _PublicAdapter(HTTPAdapter):
+    def send(self, request, **kwargs):  # pasa por aquí cada salto de una redirección
+        if select_proxy(request.url, kwargs.get("proxies")):
+            _check_destination(request.url)
+        return super().send(request, **kwargs)
+
     def init_poolmanager(self, *args, **kwargs):
         super().init_poolmanager(*args, **kwargs)
         self.poolmanager.pool_classes_by_scheme = {"http": _Pool, "https": _SecurePool}
@@ -125,15 +147,11 @@ _PHOTOS: Session | None = None
 
 
 def _photo_session(cfg: dict) -> Session:
-    """Como la sesión compartida, pero solo para servidores públicos.
-
-    Sin el proxy del sistema: con él la conexión es al proxy y no se sabe adónde va.
-    """
+    """Como la sesión compartida, pero solo para servidores públicos."""
     global _PHOTOS
     if _PHOTOS is None:
         shared = get_session(cfg)
         s = Session()
-        s.trust_env = False
         s.headers.update(shared.headers)
         adapter = _PublicAdapter(max_retries=shared.get_adapter("https://").max_retries)
         s.mount("https://", adapter)
@@ -142,19 +160,32 @@ def _photo_session(cfg: dict) -> Session:
     return _PHOTOS
 
 
-def data_file(src: str, cfg: dict) -> Path:
-    """La ruta de ``src``, si cae en la carpeta de datos del proyecto: la que tiene la caché.
+def _project_folders(cfg: dict) -> list[Path]:
+    """Las carpetas del proyecto: las únicas donde valen las rutas locales.
 
-    Es la que contiene ``apis.cache_dir``, y de ella cuelgan los datos del proyecto. Si es
-    la carpeta personal o una que la contiene, no es la de un proyecto y no se abre nada.
+    La de trabajo; la del código, si es una copia del repositorio; y la que tiene la caché,
+    porque el servidor del agente arranca en una carpeta temporal y la conoce por ahí.
     """
-    cache = Path(cfg["apis"].get("cache_dir", ".cache")).expanduser()
-    root = Path(os.path.abspath(cache)).parent
+    folders = [Path.cwd()]
+    if (PACKAGE_DIR.parent / "pyproject.toml").is_file():
+        folders.append(PACKAGE_DIR.parent)
+    cache = cfg.get("apis", {}).get("cache_dir", ".cache")
+    cache = Path(os.path.abspath(Path(cache).expanduser()))
+    # Llevar la caché a ~/Documents/cache o ~/.cache/solar no hace del proyecto esas carpetas.
+    if cache.name == ".cache" or cache.parent.parent != Path.home():
+        folders.append(cache.parent)
+    # La carpeta personal, o una que la contenga, no es la de un proyecto.
+    return [f for f in folders if f != f.parent and not Path.home().is_relative_to(f)]
+
+
+def data_file(src: str, cfg: dict) -> Path:
+    """La ruta de ``src``, si cae dentro de una carpeta del proyecto (:func:`_project_folders`)."""
+    folders = _project_folders(cfg)
     path = Path(os.path.abspath(src))
-    # Primero sobre el texto: resolver una ruta de red ya es conectarse a ese equipo.
-    if root != root.parent and not Path.home().is_relative_to(root) and path.is_relative_to(root):
-        real = path.resolve()
-        if real.is_relative_to(root.resolve()):  # un enlace puede salirse
+    # Una ruta de red de fuera ni se resuelve: hacerlo ya es conectarse a ese equipo.
+    if not str(path).startswith(("\\\\", "//")) or any(path.is_relative_to(f) for f in folders):
+        real = path.resolve()  # da igual por dónde se entre, y un enlace puede salirse
+        if any(real.is_relative_to(f.resolve()) for f in folders):
             return real
     raise ValueError(f"fuera de las carpetas de datos del proyecto: {src}")
 
@@ -191,7 +222,11 @@ def load_image(src: str, cfg: dict) -> tuple[bytes, str]:
         if isinstance(got, Exception):
             raise got
         return got
-    path = data_file(src, cfg)
+    try:
+        path = data_file(src, cfg)
+    except ValueError as e:
+        log.warning("No se abre: %s", e)
+        raise
     fmt = _EXT.get(path.suffix.lower())
     if not fmt:
         raise ValueError(f"no es una imagen: {src}")

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import os
+import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from requests import RequestException
 
 from solar_agent.agents import tools as tools_mod
 from solar_agent.geo import plan_shape as ps
@@ -16,6 +19,7 @@ from solar_agent.geo import plan_shape as ps
 PNG = b"\x89PNG\r\n\x1a\nfoto inventada"
 FOTO = "https://fotos.ejemplo.invalid/1.jpg"
 PLANO = "https://fotos.ejemplo.invalid/plano.png"
+REAL_GETADDRINFO = socket.getaddrinfo
 
 
 @pytest.fixture(autouse=True)
@@ -28,6 +32,19 @@ def limpio(monkeypatch):
     for name in ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"):
         monkeypatch.delenv(name, raising=False)
         monkeypatch.delenv(name.lower(), raising=False)
+
+
+@pytest.fixture(autouse=True)
+def solo_este_equipo(monkeypatch):
+    """Ninguna conexión sale de aquí, ni siquiera si lo que se prueba la intenta."""
+    real = socket.socket.connect
+
+    def connect(sock, address):
+        if address[0] not in ("127.0.0.1", "::1"):
+            raise OSError(f"sin red en los tests: {address[0]}")
+        return real(sock, address)
+
+    monkeypatch.setattr(socket.socket, "connect", connect)
 
 
 @pytest.fixture
@@ -278,3 +295,169 @@ def test_en_automatico_no_se_cambia_de_anuncio(cfg, proyecto, monkeypatch, abier
     _fotos(cfg, anuncio=other)
     _fotos(cfg, anuncio=other, fuentes=["https://otro.invalid/1.jpg"])
     assert abiertas == [PLANO]
+
+
+# ── La carpeta del proyecto no la decide la caché ────────────────────
+
+
+@pytest.fixture
+def cache_fuera(cfg, proyecto, tmp_path):
+    """El proyecto de siempre, con la caché puesta en otra parte del disco."""
+    cfg["apis"]["cache_dir"] = str(tmp_path / "otro_sitio" / "cache")
+    return proyecto
+
+
+def test_con_la_cache_fuera_las_fotos_del_proyecto_se_abren(cfg, cache_fuera):
+    assert ps.load_image("_privado/foto.png", cfg) == (PNG, "png")
+    assert ps.load_image(str(cache_fuera / "_privado" / "foto.png"), cfg) == (PNG, "png")
+
+
+def test_con_la_cache_fuera_el_comando_lee_el_anuncio(cfg, cache_fuera, abiertas):
+    _ad(cache_fuera, fotos=[FOTO])
+    _fotos(cfg, anuncio="anuncio.json")
+    assert abiertas == [FOTO]
+
+
+def test_sin_configuracion_de_apis_las_rutas_del_proyecto_valen(proyecto):
+    assert ps.load_image("_privado/foto.png", {}) == (PNG, "png")
+
+
+def test_el_filtro_de_color_funciona_sin_configuracion(proyecto):
+    """Si no puede abrir un plano lo deja pasar: así colaban todos los que no tienen color."""
+    image = pytest.importorskip("PIL.Image")
+    image.new("RGB", (60, 60), "white").save(proyecto / "_privado" / "croquis.png")
+    assert ps.with_color(["_privado/croquis.png"], {}) == []
+
+
+def test_el_codigo_descargado_tambien_es_el_proyecto(cfg, cache_fuera, tmp_path, monkeypatch):
+    """El servidor del agente arranca en una carpeta temporal y puede tener la caché fuera."""
+    repo = tmp_path / "repo"
+    (repo / "bench_data").mkdir(parents=True)
+    (repo / "bench_data" / "foto.png").write_bytes(PNG)
+    monkeypatch.setattr(ps, "PACKAGE_DIR", repo / "solar_agent", False)
+    src = str(repo / "bench_data" / "foto.png")
+    with pytest.raises(ValueError, match="carpetas de datos"):
+        ps.load_image(src, cfg)  # sin pyproject.toml no es una copia del repositorio
+    (repo / "pyproject.toml").write_text("", encoding="utf-8")
+    assert ps.load_image(src, cfg) == (PNG, "png")
+
+
+@pytest.mark.parametrize("cache", ["Documentos/cache", ".cache/solar"])
+def test_una_cache_en_las_carpetas_del_usuario_no_las_abre(
+    cfg, proyecto, tmp_path, monkeypatch, cache
+):
+    home = tmp_path / "usuario"
+    folder = home / cache.split("/")[0]
+    folder.mkdir(parents=True)
+    (folder / "foto.png").write_bytes(PNG)
+    monkeypatch.setattr(ps.Path, "home", lambda: home)
+    cfg["apis"]["cache_dir"] = str(home / cache)
+    with pytest.raises(ValueError, match="carpetas de datos"):
+        ps.load_image(str(folder / "foto.png"), cfg)
+
+
+def test_una_carpeta_de_trabajo_con_su_cache_vale_desde_el_servidor(
+    cfg, proyecto, tmp_path, monkeypatch
+):
+    """Con la caché de siempre (``.cache``), aunque la carpeta cuelgue de la personal."""
+    home = tmp_path / "usuario"
+    work = home / "terrenos"
+    work.mkdir(parents=True)
+    (work / "foto.png").write_bytes(PNG)
+    monkeypatch.setattr(ps.Path, "home", lambda: home)
+    cfg["apis"]["cache_dir"] = str(work / ".cache")  # la pasa el pipeline, ya resuelta
+    assert ps.load_image(str(work / "foto.png"), cfg) == (PNG, "png")
+
+
+def _link(link, target) -> None:
+    """Un enlace de carpeta; en Windows, una unión, que no pide permisos."""
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        os.symlink(target, link, target_is_directory=True)
+
+
+def test_entrando_por_un_enlace_la_foto_sigue_siendo_del_proyecto(
+    cfg, proyecto, tmp_path, monkeypatch
+):
+    link = tmp_path / "enlace"
+    _link(link, proyecto)
+    work = tmp_path / "temporal"  # donde arranca el servidor, con la caché ya resuelta
+    work.mkdir()
+    monkeypatch.chdir(work)
+    assert ps.load_image(str(link / "_privado" / "foto.png"), cfg) == (PNG, "png")
+
+
+# ── Con un proxy ─────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def literales(monkeypatch):
+    """Resolver una IP escrita tal cual, o ``localhost``, no sale a ninguna parte."""
+
+    def getaddrinfo(host, *args, **kwargs):
+        if host != "localhost":
+            ipaddress.ip_address(host)  # un nombre de internet no se resuelve aquí
+        return REAL_GETADDRINFO(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+def test_un_proxy_que_corta_la_red_la_sigue_cortando(cfg, servidor, monkeypatch, scheme):
+    """Así deja sin red ``medir.py``."""
+    portal, asked = servidor()
+    monkeypatch.setattr(ps, "_is_public", lambda ip: True)
+    monkeypatch.setenv(f"{scheme.upper()}_PROXY", "http://127.0.0.1:9")
+    with pytest.raises(RequestException):
+        ps.load_image(f"{scheme}://{portal}/foto.png", cfg)
+    assert asked == []
+
+
+def test_con_un_proxy_las_fotos_publicas_salen_por_el(cfg, servidor, monkeypatch, literales):
+    proxy, asked = servidor()
+    monkeypatch.setenv("HTTP_PROXY", f"http://{proxy}")
+    assert ps.load_image("http://93.184.216.34/foto.png", cfg) == (PNG, "png")
+    assert asked == ["http://93.184.216.34/foto.png"]
+
+
+@pytest.mark.parametrize("host", ["192.168.1.1", "127.0.0.1:8000", "[::1]", "localhost"])
+def test_con_un_proxy_tampoco_se_piden_las_de_casa(cfg, servidor, monkeypatch, literales, host):
+    proxy, asked = servidor()
+    monkeypatch.setenv("HTTP_PROXY", f"http://{proxy}")
+    with pytest.raises(ValueError, match="red local"):
+        ps.load_image(f"http://{host}/x.png", cfg)
+    assert asked == []
+
+
+def test_con_un_proxy_tampoco_tras_una_redireccion(cfg, servidor, monkeypatch, literales):
+    proxy, asked = servidor("http://192.168.1.1/secreto.png")
+    monkeypatch.setenv("HTTP_PROXY", f"http://{proxy}")
+    with pytest.raises(ValueError, match="red local"):
+        ps.load_image("http://93.184.216.34/foto.png", cfg)
+    assert asked == ["http://93.184.216.34/foto.png"]
+
+
+def test_con_un_proxy_un_nombre_que_no_se_puede_comprobar_no_se_pide(cfg, servidor, monkeypatch):
+    proxy, asked = servidor()
+    monkeypatch.setenv("HTTP_PROXY", f"http://{proxy}")
+
+    def unknown(*args, **kwargs):
+        raise OSError("no se resuelve")
+
+    monkeypatch.setattr(socket, "getaddrinfo", unknown)
+    with pytest.raises(RequestException, match="comprobar"):
+        ps.load_image("http://fotos.ejemplo.invalid/x.png", cfg)
+    assert asked == []
+
+
+# ── A mano y sin decir qué anuncio ───────────────────────────────────
+
+
+@pytest.mark.parametrize("args", [{}, {"anuncio": ""}, {"fuentes": [FOTO]}])
+def test_sin_la_ruta_del_anuncio_no_se_dice_que_no_tiene_fotos(cfg, abiertas, args):
+    text = _fotos(cfg, **args)[0].text
+    assert abiertas == [] and "falta" in text and ".json" in text
+    assert "no tiene fotos" not in text
