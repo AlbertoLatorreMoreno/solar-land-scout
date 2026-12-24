@@ -210,3 +210,93 @@ def test_la_web_recibe_las_candidatas_de_una_ubicacion_ambigua():
         {"verification": {"status": "verificada", "method": "a mano"}}, "", None
     )
     assert label == ("verificada", "Verificada (parcela real del Catastro, elegida a mano)")
+
+
+def _real_verification(monkeypatch, official_m2: float, **prop):
+    """El botón de la web con el verificador de verdad y una parcela de ``official_m2``."""
+    import server
+    from test_extract import FakeCatastro
+
+    from solar_agent import verification
+
+    fake = FakeCatastro()
+    monkeypatch.setattr(verification, "has_cat", lambda rc, c: False)
+    monkeypatch.setattr(
+        verification,
+        "cadastral_ref_details",
+        lambda rc, c: {**fake.details(rc, c), "surface_m2": official_m2},
+    )
+    monkeypatch.setattr(verification, "cadastral_ref_to_coords", fake.coords)
+    prop = {"id": "x1", "title": "Olivar", "lat": 37.0, "lon": -4.5, "municipality": "Baena",
+            "source": "manual", "price_eur": 60_000, "notes": [], **prop}  # fmt: skip
+    monkeypatch.setattr(server, "_load_props", lambda: [prop])
+    monkeypatch.setattr(server, "_props_path", lambda: build_data.PUBLIC_OUT)  # no persiste
+    monkeypatch.setattr(server, "EXTRA_CSVS", [])
+    return prop, lambda: server.geolocate_property("x1", ref=FakeCatastro.REF)
+
+
+def test_el_mapa_usa_la_superficie_oficial(monkeypatch, fake_geo):
+    prop, verify = _real_verification(monkeypatch, 6_000.0, size_m2=100_000, size_ha=10.0, mw=5.0)
+    assert verify()["ok"]
+    assert (prop["size_m2"], prop["size_ha"], prop["mw"], prop["price_m2"]) == (6_000, 0.6, 0.3, 10)
+    assert (prop["verdict"], prop["provisional"]) == ("DESCARTAR", True)
+    for key in ("size_m2", "size_ha", "price_m2", "mw"):
+        assert key in build_data.OVERRIDE_KEYS
+
+
+@pytest.mark.parametrize("announced", [100_000, None])
+def test_verificar_otra_vez_no_toma_la_oficial_por_la_del_anuncio(monkeypatch, fake_geo, announced):
+    prop, verify = _real_verification(monkeypatch, 6_000.0, size_m2=announced)
+    assert verify()["ok"]
+    first = (prop["verdict"], prop["provisional"], prop["verification"].get("listing_surface_m2"))
+    assert verify()["ok"]
+    assert (prop["verdict"], prop["provisional"]) == first[:2] and prop["provisional"]
+    assert prop["verification"].get("listing_surface_m2") == announced == first[2]
+
+
+def test_verificar_otra_vez_sin_csv_recuerda_la_cifra_del_texto(monkeypatch, fake_geo):
+    prop, verify = _real_verification(monkeypatch, 6_000.0, size_m2=None)
+    prop["verification"] = {"status": "verificada", "surface_checked": True,
+                            "listing_text_m2": 100_000}  # fmt: skip
+    assert verify()["ok"]
+    assert (prop["verdict"], prop["provisional"]) == ("DESCARTAR", True)
+    assert prop["verification"]["listing_text_m2"] == 100_000
+
+
+_OLD = {"score": 99.7, "verdict": "VIABLE", "provisional": False, "ref_catastral": "REF-A",
+        "verification": {"status": "verificada", "method": "a mano"},
+        "notes": ["📍 Ubicación verificada."]}  # fmt: skip
+
+
+def test_una_verificacion_guardada_sin_superficie_no_es_firme():
+    prop = {"id": "x1", "size_m2": 100_000, "notes": [], "provisional": True}
+    assert build_data.apply_overrides([prop], {"x1": _OLD}) == 1
+    assert (prop["verdict"], prop["provisional"]) == ("VIABLE", True)
+    assert "Vuelve a verificarla" in prop["notes"][1]
+    assert _OLD["notes"] == ["📍 Ubicación verificada."]  # no se toca lo guardado
+
+
+def test_unos_resultados_antiguos_ya_verificados_no_son_firmes():
+    old = {**_result(), "provisional": False, "verification": {"status": "verificada"}}
+    prop = build_data.to_property(old)
+    assert prop["provisional"] and any("Vuelve a verificarla" in n for n in prop["notes"])
+    new = {**old, "verification": {"status": "verificada", "surface_checked": True}}
+    assert not build_data.to_property(new)["provisional"]
+
+
+@pytest.mark.parametrize(("ref", "warned"), [("REF-A", False), ("REF-B", True)])
+def test_lo_guardado_sin_superficie_no_pisa_una_verificacion_nueva(ref, warned):
+    prop = {"id": "x1", "score": 40.0, "verdict": "DESCARTAR", "provisional": False,
+            "size_m2": 6_000, "ref_catastral": ref, "notes": ["📍 Nueva."],
+            "verification": {"status": "verificada", "surface_checked": True}}  # fmt: skip
+    build_data.apply_overrides([prop], {"x1": _OLD})
+    assert (prop["score"], prop["verdict"], prop["ref_catastral"]) == (40.0, "DESCARTAR", ref)
+    assert prop["provisional"] is warned
+    assert any("REF-A" in n for n in prop["notes"]) is warned
+
+
+def test_el_precio_por_metro_guardado_usa_el_precio_de_ahora():
+    override = {"size_m2": 6_000, "price_m2": 10.0, "verification": {"status": "verificada"}}
+    prop = {"id": "x1", "price_eur": 30_000, "size_m2": 100_000, "price_m2": 0.3, "notes": []}
+    build_data.apply_overrides([prop], {"x1": override})
+    assert (prop["size_m2"], prop["price_m2"]) == (6_000, 5.0)
