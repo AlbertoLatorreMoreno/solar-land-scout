@@ -59,9 +59,9 @@ _PARPOL_RE = re.compile(
     r"parc(?:ela)?\.?\s*(?:n[ºo.]?\s*)?(\d{1,5})\D{0,25}?pol[ií]g(?:ono)?\.?\s*(?:n[ºo.]?\s*)?(\d{1,3})",
     re.I,
 )
-# Las dos partes que cierran una referencia de 20 cuando van separadas: cargo y letras de
-# control. El cargo empieza por 0, que así «2500 de secano» no se toma por ellas.
-_RC_TAIL = re.compile(r"[\s.\-]*(0\d{3})[\s.\-]*([A-Z]{2})\b")
+# Lo que cierra una referencia de 20, pegado o separado: cargo y letras de control.
+# Separado, el cargo empieza por 0: así «2500 de secano» no se toma por ellos.
+_RC_TAIL = re.compile(r"([0-9A-Z]{6})(?![0-9A-Z])|[\s.\-–/]*(0\d{3})[\s.\-–/]*([A-Z]{2})\b")
 # Pares de coordenadas decimales (p.ej. un mapa con "36.8694, -4.7440").
 _LATLON_RE = re.compile(r"(-?\d{1,2}[.,]\d{3,7})\s*[,; ]\s*(-?\d{1,2}[.,]\d{3,7})")
 
@@ -81,32 +81,36 @@ def _wrong_control(ref: str) -> bool:
 
     if not re.fullmatch(r"[0-9A-Z]{20}", ref) or control_letters(ref) == ref[18:]:
         return False
-    log.warning("La referencia %s no cuadra con sus letras de control: no se usa", ref)
+    log.warning("La referencia %s no cuadra con sus letras de control: está mal copiada", ref)
     return True
 
 
-def parse_cadastral_refs(text: str) -> list[str]:
-    """Extrae referencias catastrales (normalizadas a 14 car.) del texto.
-
-    Las escritas con sus 20 caracteres se comprueban: si las letras de control no
-    cuadran, la referencia está mal copiada y no se devuelve.
-    """
-    if not text:
-        return []
-    up = text.upper()
-    found = [(m.group(1), m.end()) for m in _RC_RE.finditer(up)]
+def find_refs(up: str) -> list[tuple[str, int]]:
+    """Referencias rústicas de un texto en mayúsculas: ``(14 caracteres, dónde acaban)``."""
+    found = [(m.group(1)[:14], m.start() + 14) for m in _RC_RE.finditer(up)]
     # "29012A0 2200223" → "29012A02200223"
-    found += [(m.group(1) + m.group(2), m.end()) for m in _RC_SPLIT_RE.finditer(up)]
-    out: list[str] = []
-    wrong: set[str] = set()
-    for ref, end in found:
-        tail = _RC_TAIL.match(up, end) if len(ref) == 14 else None
-        rc = ref[:14]  # CPMRC usa la referencia de parcela (14)
-        if _wrong_control(ref + "".join(tail.groups()) if tail else ref):
-            wrong.add(rc)
-        if rc not in out:
-            out.append(rc)
-    return [rc for rc in out if rc not in wrong]
+    return found + [(m.group(1) + m.group(2), m.end()) for m in _RC_SPLIT_RE.finditer(up)]
+
+
+def check_refs(up: str, found: list[tuple[str, int]]) -> tuple[list[str], list[str]]:
+    """``(buenas, mal copiadas)``, sin repetir, de las halladas en un texto en mayúsculas.
+
+    Las escritas con sus 20 caracteres se comprueban: si las letras de control no cuadran,
+    la referencia está mal copiada, salvo que el texto la repita con las que sí cuadran.
+    """
+    checks: dict[str, set[bool]] = {}
+    for rc, end in dict.fromkeys(found):  # dos patrones pueden dar la misma
+        seen = checks.setdefault(rc, set())
+        if tail := _RC_TAIL.match(up, end):
+            seen.add(_wrong_control(rc + "".join(filter(None, tail.groups()))))
+    wrong = [rc for rc, seen in checks.items() if seen == {True}]
+    return [rc for rc in checks if rc not in wrong], wrong
+
+
+def parse_cadastral_refs(text: str) -> list[str]:
+    """Extrae referencias catastrales (normalizadas a 14 car.) del texto, sin las mal copiadas."""
+    up = (text or "").upper()
+    return check_refs(up, find_refs(up))[0]
 
 
 def parse_poligono_parcela(text: str) -> list[tuple[str, str]]:
@@ -175,24 +179,32 @@ def _first_text(root: ET.Element, name: str) -> str | None:
     return None
 
 
-def _catastro_error(root: ET.Element) -> str | None:
-    """Devuelve la descripción de error del Catastro si la respuesta es de error."""
+def _catastro_errors(root: ET.Element) -> list[tuple[str, str]]:
+    """Errores ``(código, descripción)`` de una respuesta del Catastro; [] si es buena."""
     # cuerr = nº de errores; lerr/err/des = descripción. 'des' también aparece en
     # respuestas válidas (uso del suelo), así que solo se mira la de dentro de <lerr>.
-    errors = [el for el in root.iter() if _localname(el.tag) == "lerr" and len(el)]
-    count = _first_text(root, "cuerr")
-    if not errors and not (count and count.isdigit() and int(count) > 0):
-        return None
-    return " / ".join(d for el in errors if (d := _first_text(el, "des"))) or "error desconocido"
+    lists = [el for el in root.iter() if _localname(el.tag) == "lerr" and len(el)]
+    errors = [
+        (_first_text(err, "cod") or "", _first_text(err, "des") or "error desconocido")
+        for el in lists
+        for err in el
+    ]
+    count = _first_text(root, "cuerr") or ""
+    if not errors and count.isdigit() and int(count) > 0:
+        return [("", "error desconocido")]
+    return errors
 
 
 # Lo único que significa «no existe»: que el error lo diga con todas las letras de lo que
 # se ha pedido. De un servicio, una provincia o un municipio (que puede estar mal escrito)
 # no dice nada de la parcela.
+_THING = r"(INMUEBLE|PARCELA|REFERENCIA( CATASTRAL)?|POLIGONO)"
 _NOT_FOUND = re.compile(
-    r"NO EXISTE (NINGUNA? )?((EL|LA) )?(INMUEBLE|PARCELA|REFERENCIA|POLIGONO)\b"
-    r"|\b(INMUEBLE|PARCELA|REFERENCIA( CATASTRAL)?|POLIGONO) NO EXISTE\b"
+    rf"\bNO (EXISTE|HAY) NINGUNA? {_THING}\b|\bNO EXISTE ((EL|LA) )?{_THING}\b"
+    rf"|\b{_THING}( (INDICAD|SOLICITAD|CONSULTAD|INTRODUCID)[AO])? NO EXISTE\b"
 )
+# Al preguntar por un punto: ahí no hay parcela (mar, calles, cauces).
+_NO_PARCEL_AT_POINT = "16"
 # Así se guarda un «no existe». Lo vacío que haya en la caché lo dejó una versión que
 # guardaba de esa forma cualquier fallo: no vale y se vuelve a preguntar.
 _ABSENT = {"no_existe": True}
@@ -202,14 +214,15 @@ class CatastroError(RuntimeError):
     """El Catastro ha contestado, pero con un error o sin lo que se le pedía."""
 
 
-def _not_found(root: ET.Element) -> bool:
+def _not_found(root: ET.Element, by_point: bool = False) -> bool:
     """True si el Catastro dice que lo pedido no existe. Con cualquier otro error, lanza."""
-    error = _catastro_error(root)
-    if error is None:
-        return False
-    if _NOT_FOUND.search(_deaccent_upper(error)):
-        return True
-    raise CatastroError(error)
+    errors = _catastro_errors(root)
+    for code, des in errors:
+        if by_point and code == _NO_PARCEL_AT_POINT:
+            continue
+        if not _NOT_FOUND.search(_deaccent_upper(des)):
+            raise CatastroError(f"{code} {des}".strip())
+    return bool(errors)
 
 
 def cadastral_ref_to_coords(rc14: str, cfg: dict) -> dict | None:
@@ -396,8 +409,8 @@ def cadastral_ref_details(rc14: str, cfg: dict) -> dict | None:
                 if len("".join(parts)) == 20:
                     sub = _dnprc("".join(parts), cfg)
                     # Sin ella la ficha saldría sin clase ni superficie: no se guarda.
-                    if _catastro_error(sub) or not _first_text(sub, "pc1"):
-                        raise CatastroError(_catastro_error(sub) or "respuesta sin referencia")
+                    if _catastro_errors(sub) or not _first_text(sub, "pc1"):
+                        raise CatastroError("no da la ficha del suelo")
                     root = sub
                     more = _names_and_buildings(sub)
                     names += [n for n in more[0] if n not in names]
@@ -443,16 +456,17 @@ def parcels_near(lat: float, lon: float, cfg: dict) -> list[dict]:
     ckey = f"catastro:rccoor_dist:{lat:.5f}:{lon:.5f}"
     cached = _cache.get_json(cfg, ckey, ttl_days=365)
     if cached:
-        return cached
+        return [] if cached == _ABSENT else cached
     url = cfg["apis"].get("catastro_rccoor_dist", _DEF_RCCOOR_DIST)
     params = {"SRS": "EPSG:4326", "Coordenada_X": f"{lon:.6f}", "Coordenada_Y": f"{lat:.6f}"}
     try:
         r = _ovc_get(url, params, cfg)
         root = ET.fromstring(r.content)
-        if _not_found(root):
+        if _not_found(root, by_point=True):
+            _cache.put_json(cfg, ckey, _ABSENT)
             return []
-        if not _localname(root.tag).startswith("consulta"):
-            raise CatastroError("la respuesta no es del Catastro")
+        if not _first_text(root, "pc1"):
+            raise CatastroError("respuesta sin parcelas")
     except Exception as e:  # noqa: BLE001
         log.debug("Catastro RCCOOR_Distancia falló (%s, %s): %s", lat, lon, e)
         note_failures()
@@ -588,9 +602,9 @@ def geolocate_listing(
             "message": f"Localizada vía {source}" + (f" (RC {ref})" if ref else ""),
         }
 
-    def _try_text(t: str, src_rc: str, src_pp: str):
-        """Intenta RC y luego polígono/parcela sobre un texto. None si nada."""
-        for rc in parse_cadastral_refs(t):
+    def _try_text(t: str, refs: list[str], src_rc: str, src_pp: str):
+        """Intenta sus RC y luego polígono/parcela sobre un texto. None si nada."""
+        for rc in refs:
             res = cadastral_ref_to_coords(rc, cfg)
             if res:
                 return _ok(res["lat"], res["lon"], src_rc, ref=res["ref"], address=res["address"])
@@ -611,7 +625,7 @@ def geolocate_listing(
     # (solar_agent.agents.verifier), solo para los candidatos.
 
     # 0) Referencia catastral explícita del CSV — gratis, 0 tokens.
-    wrong = _wrong_control(re.sub(r"[\s.\-/]+", "", ref_catastral or "").upper())
+    wrong = _wrong_control(re.sub(r"[\s.\-–/]+", "", ref_catastral or "").upper())
     if ref_catastral and not wrong:
         res = cadastral_ref_to_coords(ref_catastral, cfg)
         if res:
@@ -624,7 +638,11 @@ def geolocate_listing(
             )
 
     # 1) Texto de la descripción — gratis, 0 tokens.
-    hit = _try_text(description, "Catastro (referencia catastral)", "Catastro (polígono/parcela)")
+    up = (description or "").upper()
+    refs, miscopied = check_refs(up, find_refs(up))
+    hit = _try_text(
+        description, refs, "Catastro (referencia catastral)", "Catastro (polígono/parcela)"
+    )
     if hit:
         return hit
 
@@ -646,7 +664,7 @@ def geolocate_listing(
         why = "el Catastro no contesta ahora, así que no se sabe cuál es"
     else:
         why = "sin referencia catastral ni polígono/parcela utilizables"
-    if wrong:
+    if wrong or miscopied:
         why += "; las letras de control de la referencia dada no cuadran"
     return {
         "ok": False,

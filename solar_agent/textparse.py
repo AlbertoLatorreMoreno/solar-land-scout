@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from .geo.geolocate import parse_cadastral_refs
+from .geo.geolocate import check_refs, find_refs
 
 # ── Números escritos en letra («treinta y seis», «dos mil quinientos») ─────
 
@@ -211,21 +211,15 @@ _RC_URBAN = re.compile(r"\b(\d{7})[\s.\-]?([A-Z]{2}\d{4}[A-Z])")
 
 
 def refs_from_text(text: str) -> list[str]:
-    """Referencias catastrales de 14 caracteres, admitiendo espacios, puntos o guiones."""
+    """Referencias catastrales de 14 caracteres, admitiendo espacios, puntos o guiones.
+
+    Las de 20 cuyas letras de control no cuadran están mal copiadas y no se devuelven.
+    """
     up = (text or "").upper()
-    out: list[str] = []
-    for rc in parse_cadastral_refs(up):
-        if rc not in out:
-            out.append(rc)
-    for m in _RC_RUSTIC.finditer(up):
-        rc = "".join(m.groups())
-        if rc not in out:
-            out.append(rc)
-    for m in _RC_URBAN.finditer(up):
-        rc = "".join(m.groups())
-        if rc not in out:
-            out.append(rc)
-    return out
+    found = find_refs(up)
+    for rx in (_RC_RUSTIC, _RC_URBAN):
+        found += [("".join(m.groups()), m.end()) for m in rx.finditer(up)]
+    return check_refs(up, found)[0]
 
 
 # ── Polígono y parcela ───────────────────────────────────────────────
