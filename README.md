@@ -15,7 +15,7 @@ Finding land for a solar plant means checking, parcel by parcel, things a
 listing never tells you: how far the nearest substation is, whether the plot
 sits inside a protected area, how steep it is, how much energy it would
 produce. Solar Land Scout does that first pass automatically. For each parcel
-it queries six official and open data sources, scores seven criteria and
+it queries seven official and open data sources, scores seven criteria and
 returns a **0–100 score** with a verdict, **VIABLE / REVISAR / DESCARTAR**
 (viable / review / discard), explained criterion by criterion.
 
@@ -23,8 +23,9 @@ returns a **0–100 score** with a verdict, **VIABLE / REVISAR / DESCARTAR**
 
 - **Official data, not guesses.** Substations and power lines from the WFS of
   the Andalusian Energy Agency, Natura 2000 sites from the European Environment
-  Agency, solar yield from PVGIS (European Commission), parcels from the
-  Spanish Catastro.
+  Agency (or the Andalusian government when it does not answer), flood zones from
+  the Spanish government's maps, solar yield from PVGIS (European Commission),
+  parcels from the Spanish Catastro.
 - **An agent where rules run out: the location verifier.** Listings rarely say
   which cadastral parcel they sell. For the most promising candidates, Claude
   Code — on the user's own subscription, no paid API — matches the places in the
@@ -35,15 +36,17 @@ returns a **0–100 score** with a verdict, **VIABLE / REVISAR / DESCARTAR**
 - **Honest about uncertainty.** Every coordinate carries its precision. With an
   approximate location, the criteria that depend on the point score and warn
   but never discard: the verdict is *provisional* until the real parcel is
-  found. A parcel can only be VIABLE if every criterion had real data.
+  found. A parcel can only be VIABLE if every data source answered, and what
+  nobody has studied (flood risk, on most land) does not score: a note says so.
 - **Measured, not claimed.** The verifier competes with the free deterministic
   cascade on [real land auctions](docs/BENCHMARK.md) whose official cadastral
   reference is the hidden answer: parcels found, wrong parcels, turns, tokens,
-  time and notional cost.
+  time and notional cost. The scoring is tested against the
+  [454 solar plants already built](docs/CALIBRATION.md) in Andalusia.
 - **Resilient to flaky public APIs.** Disk cache, retries, Overpass mirror
   rotation that demotes failing instances (including broken mirrors that answer
   HTTP 200 with an error page), and fallbacks from official sources to OSM.
-- **Tested without the network.** 421 tests with simulated APIs and a stand-in
+- **Tested without the network.** 532 tests with simulated APIs and a stand-in
   for Claude Code, CI on Python 3.10–3.13, linted and formatted with ruff.
 - **Privacy by design.** Owners' names and ID numbers in registry texts are
   removed by a rule-based redactor before anything is stored or shown to the
@@ -60,7 +63,7 @@ flowchart LR
     IN["Parcels<br/>(CSV or BOE auctions)"] --> AG{{"Screening pipeline<br/>(deterministic)"}}
     subgraph DATA["Official and open data"]
         GRID["Power grid<br/>Andalusian Energy Agency"]
-        NAT["Natura 2000<br/>EEA"]
+        NAT["Natura 2000<br/>EEA · Junta de Andalucía"]
         PV["Solar yield<br/>PVGIS · JRC"]
         DEM["Elevation<br/>Open-Meteo"]
         OSM["Rivers, towns<br/>OpenStreetMap"]
@@ -75,12 +78,12 @@ flowchart LR
 
 | Criterion | Weight | Source | Automatic discard |
 |---|---|---|---|
-| Grid connection (distance to substation) | 24 % | Andalusian Energy Agency (official) | > 10 km |
+| Grid connection (distance to substation) | 24 % | Andalusian Energy Agency (official) | > 10 km, unless a power line runs within 5 km |
 | Surface → potential MW (2 ha/MW) | 18 % | Listing | < 1 ha |
 | Slope | 15 % | Open-Meteo elevation | > 30 % |
-| Protected areas | 14 % | EEA Natura 2000 (official) | Inside a site |
+| Protected areas | 14 % | Natura 2000: EEA or Junta de Andalucía (official) | Inside a site |
 | Irradiation (kWh/kWp·year) | 12 % | PVGIS (JRC) | — |
-| Flood risk (proxy) | 10 % | OpenStreetMap + elevation | — |
+| Flood risk (official flood zones) | 10 % | SNCZI maps (MITECO), served by the IGN | — |
 | Access / distance to towns | 7 % | OpenStreetMap | — |
 
 Why these weights, the scoring curves and the limitations are explained in
@@ -156,7 +159,7 @@ The ranking is printed in the console (the output is in Spanish) and saved to
 Excerpt:
 
 ```text
-#1  ✅  VIABLE  —  PUNTUACIÓN: 79.6/100
+#1  ✅  VIABLE  —  PUNTUACIÓN: 77.3/100
     Parcela demo · Vega de Antequera  [Antequera]
     18.0 ha · 162,000 € · ~9.0 MW  (37.0350, -4.6200)
       Superficie                 ██████████ 100.0/100  · 18.0 ha → ~9.0 MW potenciales
@@ -165,13 +168,16 @@ Excerpt:
       Conexión a red             ██████░░░░  57.6/100  · subestación «ANTEQUER» 66 kV a 5.4 km — supera el límite económico recomendado
       Espacios protegidos        ██████████ 100.0/100  · Sin Red Natura/espacios protegidos en el radio de alerta
       Acceso / núcleos           ███████░░░  69.1/100  · Núcleo más cercano: Antequera a 5.7 km
-      Inundabilidad              ██████████ 100.0/100  · Sin cauces cartografiados en el entorno — riesgo bajo
+      Inundabilidad              ·········· no puntúa  · Sin estudiar en el mapa oficial: no puntúa
       ⚠ Pendiente 15-30%: construible pero con sobrecoste de explanación/estructura.
+      ⚠ Nadie ha estudiado oficialmente si aquí se inunda, y la puntuación no lo cuenta: pregunta al organismo de cuenca.
 
-#2  ❌  DESCARTAR  —  PUNTUACIÓN: 71.1/100
+…
+
+#3  ❌  DESCARTAR  —  PUNTUACIÓN: 67.9/100
     Parcela demo · Laguna de Fuente de Piedra  [Fuente de Piedra]
       Espacios protegidos        ░░░░░░░░░░   0.0/100  · ⛔ DENTRO de Red Natura: Laguna de Fuente de Piedra [ES0000033] — ZEPA + LIC/ZEC
-      ⚠ Descarte automático por Espacios protegidos
+      ⚠ Descarte automático por Espacios protegidos: ⛔ DENTRO de Red Natura: Laguna de Fuente de Piedra [ES0000033] — ZEPA + LIC/ZEC
 …
 ```
 
@@ -226,6 +232,9 @@ solar_agent/            Python package (CLI: solar-agent)
 │   ├── tools.py        Catastro, place names, photos, check and re-score
 │   └── extract.py      deterministic cascade (the benchmark baselines)
 ├── bench/              benchmark: dataset builder, runner, report (CLI: solar-bench)
+├── calibration.py      test of the scoring against built plants (python -m solar_agent.calibration)
+├── calibration_grid.py options tested for the 10 km rule, and how the chosen one is confirmed
+├── stats.py            AUC, spatial bootstrap and weight fitting, no dependencies
 ├── pii.py              removal of personal data from registry texts
 ├── textparse.py        Spanish areas, land class and cadastral references
 ├── scoring.py          the 7 criteria, discard rules, verdict and N1/N2 candidates
@@ -234,22 +243,26 @@ solar_agent/            Python package (CLI: solar-agent)
 ├── report.py           console, CSV and JSON reports
 ├── dashboard.py        self-contained HTML dashboard (Leaflet)
 ├── geo/                one module per data source
-│   ├── grid.py         substations (official WFS, OSM fallback)
-│   ├── protected.py    Natura 2000 (EEA ArcGIS REST, OSM fallback)
+│   ├── grid.py         substations (official WFS, OSM fallback) and official power lines
+│   ├── flood.py        official flood zones (SNCZI maps, served by the IGN)
+│   ├── protected.py    Natura 2000 (EEA; the Junta's layer and OSM as fallbacks)
+│   ├── region.py       outline of Andalusia, where that layer is valid
 │   ├── irradiation.py  PVGIS
 │   ├── terrain.py      slope from Open-Meteo elevation
 │   ├── context.py      rivers, towns, livestock routes (Overpass)
 │   ├── geocode.py      place-name geocoding with municipality guardrail
 │   ├── geolocate.py    Catastro OVC client and the free cascade (reference, polygon/parcel)
 │   ├── ocr.py          cadastral references printed in the listing's photos
+│   ├── landcover.py    CORINE land cover (calibration)
+│   ├── shapes.py       polygon geometry (calibration)
 │   └── cache.py        disk cache
 └── sources/
     ├── manual.py       CSV input
     └── boe.py          land auctions published in the BOE
 webapp/                 static web map + optional local server
 examples/               sample, demo and template CSVs
-docs/                   methodology (EN/ES), agent, benchmark and product vision
-tests/                  421 tests, no network
+docs/                   methodology (EN/ES), calibration, agent, benchmark and product vision
+tests/                  532 tests, no network
 .mcp.json               the MCP server for Claude Code (manual mode)
 .claude/commands/       /verificar-ubicacion (manual mode)
 ```
@@ -276,21 +289,46 @@ subscription; no API key is used.
 
 This is a screening tool. It does not replace a geotechnical study, an
 environmental assessment, an urban-planning report or a grid access request.
-Distance to a substation says nothing about available capacity, the flood
-criterion is a proxy, and official grid data only covers Andalusia. More in
+Distance to a substation says nothing about available capacity, flood risk is
+read at one point and nobody has studied it on most land, and official grid data
+only covers Andalusia. More in
 [docs/METHODOLOGY.md](docs/METHODOLOGY.md#limitations). Where the project could
 go next: [docs/VISION.md](docs/VISION.md).
+
+## Calibration
+
+The weights are expert judgement, so they were tested against the 454 solar
+plants already built in Andalusia and 454 random rustic points in the same
+provinces. The engine ranks a real plant above a random point 87 % of the time
+(AUC 0.87), or 81 % without the substations that may have been built for those
+plants and the power lines that reach them. On 108 official plants it had never
+seen, 82 %. Weights fitted on seven provinces do not beat the expert ones on the
+eighth, so the expert weights stay.
+
+Two rules did not hold up and have changed:
+
+- **Flood risk** was guessed from nearby rivers, which told nothing apart. It now
+  comes from the official flood maps, and land nobody has studied does not score.
+- **The discard beyond 10 km from a substation** threw out 27 of the real plants.
+  A power line within 5 km now spares a parcel, which brings back 16 of them.
+  Checked once on 118 official plants set aside for that, it holds: 9 of the 12 it
+  threw out come back.
+
+Full write-up: [docs/CALIBRATION.md](docs/CALIBRATION.md).
 
 ## Data sources and attribution
 
 | Source | Used for | Terms |
 |---|---|---|
-| [Agencia Andaluza de la Energía](https://www.agenciaandaluzadelaenergia.es/MapMiea/) (WFS) | Substations and power lines | Free reuse crediting the Agency |
+| [Agencia Andaluza de la Energía](https://www.agenciaandaluzadelaenergia.es/MapMiea/) (WFS) | Substations, power lines and solar plants (calibration) | Free reuse crediting the Agency |
 | [EEA Natura 2000](https://natura2000.eea.europa.eu/) | Protected areas | EEA reuse policy |
+| [REDIAM](https://portalrediam.cica.es/geonetwork/srv/api/records/6608ad36-f7a0-4b93-916f-ceb875459e57) (Junta de Andalucía) | Natura 2000 in Andalusia when the EEA does not answer; calibration | Free use crediting authors and owners |
+| [SNCZI](https://www.miteco.gob.es/es/agua/temas/gestion-de-los-riesgos-de-inundacion/snczi.html) (Ministerio para la Transición Ecológica y el Reto Demográfico), served by the IGN | Official flood zones | Free use crediting the Ministry as author and owner |
 | [PVGIS](https://joint-research-centre.ec.europa.eu/pvgis-online-tool_en) (European Commission, JRC) | Solar yield | Free public API |
 | [Open-Meteo](https://open-meteo.com/) | Elevation (slope) | CC BY 4.0 |
-| [OpenStreetMap](https://www.openstreetmap.org/copyright) (Overpass, Nominatim) | Rivers, towns, livestock routes, geocoding | ODbL |
-| [Catastro](https://www.sedecatastro.gob.es/) (OVC web services) | Real parcel location | Free public service |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) (Overpass, Nominatim) | Rivers, towns, livestock routes, geocoding; solar plants (calibration) | ODbL |
+| [Catastro](https://www.sedecatastro.gob.es/) (OVC web services) | Real parcel location; rustic/urban class | Free public service |
+| [CORINE Land Cover 2018](https://land.copernicus.eu/en/products/corine-land-cover) (Copernicus, EEA) | Land cover of the calibration points | Free reuse crediting © European Union, Copernicus Land Monitoring Service |
 | [IGN / CNIG](https://www.scne.es/) | Basemaps of the web map; PNOA orthophoto to check a listing's screenshots | CC BY 4.0 |
 | [Portal de Subastas del BOE](https://subastas.boe.es/) | Land auctions | Public information |
 

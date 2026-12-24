@@ -15,7 +15,7 @@ Buscar suelo para una planta solar obliga a comprobar, parcela a parcela, lo
 que un anuncio nunca cuenta: a qué distancia está la subestación más cercana,
 si cae dentro de un espacio protegido, qué pendiente tiene, cuánta energía
 produciría. Solar Land Scout hace ese primer filtro de forma automática. Para
-cada parcela consulta seis fuentes de datos oficiales y abiertas, puntúa siete
+cada parcela consulta siete fuentes de datos oficiales y abiertas, puntúa siete
 criterios y devuelve una **puntuación de 0 a 100** con un veredicto
 (**VIABLE / REVISAR / DESCARTAR**) explicado criterio a criterio.
 
@@ -23,7 +23,8 @@ criterios y devuelve una **puntuación de 0 a 100** con un veredicto
 
 - **Datos oficiales, no suposiciones.** Subestaciones y líneas del WFS de la
   Agencia Andaluza de la Energía, Red Natura 2000 de la Agencia Europea de
-  Medio Ambiente, producción solar de PVGIS (Comisión Europea) y parcelas del
+  Medio Ambiente (o de la Junta, si no responde), zonas inundables del mapa del
+  Ministerio, producción solar de PVGIS (Comisión Europea) y parcelas del
   Catastro.
 - **Un agente donde no llegan las reglas: el verificador de ubicación.** Los
   anuncios casi nunca dicen qué parcela catastral venden. Para los mejores
@@ -35,17 +36,19 @@ criterios y devuelve una **puntuación de 0 a 100** con un veredicto
 - **Honesto con la incertidumbre.** Cada coordenada lleva su precisión. Con
   ubicación aproximada, los criterios que dependen del punto puntúan y avisan
   pero nunca descartan: el veredicto es *provisional* hasta encontrar la parcela
-  real. Una parcela solo puede ser VIABLE si todos los criterios tienen datos
-  reales.
+  real. Una parcela solo puede ser VIABLE si han respondido todas las fuentes, y
+  lo que nadie ha estudiado (si se inunda, en la mayor parte del suelo) no
+  puntúa: un aviso lo dice.
 - **Medido, no prometido.** El verificador compite con la cascada determinista
   gratuita en [subastas reales](docs/BENCHMARK.md) cuya referencia catastral
   oficial es la respuesta oculta: parcelas acertadas, equivocadas, turnos,
-  tokens, tiempo y coste nocional.
+  tokens, tiempo y coste nocional. La puntuación se contrasta con las
+  [454 plantas solares ya construidas](docs/CALIBRATION.md) en Andalucía.
 - **Resistente a APIs públicas inestables.** Caché en disco, reintentos,
   rotación de espejos de Overpass que relega a los que fallan (incluidos los que
   responden HTTP 200 con una página de error) y respaldo de fuentes oficiales a
   OpenStreetMap.
-- **Probado sin red.** 421 tests con las APIs simuladas y un doble de Claude
+- **Probado sin red.** 532 tests con las APIs simuladas y un doble de Claude
   Code, CI con Python 3.10–3.13, lint y formato con ruff.
 - **Privacidad desde el diseño.** Los nombres y NIF de los textos registrales
   se eliminan con un anonimizador de reglas antes de guardar nada o enseñárselo
@@ -62,7 +65,7 @@ flowchart LR
     IN["Parcelas<br/>(CSV o subastas del BOE)"] --> AG{{"Flujo de cribado<br/>(determinista)"}}
     subgraph DATA["Datos oficiales y abiertos"]
         GRID["Red eléctrica<br/>Agencia Andaluza de la Energía"]
-        NAT["Red Natura 2000<br/>EEA"]
+        NAT["Red Natura 2000<br/>EEA · Junta de Andalucía"]
         PV["Producción solar<br/>PVGIS · JRC"]
         DEM["Elevación<br/>Open-Meteo"]
         OSM["Cauces, núcleos<br/>OpenStreetMap"]
@@ -77,12 +80,12 @@ flowchart LR
 
 | Criterio | Peso | Fuente | Descarte automático |
 |---|---|---|---|
-| Conexión a red (distancia a subestación) | 24 % | Agencia Andaluza de la Energía (oficial) | > 10 km |
+| Conexión a red (distancia a subestación) | 24 % | Agencia Andaluza de la Energía (oficial) | > 10 km, salvo que pase una línea a 5 km o menos |
 | Superficie → MW potenciales (2 ha/MW) | 18 % | Anuncio | < 1 ha |
 | Pendiente | 15 % | Elevación de Open-Meteo | > 30 % |
-| Espacios protegidos | 14 % | EEA Red Natura 2000 (oficial) | Dentro de un espacio |
+| Espacios protegidos | 14 % | Red Natura 2000: EEA o Junta de Andalucía (oficial) | Dentro de un espacio |
 | Irradiación (kWh/kWp·año) | 12 % | PVGIS (JRC) | — |
-| Inundabilidad (proxy) | 10 % | OpenStreetMap + elevación | — |
+| Inundabilidad (zonas inundables oficiales) | 10 % | Mapas del SNCZI (MITECO), servidos por el IGN | — |
 | Acceso / distancia a núcleos | 7 % | OpenStreetMap | — |
 
 El porqué de estos pesos, las curvas de puntuación y las limitaciones están en
@@ -161,7 +164,7 @@ El ranking sale por consola y se guarda en `output/`: `results.csv`,
 `results.json` y un `dashboard.html` autocontenido. Un extracto:
 
 ```text
-#1  ✅  VIABLE  —  PUNTUACIÓN: 79.6/100
+#1  ✅  VIABLE  —  PUNTUACIÓN: 77.3/100
     Parcela demo · Vega de Antequera  [Antequera]
     18.0 ha · 162,000 € · ~9.0 MW  (37.0350, -4.6200)
       Superficie                 ██████████ 100.0/100  · 18.0 ha → ~9.0 MW potenciales
@@ -170,13 +173,16 @@ El ranking sale por consola y se guarda en `output/`: `results.csv`,
       Conexión a red             ██████░░░░  57.6/100  · subestación «ANTEQUER» 66 kV a 5.4 km — supera el límite económico recomendado
       Espacios protegidos        ██████████ 100.0/100  · Sin Red Natura/espacios protegidos en el radio de alerta
       Acceso / núcleos           ███████░░░  69.1/100  · Núcleo más cercano: Antequera a 5.7 km
-      Inundabilidad              ██████████ 100.0/100  · Sin cauces cartografiados en el entorno — riesgo bajo
+      Inundabilidad              ·········· no puntúa  · Sin estudiar en el mapa oficial: no puntúa
       ⚠ Pendiente 15-30%: construible pero con sobrecoste de explanación/estructura.
+      ⚠ Nadie ha estudiado oficialmente si aquí se inunda, y la puntuación no lo cuenta: pregunta al organismo de cuenca.
 
-#2  ❌  DESCARTAR  —  PUNTUACIÓN: 71.1/100
+…
+
+#3  ❌  DESCARTAR  —  PUNTUACIÓN: 67.9/100
     Parcela demo · Laguna de Fuente de Piedra  [Fuente de Piedra]
       Espacios protegidos        ░░░░░░░░░░   0.0/100  · ⛔ DENTRO de Red Natura: Laguna de Fuente de Piedra [ES0000033] — ZEPA + LIC/ZEC
-      ⚠ Descarte automático por Espacios protegidos
+      ⚠ Descarte automático por Espacios protegidos: ⛔ DENTRO de Red Natura: Laguna de Fuente de Piedra [ES0000033] — ZEPA + LIC/ZEC
 …
 ```
 
@@ -225,6 +231,9 @@ solar_agent/            paquete Python (CLI: solar-agent)
 ├── verification.py     candidatas → cascada / agente → comprobación → recalificación
 ├── agents/             verificador de ubicación: claude -p, servidor MCP (solar-mcp) y herramientas
 ├── bench/              benchmark: dataset, ejecución e informe (CLI: solar-bench)
+├── calibration.py      contraste de la puntuación con plantas reales (python -m solar_agent.calibration)
+├── calibration_grid.py opciones probadas para la regla de los 10 km y cómo se confirma la elegida
+├── stats.py            AUC, bootstrap espacial y ajuste de pesos, sin dependencias
 ├── pii.py              anonimización de textos registrales
 ├── textparse.py        superficies, clase y referencias catastrales en español
 ├── scoring.py          los 7 criterios, descartes, veredicto y candidatas N1/N2
@@ -236,8 +245,8 @@ solar_agent/            paquete Python (CLI: solar-agent)
 └── sources/            entrada por CSV y subastas del BOE
 webapp/                 mapa web estático + servidor local opcional
 examples/               CSV de ejemplo, de la demo y plantilla
-docs/                   metodología (EN/ES), agente, benchmark y visión de producto
-tests/                  421 tests, sin red
+docs/                   metodología (EN/ES), calibración, agente, benchmark y visión de producto
+tests/                  532 tests, sin red
 .mcp.json               el servidor MCP para Claude Code (modo manual)
 .claude/commands/       /verificar-ubicacion (modo manual)
 ```
@@ -264,20 +273,65 @@ con sesión iniciada con tu suscripción; no usa ninguna clave de API.
 Es una herramienta de cribado. No sustituye al estudio geotécnico, la
 evaluación ambiental, el informe urbanístico ni la solicitud de acceso a red. La
 distancia a una subestación no dice nada de su capacidad disponible, la
-inundabilidad es un proxy y los datos oficiales de red solo cubren Andalucía.
+inundabilidad se mira en un solo punto y en la mayor parte del suelo nadie la ha
+estudiado, y los datos oficiales de red solo cubren Andalucía.
 Más detalle en [docs/METODOLOGIA.md](docs/METODOLOGIA.md#limitaciones). Hacia
 dónde podría crecer: [docs/VISION.md](docs/VISION.md) (en inglés).
+
+## Calibración de los pesos
+
+Los pesos de los criterios son criterio experto, así que se han contrastado con
+la mejor verdad pública disponible: las **454 plantas fotovoltaicas ya
+construidas** en Andalucía (OpenStreetMap; el 85 % confirmadas por el registro
+de la Agencia Andaluza de la Energía) frente a 454 puntos al azar en suelo
+rústico de las mismas provincias, todos puntuados con el motor real.
+
+- **El motor ordena bien:** una planta real puntúa por encima de un punto
+  rústico al azar el 87 % de las veces (AUC 0,87; intervalo 0,84–0,90). En 108
+  plantas oficiales que no había visto nunca, el 82 %.
+- **Parte es fuga de información:** 65 de las 485 subestaciones oficiales están
+  a menos de 1 km de una planta, y algunas pueden haberse construido por ella.
+  Sin esas subestaciones ni las líneas que llegan a ellas, la AUC baja a 0,81;
+  sin el criterio de red, a 0,80.
+- **Los pesos no cambian:** unos pesos ajustados con siete provincias y
+  probados en la octava no mejoran a los actuales (AUC 0,672 frente a 0,677),
+  así que no se cumple la regla de decisión fijada antes de ver los resultados.
+  Con pesos iguales sale 0,688: el orden apenas depende de los pesos exactos.
+- **Dos reglas fallaban y han cambiado:**
+  - la inundabilidad se deducía de los cauces cercanos y no distinguía nada (AUC
+    0,48). Ahora sale de los mapas oficiales: 4 de las 454 plantas y 7 de los 454
+    puntos al azar están en zona inundable. Cuatro de cada cinco están en suelo
+    que nadie ha estudiado, y ahí no puntúa;
+  - el descarte a más de 10 km de una subestación tumbaba 27 plantas y 186 puntos
+    al azar. Ahora lo evita una línea de 50–400 kV a 5 km o menos, y la parcela
+    queda como mucho en REVISAR: vuelven 16 plantas y 24 puntos. **Se confirma**
+    con 118 plantas oficiales reservadas para eso y comprobadas una sola vez:
+    vuelven 9 de las 12 que descartaba.
+- **Lo que también se desprende:**
+  - las reglas de pendiente y de Red Natura descartan alrededor del 1 % de las
+    plantas reales;
+  - los criterios no distinguen por sí solos el suelo urbano (el 65 % de los
+    puntos urbanos saldría VIABLE): lo descarta la clase catastral, cuando se
+    conoce.
+
+Método, fugas y limitaciones en [docs/CALIBRATION.md](docs/CALIBRATION.md)
+(en inglés). Se reproduce con `python -m solar_agent.calibration build`,
+`prefetch`, `score` y `analyze`, y la elección de la regla de los 10 km con
+`python -m solar_agent.calibration_grid options`.
 
 ## Fuentes de datos y atribución
 
 | Fuente | Para qué | Condiciones |
 |---|---|---|
-| [Agencia Andaluza de la Energía](https://www.agenciaandaluzadelaenergia.es/MapMiea/) (WFS) | Subestaciones y líneas eléctricas | Reutilización libre citando a la Agencia |
+| [Agencia Andaluza de la Energía](https://www.agenciaandaluzadelaenergia.es/MapMiea/) (WFS) | Subestaciones, líneas eléctricas y centrales solares (calibración) | Reutilización libre citando a la Agencia |
 | [EEA Natura 2000](https://natura2000.eea.europa.eu/) | Espacios protegidos | Política de reutilización de la EEA |
+| [REDIAM](https://portalrediam.cica.es/geonetwork/srv/api/records/6608ad36-f7a0-4b93-916f-ceb875459e57) (Junta de Andalucía) | Red Natura 2000 en Andalucía cuando la EEA no responde; calibración | Uso libre citando a sus autores y propietarios |
+| [SNCZI](https://www.miteco.gob.es/es/agua/temas/gestion-de-los-riesgos-de-inundacion/snczi.html) (Ministerio para la Transición Ecológica y el Reto Demográfico), servido por el IGN | Zonas inundables oficiales | Uso libre citando al Ministerio como autor y propietario |
 | [PVGIS](https://joint-research-centre.ec.europa.eu/pvgis-online-tool_en) (Comisión Europea, JRC) | Producción solar | API pública gratuita |
 | [Open-Meteo](https://open-meteo.com/) | Elevación (pendiente) | CC BY 4.0 |
-| [OpenStreetMap](https://www.openstreetmap.org/copyright) (Overpass, Nominatim) | Cauces, núcleos, vías pecuarias, geocodificación | ODbL |
-| [Catastro](https://www.sedecatastro.gob.es/) (servicios OVC) | Ubicación de la parcela real | Servicio público gratuito |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) (Overpass, Nominatim) | Cauces, núcleos, vías pecuarias, geocodificación; plantas solares (calibración) | ODbL |
+| [Catastro](https://www.sedecatastro.gob.es/) (servicios OVC) | Ubicación de la parcela real; clase rústica o urbana | Servicio público gratuito |
+| [CORINE Land Cover 2018](https://land.copernicus.eu/en/products/corine-land-cover) (Copernicus, EEA) | Cubierta del suelo de los puntos de la calibración | Uso libre citando © Unión Europea, Copernicus Land Monitoring Service |
 | [IGN / CNIG](https://www.scne.es/) | Mapas base del mapa web; ortofoto PNOA para cotejar las capturas de los anuncios | CC BY 4.0 |
 | [Portal de Subastas del BOE](https://subastas.boe.es/) | Subastas de terrenos | Información pública |
 

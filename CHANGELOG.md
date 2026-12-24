@@ -1,5 +1,44 @@
 # Changelog
 
+## 2.3.0 — December 2026 · criteria tested against real plants
+
+- **The scoring, tested against reality** ([docs/CALIBRATION.md](docs/CALIBRATION.md),
+  `python -m solar_agent.calibration`): 454 solar plants already built in Andalusia
+  against 454 random rustic points. The engine ranks a plant above a random point 87 %
+  of the time (81 % without the substations that may have been built for the plants and
+  the lines that reach them; 82 % on 108 official plants it had never seen). Weights fitted
+  to the plants do no better in unseen provinces, so the weights stay. Two rules did not
+  hold up, and both change here.
+- **Flood risk comes from the official maps** (`geo/flood.py`: SNCZI, served by the IGN;
+  the five flood layers and the surveyed terrain in one request per point). A point that
+  floods every 10 or 100 years scores 15 and is held at `REVISAR`; every 500 years, 50;
+  studied and dry, 100. **Land nobody has studied, most of it, does not score**: the other
+  criteria share its weight and a note says whom to ask. The old proxy, a river nearby on
+  flat land, was wrong in 17 of the 21 warnings the maps can judge; it only survives as a
+  warning in that note.
+- **Beyond 10 km from a substation, a power line can spare the discard.** With an official
+  50–400 kV line within 5 km, the parcel keeps 0 grid points but is held at `REVISAR`
+  instead, with a note to ask the grid operator first. Chosen among four options with the
+  bar set beforehand (`python -m solar_agent.calibration_grid options`): 16 of the 27 real
+  plants the rule threw out come back, against 24 of 186 random points. Checked once on 118
+  official plants set aside for that, it holds: 9 of the 12 it threw out come back.
+- **Protected areas no longer hang on one server.** The European Environment Agency (EEA)
+  has refused our requests since 24 December 2026. When it does not answer, the Andalusian
+  government's layer of the same network (REDIAM, 37 MB, downloaded once) now does: it says
+  the same at 1,143 of the 1,146 points compared. A service that fails is left alone for 10
+  minutes. `--protected junta` uses only that layer.
+- **Fixed: with the EEA down, protected land could look clean.** OpenStreetMap stood in, and
+  it only sees an area's edge when it is within 1 km. Of 264 known points inside Natura
+  2000, 85 would have escaped the discard, 29 of them as `VIABLE`; now all 264 are
+  discarded. OpenStreetMap is still the last resort, and the only one outside Andalusia, but
+  it can no longer call a parcel clean (no data, so `REVISAR` at most), and its answers are
+  not stored as official.
+- **A criterion can go without a score.** `score` is then `null` in the JSON, empty in the
+  CSV and "no puntúa" in the reports and the web map. The new `needs_review` field marks
+  a criterion that holds a parcel at `REVISAR`.
+- **Demo data scored again.** One of the 15 demo parcels changes its verdict: Vega de Coín,
+  from `VIABLE` to `REVISAR`, because nobody has studied whether it floods.
+
 ## 2.2.0 — December 2026 · location verifier
 
 - **Location verifier, the project's agent** ([docs/AGENTS.md](docs/AGENTS.md)):

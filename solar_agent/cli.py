@@ -105,7 +105,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--limit", type=int, help="Limitar nº de parcelas a evaluar")
     ap.add_argument(
         "--protected",
-        choices=["official", "osm"],
+        choices=["official", "junta", "osm"],
         help="Proveedor de espacios protegidos (sobrescribe config)",
     )
     ap.add_argument(

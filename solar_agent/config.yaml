@@ -36,7 +36,9 @@ thresholds:
   grid:
     excellent_km: 2        # <= 2 km a subestación/línea -> óptimo
     acceptable_km: 5       # <= 5 km -> aceptable (límite económico)
-    max_km: 10             # > 10 km -> muy penalizado
+    # > 10 km -> 0 puntos y descarte, salvo que haya una línea oficial de 50-400 kV a
+    # acceptable_km o menos: entonces, como mucho REVISAR. Ver docs/CALIBRATION.md.
+    max_km: 10
   irradiation:
     ref_kwh_kwp_year: 1750 # producción específica de referencia (Málaga)
   urban:
@@ -46,10 +48,10 @@ thresholds:
   protected:
     buffer_m: 1000         # radio de alerta de espacios protegidos
   flood:
-    # Proxy de inundabilidad (OSM cauces + llaneza). Confirmar en SNCZI (MITECO).
-    river_high_m: 250      # cauce a <250 m + terreno llano -> riesgo alto (llanura de inundación)
-    river_med_m: 700       # cauce a <700 m -> riesgo moderado
-    flat_slope_pct: 4      # umbral de "llano" para sospechar inundabilidad
+    # Puntúa el mapa oficial (SNCZI). Donde no hay estudio no puntúa, y solo se avisa si
+    # hay un cauce cerca en terreno llano:
+    river_near_m: 250
+    flat_slope_pct: 4
 
 # ── Pesos de cada criterio (deben sumar 1.0) ────────────────────
 weights:
@@ -59,7 +61,7 @@ weights:
   grid_distance: 0.24      # factor económico más crítico
   protected_area: 0.14
   access_urban: 0.07
-  flood: 0.10              # inundabilidad (nuevo, según informe)
+  flood: 0.10              # donde no hay estudio oficial, se reparte entre los demás
 
 # ── Veredicto final ─────────────────────────────────────────────
 verdict:
@@ -71,8 +73,10 @@ verdict:
 
 # ── Selección de proveedores de datos ───────────────────────────
 providers:
-  protected: "official"    # official (EEA Red Natura 2000) | osm
-  grid: "official"         # official (Agencia Andaluza Energía) | osm
+  # official: la EEA (Red Natura 2000) y, si no responde, la capa de la Junta de Andalucía |
+  # junta: solo esa capa, que fuera de Andalucía no sabe nada | osm
+  protected: "official"
+  grid: "official"         # official (Agencia Andaluza Energía) | osm (no mira las líneas)
   # Distancia a líneas eléctricas (OSM): solo informativa (no se puntúa) y
   # añade una consulta Overpass lenta por parcela. Desactivada por defecto.
   include_powerlines: false
@@ -152,8 +156,11 @@ apis:
   boe_subastas_base: "https://subastas.boe.es/"
   # Datos oficiales:
   natura_eea_base: "https://bio.discomap.eea.europa.eu/arcgis/rest/services/ProtectedSites/Natura2000Sites/MapServer"
+  # Responde cuando la EEA no lo hace: capa ms:RedNatura2000 (REDIAM), 37 MB que se bajan una vez.
+  natura_junta_wfs: "https://www.juntadeandalucia.es/medioambiente/mapwms/REDIAM_WFS_Patrimonio_Natural"
   substations_wfs_base: "https://www.agenciaandaluzadelaenergia.es/mapwms/wfs"
   substations_layer: "MIEA:subestaciones"
+  lines_layer: "MIEA:LineasElect"
   # Catastro (OVC) para geolocalizar la parcela real desde el anuncio. Gratis,
   # sin clave. CPMRC: referencia catastral → coords; DNPPP: polígono/parcela → RC.
   catastro_cpmrc: "http://ovc.catastro.meh.es/ovcservweb/OVCSWLocalizacionRC/OVCCoordenadas.asmx/Consulta_CPMRC"
@@ -165,10 +172,9 @@ apis:
   # (opcional) Descarga masiva CAT del Catastro, por provincias y fuera de git: evita el
   # límite de peticiones por hora del servicio web. Ver solar_agent/geo/catastro_cat.py.
   catastro_cat_dir: "_privado/catastro"
-  # Inundabilidad: visor/capa oficial SNCZI (MITECO) para CONFIRMACIÓN MANUAL.
-  # El WMS no es accesible de forma fiable server-side, por lo que el criterio
-  # usa un proxy automático (OSM cauces + llaneza del terreno).
-  snczi_viewer: "https://sig.mapama.gob.es/snczi/"
+  # Zonas inundables oficiales (SNCZI, MITECO), servidas por el IGN: láminas de 10, 100 y
+  # 500 años de los ríos y de 100 y 500 del mar. Ver solar_agent/geo/flood.py.
+  flood_wms: "https://servicios.idee.es/wms-inspire/riesgos-naturales/inundaciones"
   # Caché en disco:
   cache_dir: ".cache"
   cache_ttl_days: 30
@@ -178,4 +184,4 @@ apis:
   # ejecución, porque después pasa al final de la cola de espejos.
   overpass_timeout_s: 60
   # Identificación ante los servicios públicos (política de uso de Nominatim).
-  user_agent: "solar-land-agent/2.2 (open-source PV site screening)"
+  user_agent: "solar-land-agent/2.3 (open-source PV site screening)"

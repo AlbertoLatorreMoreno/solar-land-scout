@@ -157,7 +157,7 @@ const META = /*__META__*/null;
 
 const COLORS = {VIABLE:'#16a34a', REVISAR:'#f59e0b', DESCARTAR:'#dc2626'};
 const ICONS = {VIABLE:'✅', REVISAR:'🟡', DESCARTAR:'❌'};
-function barColor(s){ return s>=70?'#16a34a': s>=45?'#f59e0b':'#dc2626'; }
+function barColor(s){ return s==null?'#94a3b8': s>=70?'#16a34a': s>=45?'#f59e0b':'#dc2626'; }
 function eur(n){ return n? n.toLocaleString('es-ES')+' €':'s/precio'; }
 
 // ── Mapa ──
@@ -173,7 +173,7 @@ DATA.forEach(d => {
   }).addTo(map);
   const crit = d.criteria.map(c =>
      `<div style="display:flex;justify-content:space-between;gap:10px">
-        <span>${c.name}</span><b style="color:${barColor(c.score)}">${c.score}</b></div>`).join('');
+        <span>${c.name}</span><b style="color:${barColor(c.score)}">${c.score??'—'}</b></div>`).join('');
   m.bindPopup(
     `<div class="pop-title">#${d.rank} ${ICONS[d.verdict]} ${d.title}</div>
      <div>${d.municipality||''}</div>
@@ -203,8 +203,8 @@ function render(filter){
     const crit = d.criteria.map(c => `
       <div class="crit-row">
         <div class="crit-head"><span class="crit-name">${c.name}</span>
-          <span class="crit-val">${c.score}/100</span></div>
-        <div class="bar"><i style="width:${c.score}%;background:${barColor(c.score)}"></i></div>
+          <span class="crit-val">${c.score==null?'no puntúa':c.score+'/100'}</span></div>
+        <div class="bar"><i style="width:${c.score??0}%;background:${barColor(c.score)}"></i></div>
         <div class="detail">${c.detail}${c.source?' · <i>'+c.source+'</i>':''}</div>
       </div>`).join('');
     const notes = d.notes.map(n => `<div class="note">⚠ ${n}</div>`).join('');

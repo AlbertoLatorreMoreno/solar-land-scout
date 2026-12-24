@@ -1,47 +1,58 @@
 """Distancia a la red eléctrica (subestaciones y líneas).
 
-Proveedor primario de subestaciones: WFS oficial de la Agencia Andaluza de
-la Energía (capa MIEA:subestaciones — transporte 400/220 kV y distribución
-132/66/50 kV). Se descarga una vez y se cachea en disco.
-Respaldo: OpenStreetMap (Overpass).
-Las líneas eléctricas se estiman con OSM (complementario).
+Proveedor primario: WFS oficial de la Agencia Andaluza de la Energía (capas
+MIEA:subestaciones y MIEA:LineasElect — transporte 400/220 kV y distribución
+132/66/50 kV). Cada capa se descarga una vez y se cachea en disco.
+Respaldo de las subestaciones: OpenStreetMap (Overpass), que también da las
+líneas de cualquier tensión si se piden (complementario, no puntúa).
 """
 
 from __future__ import annotations
 
 import logging
+import math
 
 from . import cache as _cache
-from . import haversine_km, http_get, overpass_query
+from . import haversine_km, http_get, overpass_query, shapes
 
 log = logging.getLogger(__name__)
 
+# Trazos de una línea y la caja que los contiene.
+Line = tuple[list[list[shapes.Point]], tuple[float, float, float, float]]
 
-# ── Subestaciones oficiales (WFS Andalucía) ─────────────────────
+
+# ── Red oficial (WFS Andalucía) ─────────────────────────────────
 
 
-def _fetch_official_substations(cfg: dict) -> list[dict]:
-    """Descarga (y cachea) el catálogo de subestaciones de Andalucía."""
+def _official_layer(cfg: dict, layer: str) -> list[dict]:
+    """Elementos (GeoJSON) de una capa del WFS de la Agencia Andaluza de la Energía."""
+    params = {
+        "service": "WFS",
+        "version": "2.0.0",
+        "request": "GetFeature",
+        "typeNames": layer,
+        "srsName": "EPSG:4326",
+        "outputFormat": "application/json",
+        "count": 10000,
+    }
+    r = http_get(cfg["apis"]["substations_wfs_base"], params, cfg)
+    return r.json().get("features", [])
+
+
+def fetch_official_substations(cfg: dict) -> list[dict]:
+    """Descarga (y cachea) el catálogo oficial de subestaciones de Andalucía.
+
+    Lista de ``{"lat", "lon", "name", "voltage", "owner"}``. Pública porque la
+    calibración mide la distancia a red con este mismo catálogo.
+    """
     key = "subestaciones_andalucia_v1"
     cached = _cache.get_json(cfg, key, ttl_days=cfg["apis"].get("cache_ttl_days", 30))
     if cached is not None:
         log.debug("Subestaciones oficiales desde caché (%d)", len(cached))
         return cached
 
-    apis = cfg["apis"]
-    params = {
-        "service": "WFS",
-        "version": "2.0.0",
-        "request": "GetFeature",
-        "typeNames": apis.get("substations_layer", "MIEA:subestaciones"),
-        "srsName": "EPSG:4326",
-        "outputFormat": "application/json",
-        "count": 10000,
-    }
-    r = http_get(apis["substations_wfs_base"], params, cfg)
-    data = r.json()
     subs: list[dict] = []
-    for f in data.get("features", []):
+    for f in _official_layer(cfg, cfg["apis"].get("substations_layer", "MIEA:subestaciones")):
         geom = f.get("geometry") or {}
         coords = geom.get("coordinates")
         gtype = geom.get("type")
@@ -76,6 +87,62 @@ def _nearest_official(lat: float, lon: float, subs: list[dict]) -> tuple[float, 
         if best_d is None or d < best_d:
             best_d, best = d, s
     return best_d, best
+
+
+def parse_lines(features: list[dict]) -> list[Line]:
+    """Líneas de la capa ``MIEA:LineasElect``, cada una con todos sus trazos."""
+    out = []
+    for f in features:
+        g = f.get("geometry") or {}
+        coords = g.get("coordinates") or []
+        parts = coords if g.get("type") == "MultiLineString" else [coords]
+        paths = [[(float(c[0]), float(c[1])) for c in part] for part in parts if len(part) > 1]
+        if paths:
+            out.append((paths, shapes.bbox(paths)))
+    return out
+
+
+def fetch_official_lines(cfg: dict) -> list[Line]:
+    """Descarga (y cachea) las líneas eléctricas oficiales de Andalucía, de 50 a 400 kV."""
+    key = "lineas_andalucia_v1"
+    lines = _cache.get_json(cfg, key, ttl_days=cfg["apis"].get("cache_ttl_days", 30))
+    if lines is None:
+        lines = parse_lines(
+            _official_layer(cfg, cfg["apis"].get("lines_layer", "MIEA:LineasElect"))
+        )
+        if not lines:
+            raise RuntimeError("WFS de líneas eléctricas devolvió 0 elementos")
+        _cache.put_json(cfg, key, lines)
+        log.info("Líneas eléctricas oficiales descargadas: %d", len(lines))
+    return lines
+
+
+def line_km(lat: float, lon: float, lines: list[Line], within_km: float) -> float | None:
+    """Kilómetros a la línea más cercana, o ``None`` si no hay ninguna a ``within_km``."""
+    best = math.inf
+    for paths, box in lines:
+        if shapes.near_box(lon, lat, box, within_km * 1000):
+            # Ida y vuelta, como un anillo: así no une los extremos en recto.
+            rings = [p + p[-2::-1] for p in paths]
+            best = min(best, shapes.boundary_distance_m(lon, lat, rings) / 1000)
+    return best if best <= within_km else None
+
+
+def is_far(res: dict, cfg: dict) -> bool:
+    """Más allá de ``max_km`` de la subestación más cercana (si se conoce)."""
+    return (res.get("substation_km") or 0.0) > cfg["thresholds"]["grid"]["max_km"]
+
+
+def with_near_line(res: dict, lat: float, lon: float, lines: list[Line], cfg: dict) -> dict:
+    """Si está lejos de toda subestación, anota la línea oficial más cercana (``near_line_km``).
+
+    Con una a ``acceptable_km`` o menos no se descarta: la calibración comprobó que ese descarte
+    tumbaba plantas reales y que la mayoría de ellas la tienen (docs/CALIBRATION.md).
+    """
+    if not is_far(res, cfg):
+        return res
+    km = line_km(lat, lon, lines, cfg["thresholds"]["grid"]["acceptable_km"])
+    return {**res, "near_line_km": None if km is None else round(km, 1)}
 
 
 # ── Líneas eléctricas (OSM, complementario) ─────────────────────
@@ -158,8 +225,20 @@ def _osm_grid(lat: float, lon: float, cfg: dict, search_radius_km: float = 20.0)
 
 
 def get_grid(lat: float, lon: float, cfg: dict) -> dict:
-    """Distancia a la subestación más cercana (datos oficiales si es posible)
-    y a la línea eléctrica más cercana (OSM). Cacheado por parcela."""
+    """Distancia a la subestación más cercana (datos oficiales si es posible) y, si está
+    demasiado lejos, a la línea oficial que evitaría el descarte (:func:`with_near_line`)."""
+    res = _nearest_substation(lat, lon, cfg)
+    if cfg.get("providers", {}).get("grid", "official") != "official" or not is_far(res, cfg):
+        return res
+    try:
+        return with_near_line(res, lat, lon, fetch_official_lines(cfg), cfg)
+    except Exception as e:  # noqa: BLE001
+        log.warning("Líneas eléctricas oficiales no disponibles (%s)", e)
+        return {**res, "near_line_error": str(e)}
+
+
+def _nearest_substation(lat: float, lon: float, cfg: dict) -> dict:
+    """Subestación más cercana y, si se pide, la línea más cercana de OSM. Cacheado por parcela."""
     provider = cfg.get("providers", {}).get("grid", "official")
     key = f"grid:{provider}:{lat:.5f}:{lon:.5f}"
     cached = _cache.get_json(cfg, key, ttl_days=30)
@@ -169,7 +248,7 @@ def get_grid(lat: float, lon: float, cfg: dict) -> dict:
     result: dict | None = None
     if provider == "official":
         try:
-            subs = _fetch_official_substations(cfg)
+            subs = fetch_official_substations(cfg)
             dist, s = _nearest_official(lat, lon, subs)
             # El catálogo oficial cubre Andalucía; si lo más cercano está
             # absurdamente lejos, el punto está fuera de cobertura -> usar OSM.

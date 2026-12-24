@@ -69,8 +69,9 @@ def get_session(cfg: dict) -> requests.Session:
     return s
 
 
-def http_get(url: str, params: dict, cfg: dict) -> requests.Response:
-    r = get_session(cfg).get(url, params=params, timeout=cfg["apis"].get("request_timeout_s", 30))
+def http_get(url: str, params: dict, cfg: dict, timeout: float | None = None) -> requests.Response:
+    timeout = timeout or cfg["apis"].get("request_timeout_s", 30)
+    r = get_session(cfg).get(url, params=params, timeout=timeout)
     r.raise_for_status()
     return r
 

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 
+from solar_agent import report
 from solar_agent.models import Parcel, from_source_label
 from solar_agent.scoring import (
     evaluate_parcel,
-    score_flood,
     score_slope,
     select_candidates,
 )
@@ -46,21 +46,22 @@ def test_subestacion_demasiado_lejos_descarta(cfg, fake_geo):
     assert grid.hard_fail and grid.score == 0
 
 
+def test_lejos_de_subestacion_con_linea_cerca_queda_en_revisar(cfg, fake_geo):
+    cfg["verdict"]["viable_min_score"] = 60  # por alta que sea la nota, no pasa de REVISAR
+    fake_geo.grid.update(substation_km=12.0, near_line_km=3.2)
+    res = evaluate_parcel(_parcel(), cfg)
+    assert res.overall_score >= 60 and res.verdict == "REVISAR"
+    assert any("está a 12.0 km" in n and "distribuidora" in n for n in res.notes)
+    assert not any("Descarte automático" in n for n in res.notes)
+
+
 def test_superficie_insuficiente_descarta(cfg, fake_geo):
     res = evaluate_parcel(_parcel(size_m2=5_000), cfg)  # 0,5 ha
     assert res.verdict == "DESCARTAR"
 
 
-def test_inundabilidad_sin_datos_no_es_riesgo_bajo(cfg, fake_geo):
-    """Regresión: un fallo de Overpass puntuaba 100 («sin cauces»)."""
-    fake_geo.context = {"ok": False, "error": "timeout"}
-    flood = score_flood(_parcel(), cfg, fake_geo.slope, fake_geo.context)
-    assert flood.score == 50.0
-    assert flood.detail.startswith("No disponible")
-
-
 def test_viable_con_datos_incompletos_queda_en_revisar(cfg, fake_geo):
-    fake_geo.context = {"ok": False, "error": "timeout"}  # sin acceso ni inundabilidad
+    fake_geo.context = {"ok": False, "error": "timeout"}  # sin acceso
     res = evaluate_parcel(_parcel(), cfg)
     assert res.overall_score >= cfg["verdict"]["viable_min_score"]
     assert res.verdict == "REVISAR"
@@ -73,12 +74,73 @@ def test_datos_incompletos_se_puede_desactivar(cfg, fake_geo):
     assert evaluate_parcel(_parcel(), cfg).verdict == "VIABLE"
 
 
-def test_cauce_cercano_en_llano_sugiere_inundabilidad(cfg, fake_geo):
-    fake_geo.context["river_km"] = 0.1  # 100 m
-    fake_geo.slope["slope_pct"] = 1.0
-    flood = score_flood(_parcel(), cfg, fake_geo.slope, fake_geo.context)
-    assert flood.score == 15.0
-    assert "SNCZI" in flood.detail
+# ── Inundabilidad: mapa oficial ───────────────────────────────────────────
+
+
+def _flood(res):
+    return next(c for c in res.criteria if c.name == "Inundabilidad")
+
+
+def test_si_falla_el_mapa_de_inundacion_no_hay_viable(cfg, fake_geo):
+    fake_geo.flood = {"ok": False, "error": "timeout"}
+    res = evaluate_parcel(_parcel(), cfg)
+    assert _flood(res).score == 50.0 and _flood(res).detail.startswith("No disponible")
+    assert res.verdict == "REVISAR"
+
+
+@pytest.mark.parametrize(
+    ("years", "points", "verdict"), [(10, 15, "REVISAR"), (100, 15, "REVISAR"), (500, 50, "VIABLE")]
+)
+def test_zona_inundable_oficial(cfg, fake_geo, years, points, verdict):
+    fake_geo.flood.update(years=years, depth_m=1.6)
+    res = evaluate_parcel(_parcel(), cfg)
+    assert _flood(res).score == points and f"{years} años" in _flood(res).detail
+    assert res.overall_score >= cfg["verdict"]["viable_min_score"]  # lo frena el tope, no la nota
+    assert res.verdict == verdict
+    assert any("flujo preferente" in n for n in res.notes) is (verdict == "REVISAR")
+
+
+def test_sin_estudiar_no_puntua_y_su_peso_se_reparte(cfg, fake_geo):
+    fake_geo.flood["studied"] = False
+    fake_geo.slope["slope_pct"] = 14.0  # que no sean todos 100
+    res = evaluate_parcel(_parcel(), cfg)
+    assert _flood(res).score is None
+    names = {"Superficie": "surface", "Pendiente": "slope", "Irradiación": "irradiation"}
+    names |= {"Conexión a red": "grid_distance", "Espacios protegidos": "protected_area"}
+    names["Acceso / núcleos"] = "access_urban"
+    rest = [(c.score, cfg["weights"][names[c.name]]) for c in res.criteria if c.name in names]
+    assert len(rest) == 6
+    mean = sum(s * w for s, w in rest) / sum(w for _, w in rest)
+    assert res.overall_score == pytest.approx(mean, abs=0.051)
+    assert res.verdict == "VIABLE"  # no estudiado no es lo mismo que un dato que ha fallado
+    assert any("Nadie ha estudiado" in n for n in res.notes)
+
+
+def test_un_cauce_cerca_en_llano_avisa_pero_no_puntua(cfg, fake_geo):
+    fake_geo.flood["studied"] = False
+    far = evaluate_parcel(_parcel(), cfg)
+    fake_geo.context["river_km"] = 0.22
+    near = evaluate_parcel(_parcel(), cfg)
+    assert near.overall_score == far.overall_score
+    assert any("cauce a 220 m" in n for n in near.notes)
+    assert not any("cauce" in n for n in far.notes)
+
+
+def test_una_configuracion_propia_anterior_tambien_avisa_del_cauce(cfg, fake_geo):
+    cfg["thresholds"]["flood"] = {"river_high_m": 250, "river_med_m": 700, "flat_slope_pct": 4}
+    fake_geo.flood["studied"] = False
+    fake_geo.context["river_km"] = 0.22
+    assert any("cauce a 220 m" in n for n in evaluate_parcel(_parcel(), cfg).notes)
+
+
+def test_lo_que_no_puntua_se_muestra_como_tal(cfg, fake_geo, tmp_path, capsys):
+    fake_geo.flood["studied"] = False
+    res = evaluate_parcel(_parcel(), cfg)
+    report.print_report([res])
+    assert "no puntúa  · Sin estudiar en el mapa oficial" in capsys.readouterr().out
+    report.write_csv([res], str(tmp_path / "r.csv"))
+    header, row = (tmp_path / "r.csv").read_text(encoding="utf-8-sig").splitlines()
+    assert dict(zip(header.split(","), row.split(","), strict=True))["Inundabilidad"] == ""
 
 
 @pytest.mark.parametrize(

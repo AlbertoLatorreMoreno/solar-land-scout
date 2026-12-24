@@ -13,7 +13,7 @@ import pytest
 
 from solar_agent import scoring
 from solar_agent.config import load_config
-from solar_agent.geo import catastro_atom, nomenclator, plan_context
+from solar_agent.geo import catastro_atom, nomenclator, plan_context, protected
 
 
 @pytest.fixture(autouse=True)
@@ -33,6 +33,8 @@ def sin_red(monkeypatch):
 
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
     monkeypatch.setattr(catastro_atom, "_down_until", [0.0])  # que un test no calle a otro
+    monkeypatch.setattr(protected, "_down_until", {})
+    monkeypatch.setattr(protected, "_junta_areas", None)
     yield
     assert not tried, f"el test ha salido a internet: {', '.join(sorted(set(tried)))}"
 
@@ -95,6 +97,8 @@ class FakeGeo:
         }
         self.slope = {"ok": True, "slope_pct": 3.0, "elevation_m": 450.0}
         self.pv = {"ok": True, "specific_yield": 1760.0, "plane_irradiation": 2200.0}
+        self.flood = {"ok": True, "years": None, "depth_m": None, "sea": False, "studied": True}
+        self.flood["source"] = "SNCZI (MITECO)"
         self.grid = {
             "ok": True,
             "substation_km": 1.5,
@@ -115,4 +119,5 @@ def fake_geo(monkeypatch):
     monkeypatch.setattr(scoring, "get_slope", lambda lat, lon, cfg: geo.slope)
     monkeypatch.setattr(scoring, "get_pv_yield", lambda lat, lon, cfg: geo.pv)
     monkeypatch.setattr(scoring, "get_grid", lambda lat, lon, cfg: geo.grid)
+    monkeypatch.setattr(scoring, "get_flood", lambda lat, lon, cfg: geo.flood)
     return geo
