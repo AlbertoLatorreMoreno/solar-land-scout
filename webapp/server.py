@@ -190,7 +190,8 @@ def geolocate_property(pid: str, *, ref: str = "", runner=None) -> dict:
         verdict=prop.get("verdict", ""),
         provisional=True,
         candidate=list(prop.get("candidate") or []),
-        verification=dict(prop.get("verification") or {}),  # recuerda lo que decía el texto
+        # Lo que ya se leyó del texto y si ahora falta: sin él no habrá veredicto firme.
+        verification={**(prop.get("verification") or {}), "text_unread": not parcel.description},
     )
     twins = _csv_twins(parcel)
     try:

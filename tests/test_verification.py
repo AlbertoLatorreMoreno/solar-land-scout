@@ -539,3 +539,61 @@ def test_la_cifra_que_no_va_en_hectareas_o_va_en_el_titulo_tambien_cuenta(
     r2 = ver.verify_result(evaluate_parcel(listing, cfg), cfg, chosen_ref=chosen)
     assert r2.verdict == "VIABLE" and r2.provisional is not firm
     assert bool(_surface_note(r2)) is not firm
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Finca de 200 000 m2 en Talegón.",
+        "Finca de 200.000 m. en Talegón.",
+        "Finca de 20 Hs en Talegón.",
+        "Finca de 20 hect. en Talegón.",
+        "Finca de 2 millones de m2 en Talegón.",
+        "Finca de dos millones y medio de metros en Talegón.",
+        "Finca de doscientos mil metros en Talegón.",
+        "Finca de 60.000.000 m2 en Talegón.",
+        "Finca de 12 ha de olivar y 200 000 m2 de monte en Talegón.",
+        "Finca de 30 aranzadas en Talegón.",
+        "Finca de 40 marjales en Talegón.",
+        "Finca de 30 tareas en Talegón.",
+    ],
+)
+def test_otras_formas_de_escribir_la_superficie_tambien_cuentan(
+    cfg, fake_geo, catastro, ficha, description
+):
+    _official(ficha, 120_000.0)
+    r2 = _verified(cfg, size_m2=None, description=description)
+    assert r2.verdict == "VIABLE" and r2.provisional and _surface_note(r2)
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Finca de 120 000 m2 en Talegón.",
+        "Olivar en Talegón, a 2.000 m. del pueblo y a 300 m de la carretera.",
+        "Olivar en Talegón, parcela 12 200 del plano.",
+    ],
+)
+def test_lo_que_cuadra_o_no_es_una_superficie_no_quita_la_firmeza(
+    cfg, fake_geo, catastro, ficha, description
+):
+    _official(ficha, 120_000.0)
+    r2 = _verified(cfg, size_m2=None, description=description)
+    assert r2.verdict == "VIABLE" and not r2.provisional and not _surface_note(r2)
+
+
+@pytest.mark.parametrize(
+    ("description", "firm"),
+    [
+        ("Finca de 30 fanegas en Talegón.", False),
+        ("Finca de 30 aranzadas en Talegón.", False),
+        ("Parcela de 1 fanega (6.000 m2) en Talegón.", True),
+    ],
+)
+def test_una_medida_local_sin_metros_no_deja_descartar_en_firme_por_tamano(
+    cfg, fake_geo, catastro, ficha, description, firm
+):
+    _official(ficha, 6_000.0)
+    r2 = _verified(cfg, size_m2=6_000, description=description)
+    assert r2.verdict == "DESCARTAR" and r2.provisional is not firm
+    assert ("medida local" in _surface_note(r2)) is not firm

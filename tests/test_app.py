@@ -340,3 +340,36 @@ def test_al_verificar_otra_vez_sin_csv_se_recuerdan_las_fanegas(monkeypatch, fak
                             "listing_fanegas": True}  # fmt: skip
     assert verify()["ok"]
     assert prop["provisional"] and prop["verification"]["listing_fanegas"]
+
+
+@pytest.mark.parametrize(
+    ("announced", "official", "verdict"),
+    [
+        (6_000, 6_000.0, "DESCARTAR"),  # el texto, que la web no tiene, podría dar 20 ha
+        (None, 120_000.0, "VIABLE"),
+        (None, 6_000.0, "REVISAR"),
+    ],
+)
+def test_sin_el_texto_del_anuncio_el_boton_no_da_nada_en_firme(
+    monkeypatch, fake_geo, announced, official, verdict
+):
+    prop, verify = _real_verification(monkeypatch, official, size_m2=announced)
+    assert verify()["ok"]
+    assert (prop["verdict"], prop["provisional"]) == (verdict, True)
+    assert any("Sin el texto del anuncio" in n for n in prop["notes"])
+    assert not any("el anuncio no indica" in n for n in prop["notes"])  # no se sabe
+
+
+@pytest.mark.parametrize(("announced", "official"), [(6_000, 6_000.0), (None, 120_000.0)])
+def test_con_el_texto_del_anuncio_el_boton_si_puede_dar_firmeza(
+    monkeypatch, fake_geo, tmp_path, announced, official
+):
+    import server
+
+    prop, verify = _real_verification(monkeypatch, official, size_m2=announced)
+    csv = tmp_path / "mis.csv"
+    csv.write_text("id,descripcion\nx1,Olivar en Talegon.\n", encoding="utf-8")
+    monkeypatch.setattr(server, "EXTRA_CSVS", [str(csv)])
+    assert verify()["ok"]
+    assert not prop["provisional"]
+    assert not any("Sin el texto del anuncio" in n for n in prop["notes"])
