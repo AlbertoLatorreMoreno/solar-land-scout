@@ -22,15 +22,20 @@ igual. Necesita Pillow; sin él no hay prueba de forma.
 from __future__ import annotations
 
 import io
+import ipaddress
 import logging
 import math
+import os
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
-from requests import RequestException
+from requests import RequestException, Session
+from requests.adapters import HTTPAdapter
+from urllib3.connection import HTTPConnection, HTTPSConnection
+from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
 
 from . import get_session
 from .catastro_atom import Municipality, is_public_domain
@@ -58,8 +63,104 @@ _EXT = {".jpg": "jpeg", ".jpeg": "jpeg", ".png": "png", ".gif": "gif", ".webp": 
 _ASKED: OrderedDict[str, tuple[float, object]] = OrderedDict()  # cuándo, y qué llegó o el error
 
 
+# Las direcciones y las rutas de las fotos las escribe quien publica el anuncio: de
+# internet solo se baja de servidores públicos, y del disco solo lo que es del proyecto.
+
+_GLOBAL_V6 = ipaddress.ip_network("2000::/3")
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
+def _is_public(ip: str) -> bool:
+    """Si la dirección es de internet: ni este equipo, ni la red de casa, ni de enlace local."""
+    addr = ipaddress.ip_address(ip.split("%")[0])
+    if addr.version == 6:
+        inside = addr.ipv4_mapped or addr.sixtofour  # las que llevan dentro una IPv4
+        if addr in _NAT64:
+            inside = ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF)
+        if inside is None and addr not in _GLOBAL_V6:
+            return False
+        addr = inside or addr
+    return addr.is_global and not addr.is_multicast
+
+
+class _OnlyPublic:
+    """Conexión que se corta, antes de pedir nada, si ha ido a parar a una red que no es pública.
+
+    Se mira la dirección a la que se ha conectado, no el nombre: vale igual para las
+    redirecciones y para un nombre que apunte a casa.
+    """
+
+    def _new_conn(self):
+        sock = super()._new_conn()
+        ip = sock.getpeername()[0]
+        if not _is_public(ip):
+            sock.close()
+            raise ValueError(f"dirección de este equipo o de la red local: {self.host} ({ip})")
+        return sock
+
+
+class _Connection(_OnlyPublic, HTTPConnection):
+    pass
+
+
+class _SecureConnection(_OnlyPublic, HTTPSConnection):
+    pass
+
+
+class _Pool(HTTPConnectionPool):
+    ConnectionCls = _Connection
+
+
+class _SecurePool(HTTPSConnectionPool):
+    ConnectionCls = _SecureConnection
+
+
+class _PublicAdapter(HTTPAdapter):
+    def init_poolmanager(self, *args, **kwargs):
+        super().init_poolmanager(*args, **kwargs)
+        self.poolmanager.pool_classes_by_scheme = {"http": _Pool, "https": _SecurePool}
+
+
+_PHOTOS: Session | None = None
+
+
+def _photo_session(cfg: dict) -> Session:
+    """Como la sesión compartida, pero solo para servidores públicos.
+
+    Sin el proxy del sistema: con él la conexión es al proxy y no se sabe adónde va.
+    """
+    global _PHOTOS
+    if _PHOTOS is None:
+        shared = get_session(cfg)
+        s = Session()
+        s.trust_env = False
+        s.headers.update(shared.headers)
+        adapter = _PublicAdapter(max_retries=shared.get_adapter("https://").max_retries)
+        s.mount("https://", adapter)
+        s.mount("http://", adapter)
+        _PHOTOS = s
+    return _PHOTOS
+
+
+def data_file(src: str, cfg: dict) -> Path:
+    """La ruta de ``src``, si cae en la carpeta de datos del proyecto: la que tiene la caché.
+
+    Es la que contiene ``apis.cache_dir``, y de ella cuelgan los datos del proyecto. Si es
+    la carpeta personal o una que la contiene, no es la de un proyecto y no se abre nada.
+    """
+    cache = Path(cfg["apis"].get("cache_dir", ".cache")).expanduser()
+    root = Path(os.path.abspath(cache)).parent
+    path = Path(os.path.abspath(src))
+    # Primero sobre el texto: resolver una ruta de red ya es conectarse a ese equipo.
+    if root != root.parent and not Path.home().is_relative_to(root) and path.is_relative_to(root):
+        real = path.resolve()
+        if real.is_relative_to(root.resolve()):  # un enlace puede salirse
+            return real
+    raise ValueError(f"fuera de las carpetas de datos del proyecto: {src}")
+
+
 def _download(src: str, cfg: dict) -> tuple[bytes, str]:
-    r = get_session(cfg).get(src, timeout=cfg["apis"].get("request_timeout_s", 30))
+    r = _photo_session(cfg).get(src, timeout=cfg["apis"].get("request_timeout_s", 30))
     r.raise_for_status()
     ct = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
     fmt = ct.split("/")[-1] if ct.startswith("image/") else ""
@@ -70,6 +171,9 @@ def _download(src: str, cfg: dict) -> tuple[bytes, str]:
 
 def load_image(src: str, cfg: dict) -> tuple[bytes, str]:
     """``(bytes, formato)`` de una foto del anuncio, por URL o ruta.
+
+    Lanza ``ValueError`` con las direcciones que no son de internet y con las rutas de fuera
+    del proyecto (:func:`data_file`).
 
     Las últimas descargas se recuerdan, y los rechazos también: ni se baja dos veces la
     misma foto ni se insiste con una que el servidor no quiere dar.
@@ -87,7 +191,7 @@ def load_image(src: str, cfg: dict) -> tuple[bytes, str]:
         if isinstance(got, Exception):
             raise got
         return got
-    path = Path(src)
+    path = data_file(src, cfg)
     fmt = _EXT.get(path.suffix.lower())
     if not fmt:
         raise ValueError(f"no es una imagen: {src}")

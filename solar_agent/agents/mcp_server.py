@@ -18,6 +18,9 @@ Variables de entorno (las pone el pipeline; todas opcionales):
 ``SOLAR_FOTOS``         lista JSON de fotos del anuncio (URLs o rutas)
 ``SOLAR_PLANOS``        lista JSON de sus planos: se enseñan en lugar de las fotos
 
+``fotos_anuncio`` solo abre lo que trae el propio anuncio: en el modo automático, lo de
+esas dos variables; en el manual, los campos ``fotos`` y ``planos`` de su ``.json``.
+
 Las herramientas solo consultan el Catastro, topónimos de OpenStreetMap y las
 fotos del anuncio; no hay ortofoto ni búsqueda web.
 """
@@ -26,9 +29,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 
 from ..config import load_config
+from ..geo.plan_shape import data_file
 from .tools import Toolbox
 
 SERVER_NAME = "solar"
@@ -58,6 +63,35 @@ def toolbox_from_env() -> Toolbox:
     if "SOLAR_CAT_DIR" in os.environ:
         cfg["apis"]["catastro_cat_dir"] = os.environ["SOLAR_CAT_DIR"]
     return Toolbox(cfg, log_path=os.environ.get("SOLAR_TOOL_LOG") or None)
+
+
+def listing_sources(anuncio: str | None, cfg: dict) -> tuple[list[str], list[str]]:
+    """``(fotos, planos)`` del anuncio: la lista cerrada de lo que se puede abrir.
+
+    En el modo automático las pone el pipeline y ``anuncio`` no cuenta. En el manual salen
+    de su ``.json``, que tiene que estar en las carpetas de datos del proyecto.
+    """
+    if "SOLAR_FOTOS" in os.environ or "SOLAR_PLANOS" in os.environ:
+        names = ("SOLAR_FOTOS", "SOLAR_PLANOS")
+        photos, plans = (json.loads(os.environ.get(n) or "[]") for n in names)
+        return photos, plans
+    if not anuncio:
+        return [], []
+    path = data_file(anuncio, cfg)
+    if path.suffix.lower() != ".json":
+        raise ValueError("el anuncio tiene que ser un .json")
+    ad = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(ad, dict):
+        raise ValueError("el .json no es un anuncio")
+    found = []
+    for name in ("fotos", "planos"):
+        value = ad.get(name) or []
+        if isinstance(value, str):  # como en el CSV: separadas por ";"
+            value = [u.strip() for u in re.split(r"[;|]", value) if u.strip()]
+        if not isinstance(value, list) or not all(isinstance(u, str) for u in value):
+            raise ValueError(f"«{name}» tiene que ser una lista de direcciones")
+        found.append(value)
+    return found[0], found[1]
 
 
 def build_server(box: Toolbox | None = None):
@@ -114,18 +148,30 @@ def build_server(box: Toolbox | None = None):
         return box.official_names(municipio, provincia, buscar)
 
     @server.tool(structured_output=False)
-    def fotos_anuncio(fuentes: list[str] | None = None) -> list:
-        """Muestra las fotos y planos del anuncio (reducidos). Sin argumentos, las del
-        anuncio que se está verificando; también acepta URLs o rutas de imágenes. Útil si
-        alguna foto enseña un plano, una referencia catastral o un cartel."""
-        srcs = fuentes or json.loads(os.environ.get("SOLAR_FOTOS") or "[]")
-        plans = [] if fuentes else json.loads(os.environ.get("SOLAR_PLANOS") or "[]")
-        if not srcs and not plans:
+    def fotos_anuncio(fuentes: list[str] | None = None, anuncio: str | None = None) -> list:
+        """Muestra las fotos y planos del anuncio (reducidos). Útil si alguna foto enseña un
+        plano, una referencia catastral o un cartel. Si el pipeline ya ha dado las del
+        anuncio que se verifica, llámala sin argumentos; si no, ``anuncio`` es la ruta de su
+        .json (campos ``fotos`` y ``planos``), dentro del proyecto. ``fuentes`` elige algunas
+        de ellas, escritas tal cual: no se abre nada que no venga en el anuncio."""
+        try:
+            photos, plans = listing_sources(anuncio, box.cfg)
+        except (OSError, ValueError) as e:
+            return [f"No se puede leer el anuncio: {e}"]
+        note = []
+        if fuentes:
+            listed = {*photos, *plans}
+            photos, plans = [s for s in fuentes if s in listed], []
+            if len(photos) < len(fuentes):
+                note = ["Solo se abren las fotos y planos del propio anuncio, tal cual vienen."]
+                if not photos:
+                    return note
+        if not photos and not plans:
             return ["El anuncio no tiene fotos."]
-        images = box.photos(srcs, plans)
+        images = box.photos(photos, plans)
         if not images:
-            return ["No se pudo descargar ninguna foto del anuncio."]
-        return [Image(data=data, format=fmt) for data, fmt in images]
+            return [*note, "No se pudo descargar ninguna foto del anuncio."]
+        return [*note, *(Image(data=data, format=fmt) for data, fmt in images)]
 
     @server.tool()
     def validar_ubicacion(
