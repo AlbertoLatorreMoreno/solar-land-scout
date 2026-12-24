@@ -42,6 +42,8 @@ def solo_este_equipo(monkeypatch):
     def connect(sock, address):
         if address[0] not in ("127.0.0.1", "::1"):
             raise OSError(f"sin red en los tests: {address[0]}")
+        if address[0] == "::1" or address[1] == 9:  # no hay nadie, y Windows tarda 2 s en decirlo
+            raise ConnectionRefusedError(address)
         return real(sock, address)
 
     monkeypatch.setattr(socket.socket, "connect", connect)
@@ -71,7 +73,7 @@ def servidor():
                 pass
 
         srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        threading.Thread(target=srv.serve_forever, args=(0.02,), daemon=True).start()
         running.append(srv)
         return f"127.0.0.1:{srv.server_port}", asked
 
@@ -411,6 +413,7 @@ def test_un_proxy_que_corta_la_red_la_sigue_cortando(cfg, servidor, monkeypatch,
     portal, asked = servidor()
     monkeypatch.setattr(ps, "_is_public", lambda ip: True)
     monkeypatch.setenv(f"{scheme.upper()}_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setattr("time.sleep", lambda s: None)  # sin esperar entre reintentos
     with pytest.raises(RequestException):
         ps.load_image(f"{scheme}://{portal}/foto.png", cfg)
     assert asked == []
