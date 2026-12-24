@@ -23,7 +23,6 @@ Necesita Pillow y el programa Tesseract. Si falta alguno, avisa una vez y no lee
 
 from __future__ import annotations
 
-import functools
 import hashlib
 import io
 import logging
@@ -31,6 +30,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
@@ -151,8 +151,15 @@ def parse(text: str) -> Printed:
 # ── De la foto al texto ──────────────────────────────────────────────
 
 
-@functools.cache
+_warned: set[str] = set()
+_warn_lock = threading.Lock()
+
+
 def _warn_once(message: str) -> None:
+    with _warn_lock:  # las fotos se leen en varios hilos
+        if message in _warned:
+            return
+        _warned.add(message)
     log.warning(message)
 
 

@@ -5,7 +5,9 @@ from __future__ import annotations
 import io
 import random
 import shutil
+import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 import requests
@@ -129,11 +131,24 @@ def test_si_falta_tesseract_avisa_una_vez(cfg, tmp_path, monkeypatch, caplog):
     cfg["geolocate"]["enable_ocr"] = True
     monkeypatch.setattr(shutil, "which", lambda name: None)
     monkeypatch.setattr(ocr, "_TYPICAL", ())
-    ocr._warn_once.cache_clear()
+    ocr._warned.clear()
     for _ in range(3):
         assert ocr.printed_refs(["una.jpg"], cfg) == Printed()
     assert [r.levelname for r in caplog.records] == ["WARNING"]
     assert "Tesseract" in caplog.text and "enable_ocr" in caplog.text
+
+
+def test_dos_fotos_que_fallan_a_la_vez_avisan_una_vez(monkeypatch):
+    seen = []
+
+    def slow(message):
+        seen.append(message)
+        time.sleep(0.05)
+
+    monkeypatch.setattr(ocr.log, "warning", slow)
+    with ThreadPoolExecutor(4) as ex:
+        list(ex.map(ocr._warn_once, ["No se ha podido leer una foto inventada."] * 4))
+    assert len(seen) == 1
 
 
 def test_si_tesseract_falla_avisa_y_no_lo_guarda(cfg, photos, monkeypatch, caplog):
@@ -142,7 +157,7 @@ def test_si_tesseract_falla_avisa_y_no_lo_guarda(cfg, photos, monkeypatch, caplo
     def broken(data, exe, lang):
         raise OSError("Error opening data file eng.traineddata")
 
-    ocr._warn_once.cache_clear()
+    ocr._warned.clear()
     monkeypatch.setattr(ocr, "_tesseract", broken)
     assert ocr.printed_refs(photos["photos"], cfg) == Printed()
     assert caplog.text.count("eng.traineddata") == 1
