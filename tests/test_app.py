@@ -300,3 +300,43 @@ def test_el_precio_por_metro_guardado_usa_el_precio_de_ahora():
     prop = {"id": "x1", "price_eur": 30_000, "size_m2": 100_000, "price_m2": 0.3, "notes": []}
     build_data.apply_overrides([prop], {"x1": override})
     assert (prop["size_m2"], prop["price_m2"]) == (6_000, 5.0)
+
+
+# Lo que guardaba el botón de la 2.1.0: sin «verification» ni superficie oficial.
+_OLD_21 = {"lat": 37.1, "lon": -4.4, "level": "catastro", "score": 86.1, "verdict": "VIABLE",
+           "criteria": [{"name": "Superficie", "reason": "1.2 ha"}], "moved_km": 1.0,
+           "note": "📍 Coordenadas afinadas."}  # fmt: skip
+
+
+@pytest.mark.parametrize("provisional", [False, True])
+def test_lo_guardado_por_la_2_1_no_pisa_una_verificacion_nueva(provisional):
+    new = {"id": "x1", "score": 84.8, "verdict": "DESCARTAR", "provisional": provisional,
+           "size_m2": 9_000, "criteria": [{"name": "Superficie", "reason": "0.9 ha"}],
+           "notes": ["📍 Nueva."],
+           "verification": {"status": "verificada", "surface_checked": True}}  # fmt: skip
+    prop = dict(new)
+    build_data.apply_overrides([prop], {"x1": _OLD_21})
+    assert prop == new
+
+
+def test_lo_guardado_por_la_2_1_no_es_firme():
+    prop = {"id": "x1", "size_m2": 12_000, "notes": [], "provisional": False}
+    assert build_data.apply_overrides([prop], {"x1": _OLD_21}) == 1
+    assert prop["verdict"] == "VIABLE" and prop["provisional"]
+    assert any("Vuelve a verificarla" in n for n in prop["notes"])
+
+
+def test_el_aviso_de_verificarla_de_nuevo_no_se_repite():
+    old = {**_result(), "provisional": False, "verification": {"status": "verificada"}}
+    prop = build_data.to_property(old)
+    build_data.apply_overrides([prop], {prop["id"]: _OLD_21})
+    assert prop["provisional"]
+    assert sum("Vuelve a verificarla" in n for n in prop["notes"]) == 1
+
+
+def test_al_verificar_otra_vez_sin_csv_se_recuerdan_las_fanegas(monkeypatch, fake_geo):
+    prop, verify = _real_verification(monkeypatch, 120_000.0, size_m2=None)
+    prop["verification"] = {"status": "verificada", "surface_checked": True,
+                            "listing_fanegas": True}  # fmt: skip
+    assert verify()["ok"]
+    assert prop["provisional"] and prop["verification"]["listing_fanegas"]

@@ -231,7 +231,8 @@ _UNCHECKED = (
 
 def _not_firm(prop: dict, note: str) -> None:
     notes = list(prop.get("notes") or [])
-    notes.insert(1, note)
+    if note not in notes:
+        notes.insert(1, note)
     prop.update(notes=notes, provisional=True)
 
 
@@ -319,7 +320,7 @@ def _verification(v: dict) -> dict:
         "status", "method", "source", "ref_catastral", "confidence", "evidence", "checks",
         "reasons", "moved_km", "model", "usage", "tool_calls", "agent_status", "error_kind",
         "candidates", "catastro_surface_m2", "listing_surface_m2", "listing_text_m2",
-        "surface_checked",
+        "listing_fanegas", "surface_checked",
     )  # fmt: skip
     out = {k: v[k] for k in keep if v.get(k) not in (None, "", [], {})}
     prev = v.get("previous") or {}
@@ -335,10 +336,12 @@ def apply_overrides(props: list[dict], overrides: dict) -> int:
         ov = overrides.get(prop["id"])
         if not ov:
             continue
+        old = "size_m2" not in ov  # guardada sin la superficie oficial
+        # Si los resultados ya traen una verificación nueva, manda esa: lo antiguo se
+        # calculó con la superficie anunciada.
+        superseded = old and (prop.get("verification") or {}).get("surface_checked")
         if "verification" in ov:  # formato 2.2: la ficha verificada completa
-            old = "size_m2" not in ov  # guardada sin la superficie oficial
-            if old and (prop.get("verification") or {}).get("surface_checked"):
-                # Los resultados ya traen una verificación nueva: manda esa.
+            if superseded:
                 ref = ov.get("ref_catastral")
                 by_hand = ov["verification"].get("method") == "a mano"
                 if by_hand and ref != prop.get("ref_catastral"):
@@ -355,6 +358,8 @@ def apply_overrides(props: list[dict], overrides: dict) -> int:
                 price, size = prop.get("price_eur"), prop.get("size_m2")
                 prop["price_m2"] = price / size if price and size else None
         else:  # formato 2.1 (afinado sin verificación)
+            if superseded:
+                continue
             prop.update({k: ov[k] for k in OVERRIDE_KEYS if k in ov and k != "notes"})
             prop["refined"] = ov.get("level", "agente")
             prop["moved_km"] = ov.get("moved_km")
@@ -362,6 +367,8 @@ def apply_overrides(props: list[dict], overrides: dict) -> int:
             prop["notes"] = ([note] if note else []) + [
                 x for x in prop.get("notes", []) if not x.startswith("📍")
             ]
+            if ov.get("level") == "catastro":  # se dio por verificada con lo anunciado
+                _not_firm(prop, _UNCHECKED)
         n += 1
     return n
 

@@ -482,3 +482,60 @@ def test_la_cifra_registral_en_hectareas_areas_y_centiareas_se_lee_entera(
     text = "Olivar de una hectárea, treinta y seis áreas y setenta y una centiáreas."
     r2 = _verified(cfg, size_m2=None, description=text)
     assert r2.verification["listing_text_m2"] == 13_671 and not r2.provisional
+
+
+@pytest.mark.parametrize(
+    ("description", "larger"),
+    [
+        ("Olivar en Talegón. Se venden tres fincas de 0,6 ha, 5 ha, 12 ha.", 120_000),
+        ("Se venden dos parcelas: 0,6 ha, 20 ha.", 200_000),
+        ("Parcela de 0,6 ha más otra de 20 ha.", 200_000),
+        ("Parcela de 0,6 ha (la finca completa tiene 20 ha).", 200_000),
+        ("Parcela: 0,6 ha\nFinca completa 20 ha", 200_000),
+        ("0,6 hectáreas dentro de una finca de 20 hectáreas.", 200_000),
+        ("Superficie: 0,6 ha - Total: 20 ha", 200_000),
+        ("Finca de 200.000 metros con 0,6 ha de olivar.", 200_000),
+        ("Finca de 200.000 m2 con 0,6 ha de olivar.", 200_000),
+        ("Hay dos: 1 ha 36 a 71 ca, 3 ha 20 a 10 ca.", 32_010),
+        ("3 parcelas de 6.000 m2 cada una.", 6_000),
+        ("Dos parcelas de 0,6 ha cada una.", 6_000),
+    ],
+)
+def test_una_cifra_del_texto_no_basta_para_descartar_en_firme(
+    cfg, fake_geo, catastro, ficha, description, larger
+):
+    _official(ficha, 6_000.0)
+    r2 = _verified(cfg, size_m2=None, description=description)
+    assert r2.verdict == "DESCARTAR" and r2.provisional
+    note = _surface_note(r2)
+    assert "6.000 m²" in note and f"{larger:,} m²".replace(",", ".") in note
+    assert r2.verification["listing_text_m2"] == larger
+
+
+def test_con_la_cifra_del_portal_que_cuadra_el_descarte_es_firme(cfg, fake_geo, catastro, ficha):
+    _official(ficha, 6_000.0)
+    r2 = _verified(cfg, size_m2=6_000, description="Parcela de 0,6 ha.")
+    assert r2.verdict == "DESCARTAR" and not r2.provisional and not _surface_note(r2)
+
+
+@pytest.mark.parametrize(
+    ("kw", "firm"),
+    [
+        ({"description": "Finca de 200.000 metros en Talegón."}, False),
+        ({"description": "Finca de 30 fanegas en Talegón."}, False),
+        ({"title": "Finca de 20 ha", "description": "Olivar en Talegón."}, False),
+        ({"title": "Finca de 20 ha", "description": ""}, False),
+        ({"description": "Olivar a 2.000 metros del pueblo."}, True),  # una distancia
+    ],
+)
+def test_la_cifra_que_no_va_en_hectareas_o_va_en_el_titulo_tambien_cuenta(
+    cfg, fake_geo, catastro, ficha, kw, firm
+):
+    _official(ficha, 120_000.0)
+    listing = _parcel(size_m2=None)
+    for key, value in kw.items():
+        setattr(listing, key, value)
+    chosen = "" if listing.description else FakeCatastro.REF  # sin texto no hay ficha
+    r2 = ver.verify_result(evaluate_parcel(listing, cfg), cfg, chosen_ref=chosen)
+    assert r2.verdict == "VIABLE" and r2.provisional is not firm
+    assert bool(_surface_note(r2)) is not firm
