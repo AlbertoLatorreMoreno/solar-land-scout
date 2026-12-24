@@ -182,7 +182,7 @@ def test_la_ficha_acepta_y_recalifica_sin_cortar_por_superficie(cfg, fake_geo, c
     v = r2.verification
     assert v["status"] == "verificada" and v["method"] == "pruebas" and v["confidence"] == "97%"
     assert "TALEGON" in v["evidence"][0] and v["checks"]["surface"] is False
-    assert not r2.provisional and r2.parcel.ref_catastral == FakeCatastro.REF
+    assert r2.provisional and r2.parcel.ref_catastral == FakeCatastro.REF  # 14.340 de 30.000
     assert any("tendrá más parcelas" in n for n in r2.notes)  # mide menos de la mitad
 
 
@@ -260,3 +260,340 @@ def test_sin_pesos_guardados_no_hay_ficha(cfg, fake_geo, ficha, monkeypatch, tmp
     monkeypatch.setattr(ver.evidence, "WEIGHTS_FILE", tmp_path / "no.json")
     r2 = ver.verify_result(evaluate_parcel(_parcel(), cfg), cfg)
     assert r2.verification["status"] == "no_encontrada" and ficha["provinces"] == []
+
+
+# ── Superficie oficial ───────────────────────────────────────────────
+
+
+def _official(ficha, *areas):
+    """La ficha acepta una parcela de ``areas[0]`` m², o un grupo que mide ``areas``."""
+    refs = [FakeCatastro.REF, "14021A00500101", "14021A00500102"][: len(areas)]
+    rows = [_row(ref, 0.9, m2) for ref, m2 in zip(refs, areas, strict=True)]
+    ficha["res"] = {"status": "aceptada", "ranking": rows, "p_none": 0.0}
+    if len(areas) > 1:
+        ficha["res"]["group"] = refs
+
+
+def _verified(cfg, **parcel):
+    return ver.verify_result(evaluate_parcel(_parcel(**parcel), cfg), cfg)
+
+
+def _surface_note(r):
+    return next((n for n in r.notes if n.startswith("⚠ Superficie")), "")
+
+
+def test_diez_hectareas_anunciadas_y_media_real_se_descarta(cfg, fake_geo, catastro, ficha):
+    _official(ficha, 6_000.0)
+    r2 = _verified(cfg, size_m2=100_000, price_eur=60_000)
+    assert r2.verdict == "DESCARTAR" and r2.provisional
+    assert r2.parcel.size_m2 == 6_000 and r2.potential_mw == 0.3
+    assert r2.parcel.price_per_m2 == 10.0 and r2.criteria[0].value == 0.6
+    v = r2.verification
+    assert (v["listing_surface_m2"], v["catastro_surface_m2"]) == (100_000, 6_000)
+    note = _surface_note(r2)
+    assert "6.000 m²" in note and "100.000 m²" in note and "no es firme" in note
+
+
+def test_sin_superficie_en_el_anuncio_puntua_con_la_oficial(cfg, fake_geo, catastro, ficha):
+    _official(ficha, 120_000.0)
+    r2 = _verified(cfg, size_m2=None)
+    assert r2.verdict == "VIABLE" and not r2.provisional
+    assert r2.parcel.size_m2 == 120_000 and r2.potential_mw == 6.0
+    assert r2.verification["listing_surface_m2"] is None and not _surface_note(r2)
+
+
+def test_varias_parcelas_puntuan_con_la_suma(cfg, fake_geo, catastro, ficha):
+    _official(ficha, 70_000.0, 50_000.0)
+    r2 = _verified(cfg, size_m2=None)
+    assert r2.parcel.size_m2 == 120_000 and r2.potential_mw == 6.0 and not r2.provisional
+
+
+@pytest.mark.parametrize(
+    ("announced", "official", "verdict"),
+    [
+        (224_570, 12_645.0, "VIABLE"),  # una parcela de una finca grande
+        (30_000, 120_000.0, "VIABLE"),  # se vende una parte
+        (130_000, 90_000.0, "VIABLE"),
+    ],
+)
+def test_si_las_superficies_no_cuadran_nada_es_firme(
+    cfg, fake_geo, catastro, ficha, announced, official, verdict
+):
+    _official(ficha, official)
+    r2 = _verified(cfg, size_m2=announced)
+    assert r2.verdict == verdict and r2.provisional
+    shown = [f"{m2:,.0f} m²".replace(",", ".") for m2 in (announced, official)]
+    assert all(m2 in _surface_note(r2) for m2 in shown)
+
+
+def test_dentro_de_la_tolerancia_es_firme(cfg, fake_geo, catastro, ficha):
+    _official(ficha, 120_000.0)
+    r2 = _verified(cfg, size_m2=150_000)  # la oficial es un 20 % menor
+    assert r2.verdict == "VIABLE" and not r2.provisional and not _surface_note(r2)
+
+
+def test_si_descarta_otro_criterio_y_no_cuadran_tampoco_es_firme(cfg, fake_geo, catastro, ficha):
+    fake_geo.protected.update(inside=True, name="Sierra", code="ES0000", type="ZEC")
+    _official(ficha, 12_645.0)
+    r2 = _verified(cfg, size_m2=224_570)
+    assert r2.verdict == "DESCARTAR" and r2.provisional and _surface_note(r2)
+
+
+@pytest.mark.parametrize(
+    ("description", "firm"),
+    [
+        ("Finca de 12 hectáreas en el paraje Talegón.", True),
+        ("Finca de 30 hectáreas en el paraje Talegón.", False),
+    ],
+)
+def test_la_cifra_del_texto_tambien_cuenta(cfg, fake_geo, catastro, ficha, description, firm):
+    _official(ficha, 120_000.0)
+    r2 = _verified(cfg, size_m2=None, description=description)
+    assert r2.verdict == "VIABLE" and r2.provisional is not firm
+    assert r2.parcel.size_m2 == 120_000
+    assert ("el texto del anuncio" in _surface_note(r2)) is not firm
+
+
+@pytest.mark.parametrize(
+    ("description", "firm"),
+    [
+        ("Cortijo con almacén de 1.500 m2.", True),  # el portal cuadra: lo menor no estorba
+        ("La finca completa suma 224.570 m2.", False),
+    ],
+)
+def test_si_el_texto_da_mas_que_el_portal_no_es_firme(
+    cfg, fake_geo, catastro, ficha, description, firm
+):
+    _official(ficha, 120_000.0)
+    r2 = _verified(cfg, size_m2=120_000, description=description)
+    assert r2.provisional is not firm
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Olivar en el paraje Talegón.",
+        "Se venden parc. 12 y 13 del polígono 5.",
+        "Se vende la parcela 12 y otras.",
+        "",
+    ],
+)
+def test_sin_cifra_no_se_descarta_solo_por_tamano(cfg, fake_geo, catastro, ficha, description):
+    _official(ficha, 6_000.0)
+    listing = _parcel(size_m2=None, description=description or "Olivar.")
+    r2 = ver.verify_result(evaluate_parcel(listing, cfg), cfg)
+    assert r2.verdict == "REVISAR" and r2.provisional and r2.parcel.size_m2 == 6_000
+    assert not any(c.hard_fail for c in r2.criteria)
+    assert not any(n.startswith("Descarte automático") for n in r2.notes)
+    assert "más parcelas" in _surface_note(r2)
+
+
+def test_sin_cifra_tampoco_descarta_una_nota_baja_por_tamano(cfg, fake_geo, catastro, ficha):
+    fake_geo.slope["slope_pct"] = 29.0
+    fake_geo.grid.update(substation_km=9.0)
+    fake_geo.protected.update(nearby=True, name="Sierra")
+    fake_geo.flood.update(years=100, depth_m=1.0)
+    _official(ficha, 15_000.0)
+    assert _verified(cfg, size_m2=15_000).verdict == "DESCARTAR"  # con cifra, sí
+    r2 = _verified(cfg, size_m2=None)
+    assert r2.overall_score < cfg["verdict"]["review_min_score"]
+    assert r2.verdict == "REVISAR" and r2.provisional and _surface_note(r2)
+
+
+def test_sin_cifra_lo_que_descarta_otro_criterio_sigue_descartado(cfg, fake_geo, catastro, ficha):
+    fake_geo.protected.update(inside=True, name="Sierra", code="ES0000", type="ZEC")
+    _official(ficha, 6_000.0)
+    r2 = _verified(cfg, size_m2=None)
+    assert r2.verdict == "DESCARTAR" and not r2.provisional
+
+
+def test_si_el_catastro_no_da_superficie_la_del_anuncio_no_es_firme(
+    cfg, fake_geo, catastro, ficha, monkeypatch
+):
+    details = catastro.details
+    monkeypatch.setattr(
+        ver, "cadastral_ref_details", lambda rc, c: {**details(rc, c), "surface_m2": None}
+    )
+    _official(ficha, 0)
+    r2 = _verified(cfg, size_m2=100_000)
+    assert r2.parcel.size_m2 == 100_000 and r2.provisional
+    assert "no da la superficie" in _surface_note(r2)
+
+
+def test_lo_construido_en_suelo_urbano_no_es_la_superficie_del_terreno(
+    cfg, fake_geo, catastro, monkeypatch
+):
+    _cascade_hit(monkeypatch)
+    details = catastro.details
+    monkeypatch.setattr(ver, "cadastral_ref_details", lambda rc, c: {**details(rc, c), "cls": "UR"})
+    r2 = _verified(cfg, size_m2=14_000)
+    assert r2.verdict == "DESCARTAR" and r2.parcel.size_m2 == 14_000
+
+
+def test_otro_anuncio_de_la_finca_usa_la_misma_superficie_oficial(cfg, fake_geo, catastro, ficha):
+    _official(ficha, 120_000.0)
+    known = _verified(cfg, size_m2=None)
+    other = evaluate_parcel(_parcel(id="p2", size_m2=120_000), cfg)
+    r2 = ver.verify_result(other, cfg, known=known)
+    assert r2.parcel.size_m2 == 120_000 and not r2.provisional
+
+
+@pytest.mark.parametrize("portal", [None, 150_000])
+def test_la_tolerancia_es_la_misma_venga_la_cifra_de_donde_venga(
+    cfg, fake_geo, catastro, ficha, portal
+):
+    _official(ficha, 117_000.0)  # un 22 % menos que lo anunciado
+    r2 = _verified(cfg, size_m2=portal, description="Finca de 15 hectáreas en Talegón.")
+    assert not r2.provisional and not _surface_note(r2)
+
+
+def test_en_suelo_urbano_la_cifra_que_se_cita_es_la_construida(
+    cfg, fake_geo, catastro, monkeypatch
+):
+    _cascade_hit(monkeypatch)
+    details = catastro.details
+    built = {"cls": "UR", "surface_m2": 200.0}
+    monkeypatch.setattr(ver, "cadastral_ref_details", lambda rc, c: {**details(rc, c), **built})
+    r = evaluate_parcel(_parcel(size_m2=100_000), cfg)
+    r2 = ver.verify_result(r, cfg, chosen_ref=FakeCatastro.REF)
+    assert r2.verdict == "DESCARTAR" and r2.provisional and r2.parcel.size_m2 == 100_000
+    assert "200 m² construidos" in _surface_note(r2)
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Se venden parcelas de 0,6 hectáreas y 20 hectáreas.",
+        "Parcela de 0,6 ha; la finca completa, 20 ha.",
+        "La parcela mide 0,6 ha. En total son 20 ha.",
+    ],
+)
+def test_con_varias_cifras_en_el_texto_cuenta_la_mayor(cfg, fake_geo, catastro, ficha, description):
+    _official(ficha, 6_000.0)
+    r2 = _verified(cfg, size_m2=None, description=description)
+    assert r2.verdict == "DESCARTAR" and r2.provisional
+    assert "200.000 m²" in _surface_note(r2)
+
+
+def test_la_cifra_registral_en_hectareas_areas_y_centiareas_se_lee_entera(
+    cfg, fake_geo, catastro, ficha
+):
+    _official(ficha, 13_671.0)
+    text = "Olivar de una hectárea, treinta y seis áreas y setenta y una centiáreas."
+    r2 = _verified(cfg, size_m2=None, description=text)
+    assert r2.verification["listing_text_m2"] == 13_671 and not r2.provisional
+
+
+@pytest.mark.parametrize(
+    ("description", "larger"),
+    [
+        ("Olivar en Talegón. Se venden tres fincas de 0,6 ha, 5 ha, 12 ha.", 120_000),
+        ("Se venden dos parcelas: 0,6 ha, 20 ha.", 200_000),
+        ("Parcela de 0,6 ha más otra de 20 ha.", 200_000),
+        ("Parcela de 0,6 ha (la finca completa tiene 20 ha).", 200_000),
+        ("Parcela: 0,6 ha\nFinca completa 20 ha", 200_000),
+        ("0,6 hectáreas dentro de una finca de 20 hectáreas.", 200_000),
+        ("Superficie: 0,6 ha - Total: 20 ha", 200_000),
+        ("Finca de 200.000 metros con 0,6 ha de olivar.", 200_000),
+        ("Finca de 200.000 m2 con 0,6 ha de olivar.", 200_000),
+        ("Hay dos: 1 ha 36 a 71 ca, 3 ha 20 a 10 ca.", 32_010),
+        ("3 parcelas de 6.000 m2 cada una.", 6_000),
+        ("Dos parcelas de 0,6 ha cada una.", 6_000),
+    ],
+)
+def test_una_cifra_del_texto_no_basta_para_descartar_en_firme(
+    cfg, fake_geo, catastro, ficha, description, larger
+):
+    _official(ficha, 6_000.0)
+    r2 = _verified(cfg, size_m2=None, description=description)
+    assert r2.verdict == "DESCARTAR" and r2.provisional
+    note = _surface_note(r2)
+    assert "6.000 m²" in note and f"{larger:,} m²".replace(",", ".") in note
+    assert r2.verification["listing_text_m2"] == larger
+
+
+def test_con_la_cifra_del_portal_que_cuadra_el_descarte_es_firme(cfg, fake_geo, catastro, ficha):
+    _official(ficha, 6_000.0)
+    r2 = _verified(cfg, size_m2=6_000, description="Parcela de 0,6 ha.")
+    assert r2.verdict == "DESCARTAR" and not r2.provisional and not _surface_note(r2)
+
+
+@pytest.mark.parametrize(
+    ("kw", "firm"),
+    [
+        ({"description": "Finca de 200.000 metros en Talegón."}, False),
+        ({"description": "Finca de 30 fanegas en Talegón."}, False),
+        ({"title": "Finca de 20 ha", "description": "Olivar en Talegón."}, False),
+        ({"title": "Finca de 20 ha", "description": ""}, False),
+        ({"description": "Olivar a 2.000 metros del pueblo."}, True),  # una distancia
+    ],
+)
+def test_la_cifra_que_no_va_en_hectareas_o_va_en_el_titulo_tambien_cuenta(
+    cfg, fake_geo, catastro, ficha, kw, firm
+):
+    _official(ficha, 120_000.0)
+    listing = _parcel(size_m2=None)
+    for key, value in kw.items():
+        setattr(listing, key, value)
+    chosen = "" if listing.description else FakeCatastro.REF  # sin texto no hay ficha
+    r2 = ver.verify_result(evaluate_parcel(listing, cfg), cfg, chosen_ref=chosen)
+    assert r2.verdict == "VIABLE" and r2.provisional is not firm
+    assert bool(_surface_note(r2)) is not firm
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Finca de 200 000 m2 en Talegón.",
+        "Finca de 200.000 m. en Talegón.",
+        "Finca de 20 Hs en Talegón.",
+        "Finca de 20 hect. en Talegón.",
+        "Finca de 2 millones de m2 en Talegón.",
+        "Finca de dos millones y medio de metros en Talegón.",
+        "Finca de doscientos mil metros en Talegón.",
+        "Finca de 60.000.000 m2 en Talegón.",
+        "Finca de 12 ha de olivar y 200 000 m2 de monte en Talegón.",
+        "Finca de 30 aranzadas en Talegón.",
+        "Finca de 40 marjales en Talegón.",
+        "Finca de 30 tareas en Talegón.",
+    ],
+)
+def test_otras_formas_de_escribir_la_superficie_tambien_cuentan(
+    cfg, fake_geo, catastro, ficha, description
+):
+    _official(ficha, 120_000.0)
+    r2 = _verified(cfg, size_m2=None, description=description)
+    assert r2.verdict == "VIABLE" and r2.provisional and _surface_note(r2)
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Finca de 120 000 m2 en Talegón.",
+        "Olivar en Talegón, a 2.000 m. del pueblo y a 300 m de la carretera.",
+        "Olivar en Talegón, parcela 12 200 del plano.",
+    ],
+)
+def test_lo_que_cuadra_o_no_es_una_superficie_no_quita_la_firmeza(
+    cfg, fake_geo, catastro, ficha, description
+):
+    _official(ficha, 120_000.0)
+    r2 = _verified(cfg, size_m2=None, description=description)
+    assert r2.verdict == "VIABLE" and not r2.provisional and not _surface_note(r2)
+
+
+@pytest.mark.parametrize(
+    ("description", "firm"),
+    [
+        ("Finca de 30 fanegas en Talegón.", False),
+        ("Finca de 30 aranzadas en Talegón.", False),
+        ("Parcela de 1 fanega (6.000 m2) en Talegón.", True),
+    ],
+)
+def test_una_medida_local_sin_metros_no_deja_descartar_en_firme_por_tamano(
+    cfg, fake_geo, catastro, ficha, description, firm
+):
+    _official(ficha, 6_000.0)
+    r2 = _verified(cfg, size_m2=6_000, description=description)
+    assert r2.verdict == "DESCARTAR" and r2.provisional is not firm
+    assert ("medida local" in _surface_note(r2)) is not firm

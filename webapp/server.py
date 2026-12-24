@@ -154,12 +154,15 @@ def _parcel_from_prop(prop: dict, extras: dict) -> Parcel:
     # El punto del anuncio, no el del mapa: si la finca ya se movió a una parcela,
     # usar ese sería darle la razón a la verificación anterior.
     lat, lon = extras["point"] if extras["point_kind"] else (prop["lat"], prop["lon"])
+    # Lo mismo con la superficie: una vez verificada, ``size_m2`` es la oficial.
+    ver = prop.get("verification") or {}
+    size = ver.get("listing_surface_m2") if ver.get("surface_checked") else prop.get("size_m2")
     return Parcel(
         id=prop["id"],
         title=prop["title"],
         lat=lat,
         lon=lon,
-        size_m2=prop.get("size_m2"),
+        size_m2=size,
         price_eur=prop.get("price_eur"),
         municipality=prop.get("municipality", ""),
         url=prop.get("url", ""),
@@ -187,6 +190,8 @@ def geolocate_property(pid: str, *, ref: str = "", runner=None) -> dict:
         verdict=prop.get("verdict", ""),
         provisional=True,
         candidate=list(prop.get("candidate") or []),
+        # Lo que ya se leyó del texto y si ahora falta: sin él no habrá veredicto firme.
+        verification={**(prop.get("verification") or {}), "text_unread": not parcel.description},
     )
     twins = _csv_twins(parcel)
     try:
