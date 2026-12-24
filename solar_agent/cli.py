@@ -4,6 +4,7 @@ Ejemplos::
 
     solar-agent --csv examples/sample_parcels.csv
     solar-agent --source boe --provincia malaga --limit 5
+    solar-agent --csv mis_terrenos.csv --verificar          # con el agente
     python -m solar_agent --csv mis_terrenos.csv --out-dir output/
 """
 
@@ -18,9 +19,10 @@ from pathlib import Path
 from .config import load_config
 from .dashboard import write_dashboard
 from .report import print_report, write_csv, write_json
-from .scoring import evaluate_parcel, refine_with_geolocation
+from .scoring import evaluate_parcel
 from .sources.boe import PROVINCES, load_auctions
 from .sources.manual import load_csv
+from .verification import verify_candidates
 
 log = logging.getLogger("solar_agent")
 
@@ -65,9 +67,12 @@ def _get_parcels(args, cfg):
         log.info("Cargadas %d parcelas desde %s", len(parcels), args.csv)
         return parcels
     province = args.provincia or cfg.get("region", {}).get("province", "malaga")
+    # «Polígono X, parcela Y» se busca en el Catastro de la provincia de la
+    # subasta (la versión 2.1.0 usaba siempre la de config.yaml: Málaga).
+    cfg.setdefault("geolocate", {})["province"] = PROVINCES[province][1]
     log.info("Buscando terrenos en subasta (BOE) en la provincia de %s…", PROVINCES[province][1])
     parcels = load_auctions(cfg, province, max_details=args.max_subastas)
-    log.info("%d subastas de suelo con ubicación aproximada", len(parcels))
+    log.info("%d subastas de suelo", len(parcels))
     return parcels
 
 
@@ -108,6 +113,15 @@ def build_arg_parser() -> argparse.ArgumentParser:
         choices=["official", "osm"],
         help="Proveedor de subestaciones (sobrescribe config)",
     )
+    ap.add_argument(
+        "--verificar",
+        action="store_true",
+        help="Verifica la ubicación de los candidatos N1/N2 con el agente (Claude Code "
+        "con tu suscripción, sin API de pago) cuando la cascada determinista no basta",
+    )
+    ap.add_argument(
+        "--modelo", help="Modelo del agente: haiku, sonnet u opus (por defecto, el de config)"
+    )
     ap.add_argument("--out-dir", default="output", help="Carpeta de salida (por defecto: output/)")
     ap.add_argument("--no-dashboard", action="store_true", help="No generar el dashboard HTML")
     ap.add_argument(
@@ -133,6 +147,8 @@ def main(argv=None) -> None:
         cfg["providers"]["protected"] = args.protected
     if args.grid:
         cfg["providers"]["grid"] = args.grid
+    if args.modelo:
+        cfg.setdefault("verifier", {})["model"] = args.modelo
 
     parcels = _get_parcels(args, cfg)
     if args.limit:
@@ -145,9 +161,7 @@ def main(argv=None) -> None:
     for i, p in enumerate(parcels, 1):
         log.info("Evaluando [%d/%d] %s", i, len(parcels), p.title[:55])
         try:
-            res = evaluate_parcel(p, cfg)
-            res = refine_with_geolocation(res, cfg)  # afina ubicación si procede
-            results.append(res)
+            results.append(evaluate_parcel(p, cfg))
         except Exception as e:  # noqa: BLE001
             log.error("Error evaluando %s: %s", p.id, e)
         if i < len(parcels):
@@ -155,6 +169,9 @@ def main(argv=None) -> None:
 
     if not results:
         sys.exit("No se pudo evaluar ninguna parcela.")
+
+    # Candidatos N1/N2: se busca su parcela real y se recalifican allí.
+    results = verify_candidates(results, cfg, use_agent=args.verificar)
 
     # Guardar primero los artefactos: así no se pierden aunque el informe por
     # consola falle (p.ej. consola sin UTF-8 pese a _force_utf8_io).

@@ -25,27 +25,39 @@ returns a **0–100 score** with a verdict, **VIABLE / REVISAR / DESCARTAR**
   the Andalusian Energy Agency, Natura 2000 sites from the European Environment
   Agency, solar yield from PVGIS (European Commission), parcels from the
   Spanish Catastro.
-- **Finds the real parcel.** Listings are usually geocoded to the centre of the
-  town. When it matters, the agent reads the cadastral reference (from the
-  text, local OCR of the photos or, optionally, Claude vision), locates the real
-  parcel and re-evaluates it there.
-- **Honest about uncertainty.** Every coordinate carries its precision; a
-  parcel can only be VIABLE if every criterion had real data; each verdict
-  lists its warnings.
+- **An agent where rules run out: the location verifier.** Listings rarely say
+  which cadastral parcel they sell. For the most promising candidates, Claude
+  Code — on the user's own subscription, no paid API — matches the places in the
+  listing with the Catastro's official names through a local MCP server. It gives
+  clues with a literal quote; code checks them, weighs all the evidence and
+  decides. The scoring itself stays deterministic, on purpose
+  ([design](docs/AGENTS.md)).
+- **Honest about uncertainty.** Every coordinate carries its precision. With an
+  approximate location, the criteria that depend on the point score and warn
+  but never discard: the verdict is *provisional* until the real parcel is
+  found. A parcel can only be VIABLE if every criterion had real data.
+- **Measured, not claimed.** The verifier competes with the free deterministic
+  cascade on [real land auctions](docs/BENCHMARK.md) whose official cadastral
+  reference is the hidden answer: parcels found, wrong parcels, turns, tokens,
+  time and notional cost.
 - **Resilient to flaky public APIs.** Disk cache, retries, Overpass mirror
   rotation that demotes failing instances (including broken mirrors that answer
   HTTP 200 with an error page), and fallbacks from official sources to OSM.
-- **Tested without the network.** 90 tests with simulated APIs, CI on Python
-  3.10–3.13, linted and formatted with ruff.
-- **Privacy by design.** The repository only ships fictitious demo parcels;
-  your own results are written to git-ignored files, and a test fails if real
-  listings ever reach the published demo.
+- **Tested without the network.** 421 tests with simulated APIs and a stand-in
+  for Claude Code, CI on Python 3.10–3.13, linted and formatted with ruff.
+- **Privacy by design.** Owners' names and ID numbers in registry texts are
+  removed by a rule-based redactor before anything is stored or shown to the
+  agent (a heuristic, tested on the formats found in BOE auctions, including
+  unpunctuated upper-case boundaries; it reduces exposure but cannot promise
+  100 %); the repository only
+  ships fictitious demo parcels and aggregate benchmark results, and a test
+  fails if real listings ever reach the published demo.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    IN["Parcels<br/>(CSV or BOE auctions)"] --> AG{{"Agent"}}
+    IN["Parcels<br/>(CSV or BOE auctions)"] --> AG{{"Screening pipeline<br/>(deterministic)"}}
     subgraph DATA["Official and open data"]
         GRID["Power grid<br/>Andalusian Energy Agency"]
         NAT["Natura 2000<br/>EEA"]
@@ -54,8 +66,8 @@ flowchart LR
         OSM["Rivers, towns<br/>OpenStreetMap"]
     end
     AG --> GRID & NAT & PV & DEM & OSM
-    AG -. "approximate location" .-> CAT["Catastro<br/>real parcel"]
-    CAT -. "re-evaluate" .-> AG
+    AG -. "best candidates<br/>N1 ∪ N2" .-> VER["Location verifier<br/>evidence card → cascade → Claude Code + MCP"]
+    VER -. "checked parcel:<br/>re-score" .-> AG
     AG --> SC["7 criteria → score 0–100<br/>+ discard rules → verdict"]
     SC --> OUT["CSV · JSON · HTML dashboard"]
     SC --> WEB["Web map with the<br/>official power grid"]
@@ -73,6 +85,56 @@ flowchart LR
 
 Why these weights, the scoring curves and the limitations are explained in
 [docs/METHODOLOGY.md](docs/METHODOLOGY.md).
+
+## The location verifier
+
+Every parcel is scored where the listing puts it, usually the centre of the
+town, with a provisional verdict. Then the best candidates are verified: the top
+N1 by the full score and the top N2 by the score without location criteria
+(area, then price per m²); a parcel in both lists is a *double candidate*, good
+with and without its location.
+
+1. **Evidence card:** the text against every parcel of the municipality (area,
+   distance to its place names, Catastro name, boundaries, crop, buildings) and,
+   if a photo shows a Catastro certificate, the reference printed on it. Code
+   weighs the evidence and accepts a parcel only if it clearly stands out.
+2. **Free cascade:** cadastral reference or "polígono X, parcela Y" in the
+   listing → Catastro.
+3. **Agent** (`solar-agent --verificar`), where neither has an answer:
+   `claude -p` relates the places in the text and photos to the official names of
+   the municipality, and the evidence card is computed again with those clues.
+   This needs the Catastro's free bulk files of the province; without them, the
+   agent searches for the parcel with the project's MCP tools (Catastro by
+   reference, by polygon/parcel and near a point; OpenStreetMap place names).
+4. **Deterministic check:** the reference exists, the municipality matches and,
+   for the cascade and the search agent, the area is within ±25 %. Otherwise it
+   does not count. If the Catastro does not answer, the result is "not checked",
+   never "does not exist".
+5. **Re-score at the real parcel**, where every rule can discard. Not found →
+   still provisional, never discarded for that. Several possible parcels →
+   *ambiguous*, with the best three on the map to choose by hand.
+
+The same tools are available by hand: open Claude Code in the repository and
+type `/verificar-ubicacion <listing>`. The web map's local server runs the
+verifier from a **Verify location** button. [How it is built](docs/AGENTS.md) ·
+[benchmark](docs/BENCHMARK.md)
+
+<!-- PILOT:START -->
+**Pilots** (10 development lots with no reference in the text, Claude Haiku,
+12-turn budget): the free cascade found 0 parcels; the agent found 1 and named
+no wrong parcel, at about 11 turns, 60 k input tokens and under a minute per
+run. Adding a search-by-area tool made it worse — 7 wrong parcels on the same
+10 lots — because every area holds dozens of parcels of similar size and the
+check accepted them; that tool is now off in automatic mode
+([details](docs/BENCHMARK.md)).
+<!-- PILOT:END -->
+
+<!-- CARD:START -->
+**Evidence card + clue agent** (75 development lots, cross-validated): 13
+parcels accepted, none wrong, 12 of them cited in the text; in 13 more lots the
+right parcel is one of the three proposed. The clue agent accounts for 1 of
+those 13: on registry texts it adds little ([details](docs/BENCHMARK.md)).
+<!-- CARD:END -->
 
 ## Quickstart
 
@@ -118,6 +180,7 @@ Other ways to use it:
 ```bash
 solar-agent --csv my_parcels.csv            # your own parcels (see examples/template.csv)
 solar-agent --source boe --provincia malaga  # land currently auctioned in the BOE
+solar-agent --csv my_parcels.csv --verificar # + the location verifier (Claude Code)
 python webapp/build_data.py --results "output/results*.json"
 python webapp/server.py                      # web map at http://localhost:8123
 ```
@@ -126,8 +189,11 @@ python webapp/server.py                      # web map at http://localhost:8123
 
 A CSV with `id,title,lat,lon,size_m2,price_eur,municipality,url` (only `lat`
 and `lon` are required). Optional columns: `precision` (`exacta` /
-`aproximada`), `descripcion`, `ref_catastral` and `fotos` (image URLs separated
-by `;`), used to locate the real parcel. Spanish Excel exports (`;` and decimal
+`aproximada`; unknown means approximate), `descripcion`, `ref_catastral`, `fotos`
+and `planos` (image URLs separated by `;`; `planos` are the ones the portal labels
+as plans, though screenshots with the property marked are also looked for in `fotos`),
+and `punto` (`exacto` / `oculto`: what the portal says about the listing's map
+point), used to locate the real parcel. Spanish Excel exports (`;` and decimal
 commas) are detected automatically.
 
 ## The web map
@@ -140,7 +206,7 @@ detail panel with the seven criteria, deep links and an orthophoto basemap.
 ![Detail of a parcel with its seven criteria](docs/img/detail.jpg)
 
 The demo parcels are **fictitious**, but they are scored by the real engine
-against real data. In the original study (June 2026) the agent screened
+against real data. In the original study (June 2026) the pipeline screened
 **53 real land listings** from four portals in the province of Málaga and
 flagged 11 as viable; those listings are not published because of the portals'
 terms of use. One of them shows why locating the real parcel matters: the
@@ -152,7 +218,17 @@ cadastral reference, has a 27 % slope and dropped to 70.
 ```text
 solar_agent/            Python package (CLI: solar-agent)
 ├── cli.py              command line interface
-├── scoring.py          the 7 criteria, discard rules and verdict
+├── verification.py     candidates → cascade / agent → deterministic check → re-score
+├── agents/             location verifier
+│   ├── clues.py        clue agent: official names behind the listing's words, and their checks
+│   ├── verifier.py     Claude Code (claude -p) runner, prompt and answer parsing
+│   ├── mcp_server.py   local MCP server with the tools (CLI: solar-mcp)
+│   ├── tools.py        Catastro, place names, photos, check and re-score
+│   └── extract.py      deterministic cascade (the benchmark baselines)
+├── bench/              benchmark: dataset builder, runner, report (CLI: solar-bench)
+├── pii.py              removal of personal data from registry texts
+├── textparse.py        Spanish areas, land class and cadastral references
+├── scoring.py          the 7 criteria, discard rules, verdict and N1/N2 candidates
 ├── models.py           Parcel, CriterionScore, ViabilityResult
 ├── config.yaml         weights, thresholds and API endpoints
 ├── report.py           console, CSV and JSON reports
@@ -164,15 +240,18 @@ solar_agent/            Python package (CLI: solar-agent)
 │   ├── terrain.py      slope from Open-Meteo elevation
 │   ├── context.py      rivers, towns, livestock routes (Overpass)
 │   ├── geocode.py      place-name geocoding with municipality guardrail
-│   ├── geolocate.py    real parcel via Catastro, OCR and optional vision
+│   ├── geolocate.py    Catastro OVC client and the free cascade (reference, polygon/parcel)
+│   ├── ocr.py          cadastral references printed in the listing's photos
 │   └── cache.py        disk cache
 └── sources/
     ├── manual.py       CSV input
     └── boe.py          land auctions published in the BOE
 webapp/                 static web map + optional local server
 examples/               sample, demo and template CSVs
-docs/                   methodology (EN/ES) and product vision
-tests/                  90 tests, no network
+docs/                   methodology (EN/ES), agent, benchmark and product vision
+tests/                  421 tests, no network
+.mcp.json               the MCP server for Claude Code (manual mode)
+.claude/commands/       /verificar-ubicacion (manual mode)
 ```
 
 ## Development
@@ -184,9 +263,14 @@ ruff check .        # lint
 ruff format .       # format
 ```
 
-Optional extras: `pip install -e ".[ocr]"` for local OCR of listing photos
-(needs the Tesseract binary) and `pip install -e ".[vision]"` for Claude vision
-(paid; set `ANTHROPIC_API_KEY` and enable `geolocate.enable_vision`).
+Optional extras: `pip install -e ".[ocr]"` to read the cadastral references
+printed in listing photos (it also needs the
+[Tesseract](https://github.com/tesseract-ocr/tesseract) program; if it is
+missing, a warning says so and the photos are not read) and
+`pip install -e ".[agente]"` for the location verifier's MCP server (Python
+3.11+). The verifier also needs
+[Claude Code](https://code.claude.com/) installed and logged in with your
+subscription; no API key is used.
 
 ## Limitations
 
@@ -207,7 +291,7 @@ go next: [docs/VISION.md](docs/VISION.md).
 | [Open-Meteo](https://open-meteo.com/) | Elevation (slope) | CC BY 4.0 |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) (Overpass, Nominatim) | Rivers, towns, livestock routes, geocoding | ODbL |
 | [Catastro](https://www.sedecatastro.gob.es/) (OVC web services) | Real parcel location | Free public service |
-| [IGN / CNIG](https://www.scne.es/) | Basemaps of the web map | CC BY 4.0 |
+| [IGN / CNIG](https://www.scne.es/) | Basemaps of the web map; PNOA orthophoto to check a listing's screenshots | CC BY 4.0 |
 | [Portal de Subastas del BOE](https://subastas.boe.es/) | Land auctions | Public information |
 
 The agent identifies itself with a User-Agent, caches every response and

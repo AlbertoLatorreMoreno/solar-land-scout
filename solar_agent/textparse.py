@@ -1,0 +1,429 @@
+"""Lectura de texto registral y de anuncios en español (funciones puras).
+
+Superficies (en cifra, en letra y en el formato registral «ha, a, ca»), clase
+rústica/urbana y referencias catastrales con separadores. Las usan tanto el
+flujo de producción (``sources/boe.py``) como los extractores comparados en el
+benchmark (``agents/extract.py``). Nacieron de los fallos que el benchmark
+encontró en los parsers de la versión 2.1.0.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+
+from .geo.geolocate import parse_cadastral_refs
+
+# ── Números escritos en letra («treinta y seis», «dos mil quinientos») ─────
+
+_UNITS = {
+    "cero": 0, "un": 1, "uno": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5,
+    "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12,
+    "trece": 13, "catorce": 14, "quince": 15, "dieciseis": 16, "diecisiete": 17,
+    "dieciocho": 18, "diecinueve": 19, "veinte": 20, "veintiun": 21, "veintiuno": 21,
+    "veintiuna": 21, "veintidos": 22, "veintitres": 23, "veinticuatro": 24,
+    "veinticinco": 25, "veintiseis": 26, "veintisiete": 27, "veintiocho": 28,
+    "veintinueve": 29, "treinta": 30, "cuarenta": 40, "cincuenta": 50, "sesenta": 60,
+    "setenta": 70, "ochenta": 80, "noventa": 90, "cien": 100, "ciento": 100,
+    "doscientos": 200, "doscientas": 200, "trescientos": 300, "trescientas": 300,
+    "cuatrocientos": 400, "cuatrocientas": 400, "quinientos": 500, "quinientas": 500,
+    "seiscientos": 600, "seiscientas": 600, "setecientos": 700, "setecientas": 700,
+    "ochocientos": 800, "ochocientas": 800, "novecientos": 900, "novecientas": 900,
+}  # fmt: skip
+_NUMWORD = r"(?:" + "|".join(sorted(_UNITS, key=len, reverse=True)) + r"|mil)"
+_WORDS_RE = rf"{_NUMWORD}(?:\s+(?:y\s+)?{_NUMWORD})*"
+_DIGITS_RE = r"\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?"
+
+
+def _deaccent(s: str) -> str:
+    return "".join(
+        c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c)
+    ).lower()
+
+
+def words_to_number(words: str) -> int | None:
+    """``"treinta y seis"`` → 36; ``"dos mil quinientos"`` → 2500."""
+    total, current, seen = 0, 0, False
+    for w in _deaccent(words).split():
+        if w == "y":
+            continue
+        if w == "mil":
+            current = (current or 1) * 1000
+            total += current
+            current, seen = 0, True
+        elif w in _UNITS:
+            current += _UNITS[w]
+            seen = True
+        else:
+            return None
+    return total + current if seen else None
+
+
+def _num(token: str) -> float | None:
+    token = token.strip()
+    if re.fullmatch(_DIGITS_RE, token):
+        if re.fullmatch(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?", token):  # 12.500,00
+            return float(token.replace(".", "").replace(",", "."))
+        return float(token.replace(",", "."))
+    n = words_to_number(token)
+    return float(n) if n is not None else None
+
+
+# Cantidad + unidad de superficie, sobre texto en minúsculas y sin tildes.
+# «ha» no cuenta si es el verbo («ha sido dictada»); «metros» a secas suele ser
+# una distancia, así que solo valen «metros cuadrados», «m2» y variantes.
+_UNIT_RE = (
+    r"(?P<u>her?ct?areas?|has?\b(?!\s+(?:sido|tenido|estado|quedado|resultado|de\s+ser))|ha\."
+    r"|centiareas?|cas?\b|ca\.|areas?\b|as?\b|m2\b|m\.\s?2|mts?\.?\s?2|metros\s+cuadrados"
+    # «19.787 metros con setenta decímetros cuadrados»
+    rf"|metros(?=\s*,?\s*(?:(?:y|con)\s+)?(?:{_DIGITS_RE}|{_WORDS_RE})\s+dec\s?imetros\s+cuadrados))"
+)
+_QTY_RE = re.compile(rf"(?P<n>{_DIGITS_RE}|{_WORDS_RE})\s*{_UNIT_RE}")
+_FACTOR = {"ha": 10_000.0, "a": 100.0, "ca": 1.0, "m2": 1.0}
+
+
+def _unit_kind(u: str) -> str:
+    u = u.replace(".", "").strip()
+    if u.startswith("he") or u in ("ha", "has"):  # también «herctáreas»
+        return "ha"
+    if u.startswith("centi") or u in ("ca", "cas"):
+        return "ca"
+    if u in ("a", "as", "area", "areas"):
+        return "a"
+    return "m2"
+
+
+# Portales: «43.914, 6 m²» (decimales tras un espacio) y «20,477 m²» (coma de millares).
+_SPACED_DECIMAL = re.compile(r"(\d{1,3}(?:\.\d{3})+), (\d{1,2})(?=\s*(?:m2|metros)\b)", re.I)
+_COMMA_THOUSANDS = re.compile(r"(?<![\d.,])([1-9]\d{0,2}(?:,\d{3})+)(?=\s*(?:m2|metros)\b)", re.I)
+
+
+# Finca a caballo entre dos términos: cuenta la parte que está en este.
+_SHARE_RE = re.compile(r"\bde\s+l[ao]s\s+cuales\s+corresponden?\s+al\s+termino\b", re.I)
+
+
+def surface_m2_from_text(text: str) -> float | None:
+    """Superficie del terreno en m² a partir de texto libre en español.
+
+    Entiende cifras («2,5 ha», «12.500 m²»), letras («una hectárea, treinta y
+    seis áreas, setenta y una centiáreas») y el formato registral «1 ha 36 a
+    71 ca». Si aparecen hectáreas y metros, manda la cabida en hectáreas (los
+    m² sueltos suelen ser lo construido); con solo m², la cifra mayor.
+    """
+    if not text:
+        return None
+    t = _deaccent(" ".join(text.split()))  # «m²» queda como «m2»
+    t = _SPACED_DECIMAL.sub(r"\1,\2", t)
+    t = _COMMA_THOUSANDS.sub(lambda m: m[1].replace(",", ""), t)
+    share = _SHARE_RE.search(t)
+    if share and _QTY_RE.search(t, share.end()):
+        t = t[share.end() :]
+    found = []  # (start, end, kind, value, abreviatura «a»)
+    for m in _QTY_RE.finditer(t):
+        val = _num(m.group("n"))
+        if val is None or val <= 0:
+            continue
+        u = m.group("u").replace(".", "").strip()
+        found.append((m.start(), m.end(), _unit_kind(u), val, u in ("a", "as")))
+    if not found:
+        return None
+    # Grupos «X ha, Y a y Z ca» (unidades decrecientes y contiguas).
+    groups, i = [], 0
+    order = {"ha": 0, "a": 1, "ca": 2}
+    while i < len(found):
+        _, e, k, v, abbrev = found[i]
+        total, last, size = v * _FACTOR[k], order.get(k), 1
+        j = i + 1
+        while (
+            last is not None
+            and j < len(found)
+            and found[j][2] in order
+            and order[found[j][2]] > last
+            and re.fullmatch(r"[\s,;y]*", t[e : found[j][0]])
+        ):
+            total += found[j][3] * _FACTOR[found[j][2]]
+            last, e, size = order[found[j][2]], found[j][1], size + 1
+            j += 1
+        # Una «a» suelta casi siempre es la preposición («lotes 1 a 3»).
+        if not (abbrev and size == 1):
+            groups.append((k, total))
+        i = j
+    if not groups:
+        return None
+    agrarian = [v for k, v in groups if k in ("ha", "a", "ca")]
+    value = agrarian[0] if agrarian else max(v for _, v in groups)
+    return value if 1 <= value <= 50_000_000 else None
+
+
+# ── Clase (rústica / urbana) ─────────────────────────────────────────
+
+# Declaración explícita de la clase: «RUSTICA:», «finca rústica», «suelo urbano»…
+# («casco urbano» o «núcleo urbano» NO declaran nada sobre la finca).
+_EXPLICIT_RE = re.compile(
+    r"(?:\b(?:finca|parcela|suelo|terreno|naturaleza|clase|predio)s?\s+"
+    r"(?P<a>r[úu]stic|urban)[ao]s?\b|\b(?P<b>r[úu]stic|urban)[ao]s?\s*[:.])",
+    re.I,
+)
+# Vocabulario agrario y la fraseología registral de las fincas rústicas
+# («trozo/suerte de tierra», «al sitio de…», «polígono 7» catastral).
+_LAND_WORDS = re.compile(
+    r"\b(olivar|olivos|secano|regad[íi]o|labor|erial|almendr\w*|cortijo|monte|pastos?|"
+    r"vi[ñn]edo|frutales|c[íi]tricos|naranjos|cereal|dehesa|huerta|pinar|encinar|"
+    r"invernadero|agr[íi]col\w*|cultivo|tierra\s+calma|(?:trozo|suerte|haza|pedazo)\s+de\s+"
+    r"tierra|al\s+sitio\s+(?:de|llamado|denominado)|paraje|pago\s+del?|hect[áa]reas?|"
+    r"\d\s*ha\b|r[úu]stic[ao]s?)\b",
+    re.I,
+)
+# Inmuebles urbanos y su fraseología (planta, calle, local, solar…). «Solar»
+# solo cuenta aquí tras quitar «huerto/planta solar» (ver _SOLAR_ENERGY).
+_BUILT_WORDS = re.compile(
+    r"\b(vivienda|casa|chalet|adosad[ao]|piso|apartamento|[áa]tico|d[úu]plex|local|oficina|"
+    r"garaje|aparcamiento|trastero|nave\s+industrial|pol[íi]gono\s+industrial|almac[ée]n|"
+    r"solar|edificio|edificaci[óo]n|urbana|urbanizable|urbanizaci[óo]n|"
+    r"planta\s+(?:baja|primera|segunda|tercera|cuarta|alta|s[óo]tano)|calle|avenida|portal)\b",
+    re.I,
+)
+# «huerto/planta/parque solar», «placas solares»: energía, no un solar urbano.
+_SOLAR_ENERGY = re.compile(
+    r"\b(huerto|planta|parque|instalaci[oó]n|energ[ií]a|placas?|paneles?|campo)\s+solar(es)?\b",
+    re.I,
+)
+
+
+def class_from_text(text: str) -> bool | None:
+    """True = rústica, False = urbana, None = el texto no lo deja claro."""
+    t = _SOLAR_ENERGY.sub(" ", text or "")
+    m = _EXPLICIT_RE.search(t)
+    if m:
+        kind = (m.group("a") or m.group("b") or "").lower()
+        return kind.startswith(("rústic", "rustic"))
+    if _LAND_WORDS.search(t):
+        return True  # un cortijo con vivienda sigue siendo rústico
+    if _BUILT_WORDS.search(t):
+        return False
+    return None
+
+
+# ── Referencia catastral con separadores ─────────────────────────────
+
+_RC_RUSTIC = re.compile(r"\b(\d{5})[\s.\-]?([A-Z])[\s.\-]?(\d{3})[\s.\-]?(\d{5})")
+_RC_URBAN = re.compile(r"\b(\d{7})[\s.\-]?([A-Z]{2}\d{4}[A-Z])")
+
+
+def refs_from_text(text: str) -> list[str]:
+    """Referencias catastrales de 14 caracteres, admitiendo espacios, puntos o guiones."""
+    up = (text or "").upper()
+    out: list[str] = []
+    for rc in parse_cadastral_refs(up):
+        if rc not in out:
+            out.append(rc)
+    for m in _RC_RUSTIC.finditer(up):
+        rc = "".join(m.groups())
+        if rc not in out:
+            out.append(rc)
+    for m in _RC_URBAN.finditer(up):
+        rc = "".join(m.groups())
+        if rc not in out:
+            out.append(rc)
+    return out
+
+
+# ── Polígono y parcela ───────────────────────────────────────────────
+#
+# ``geo.geolocate.parse_poligono_parcela`` (la de la versión 2.1.0) solo lee
+# cifras. Los registros también escriben «la parcela número dos del polígono
+# diecisiete», y algún texto trae erratas en la tilde («PÓLÍGONO»). En los 75
+# lotes de desarrollo, 11 textos dan polígono y parcela y los 11 aciertan.
+
+_NO_RE = r"(?:(?:numeros?|num\.?|n[ºo°]\.?|n\.)\s*)?"
+# El número acaba ahí, o el portal se ha comido el espacio («parcela 54hoya honda»).
+# «54ha» y «500metros» son medidas, no parcelas.
+_END_RE = r"(?:\b|(?=[a-zñ]{4})(?!hect|herc|metro|area|fane|centi|kilom|euro))"
+_NUM_RE = rf"{_NO_RE}(\d{{1,5}}{_END_RE}|{_WORDS_RE}\b)"
+_POL_RE = r"(?<![a-zñ])pol(?:igono|ig\.?|\.)"
+_PAR_RE = r"(?<![a-zñ])parc(?:ela|\.)"
+# «parcelas 94, 150 y 151». Solo en cifra. Para donde empieza una medida: en
+# «parcelas 5 y 6, 2 km» y en «parcelas 5, 6 y 1.510 m2» son la 5 y la 6. De «94 a
+# 97» o «94/95» no se lee nada: no se sabe si es un tramo.
+_ITEM_RE = (
+    rf"{_NO_RE}\d{{1,5}}{_END_RE}(?![.,]\d)(?!\s*(?:m2?|mts?|metros?|has?|hect\w*|herc\w*|"
+    r"areas?|centi\w*|fanegas?|kms?|kilometros?|euros?)\b)(?!\s*[%€])"
+)
+_LIST_RE = (
+    rf"((?:{_NO_RE}\d{{1,5}}\s*,\s*)*{_NO_RE}\d{{1,5}}\s*,?\s*[ye]\s+{_ITEM_RE}"
+    rf"|{_ITEM_RE}(?:,\s+{_ITEM_RE})*)(?!\s*(?:al?\s|[-–/])\s*\d[\d.,]*\b(?!\s*(?:km|kilom|m\b|metro|min)))"
+)
+_POLPARS = rf"{_POL_RE}\s*{_NUM_RE}[^\d.;]{{0,25}}?(?<![a-zñ])parcelas\s*{_LIST_RE}"
+_PARSPOL = rf"(?<![a-zñ])parcelas?\s*{_LIST_RE}[^\d.;]{{0,25}}?{_POL_RE}\s*{_NUM_RE}"
+_POLPAR = rf"{_POL_RE}\s*{_NUM_RE}[^\d.;]{{0,25}}?{_PAR_RE}\s*{_NUM_RE}"
+_PARPOL = rf"{_PAR_RE}\s*{_NUM_RE}[^\d.;]{{0,25}}?{_POL_RE}\s*{_NUM_RE}"
+# Todas a la vez y de izquierda a derecha: en «parcela 5 del polígono 8 y parcela 3
+# del polígono 9», el 8 ya está usado y no se junta con la 3.
+_CITED_TXT = re.compile("|".join((_POLPARS, _PARSPOL, _POLPAR, _PARPOL)))
+# Una lista de parcelas que linda con la finca no es la finca.
+_BORDER_TXT = re.compile(
+    r"\b(?:lind(?:a|an|e|es|ando|eros?)|colind(?:a|an|ando))\b[^.]*$"
+    r"|\b(?:norte|sur|este|oeste|levante|poniente|saliente|mediodia)\s*[,:]?\s*(?:con\s+)?(?:las\s+)?$"
+)
+# «DEHESA 20 PARCELA 531»: paraje, polígono y parcela sin la palabra «polígono».
+_BARE_TXT = re.compile(
+    rf"\b(?!parcela|numero|calle)[a-zñ]{{4,}}\s+(\d{{1,3}})\s+{_PAR_RE}\s+(\d{{1,5}})\b"
+)
+
+
+def polygon_parcel_from_text(text: str) -> list[tuple[str, str, bool]]:
+    """Pares ``(polígono, parcela, explícito)`` del texto, en cifra o en letra.
+
+    ``"polígono 2, parcelas 94, 150 y 151"`` da tres pares.
+
+    ``explícito`` es False si falta la palabra «polígono»: es una pista, no una
+    declaración. Los números de un plano de parcelación («parcela nº 13 del
+    plano») no cuentan, porque no van con un polígono numerado.
+    """
+    t = _deaccent(" ".join((text or "").split()))
+    found: list[tuple[str, str, bool]] = []
+    for m in _CITED_TXT.finditer(t):
+        pol1, many1, many2, pol2, pol3, par3, par4, pol4 = m.groups()
+        many = many1 or many2
+        numbers = re.findall(r"\d+", many) if many else [par3 or par4]
+        if len(numbers) > 1 and _BORDER_TXT.search(t[: m.start()]):
+            continue
+        found += [(pol1 or pol2 or pol3 or pol4, n, True) for n in numbers]
+    found += [(*m.groups(), False) for m in _BARE_TXT.finditer(t)]
+    out: list[tuple[str, str, bool]] = []
+    for a, b, explicit in found:
+        pol, par = _num(a), _num(b)
+        if not pol or not par or pol >= 1000 or par >= 100_000:
+            continue
+        pair = (str(int(pol)), str(int(par)))
+        if pair not in [x[:2] for x in out]:
+            out.append((*pair, explicit))
+    return out
+
+
+# ── Pistas de ubicación: topónimos y linderos ────────────────────────
+#
+# Primera versión, por reglas, de la «ficha de pistas» del verificador. Los
+# textos registrales siguen fórmulas fijas («al sitio de…», «pago llamado…»,
+# «Linda: norte, camino…»); los anuncios de portales, no (para esos se usará
+# el modelo de lenguaje). El benchmark mide qué parte de la verdad recogen.
+
+# Marcadores tras los que viene el nombre de un lugar.
+_TOPO_INTRO = re.compile(
+    r"\b(?:(?:paraje|sitios?|pagos?|partido|lugar|diputaci[oó]n|caser[ií]o|aldea|barriada)"
+    r"(?:\s+(?:llamad[oa]s?|denominad[oa]s?|conocid[oa]s?\s+(?:como|por)))?"
+    r"|llamad[oa]s?|denominad[oa]s?|conocid[oa]s?\s+(?:como|por)|en\s+realidad"
+    r"|sit[ao]s?\s+en|situad[ao]s?\s+en)"
+    r"(?:\s+(?:de\s+los|de\s+las|de\s+la|del|de|el|la|los|las))?\s+",
+    re.I,
+)
+# Palabras que forman parte del propio nombre («Cortijo de los Almendrillos»).
+_TOPO_HEAD = re.compile(
+    r"\b(?:cortij(?:o|ada)|hacienda|dehesa|haza|huerta|vega|cerro|loma|molino|venta|"
+    r"cañada|canada|barranco|rambla|fuente)\s+(?:de\s+los|de\s+las|de\s+la|del|de)\s+",
+    re.I,
+)
+# Dónde acaba el nombre.
+_TOPO_END = re.compile(
+    r"[,.;:()\n\d]|\s(?:de\s+cabida|con|que|en|sit[ao]|situad[ao]|en\s+t[ée]rmino|t[ée]rmino|"
+    r"del\s+t[ée]rmino|de\s+este\s+t[ée]rmino|linda|lindando|superficie|procedente|inscrita|"
+    r"tiene|mide|ocupa|compuesta|equivalentes?|y\s+sobre|sobre|"
+    r"(?:y\s+)?(?:al|por\s+el)\s+(?:norte|sur|este|oeste|levante|poniente|saliente|mediod[ií]a))\b",
+    re.I,
+)
+_TOPO_ALT = re.compile(
+    r"\s+(?:o|y)\s+(?:tambi[ée]n\s+)?(?:(?:conocid[oa]|llamad[oa]|denominad[oa])\s+"
+    r"(?:como|por)\s+)?(?:(?:el|la|los|las)\s+)?",
+    re.I,
+)
+_TOPO_LEAD = re.compile(r"^(?:(?:el|la|los|las|de|del)\s+)+", re.I)
+_TOPO_TRAIL = re.compile(r"(?:\s+(?:de|del|la|las|los|el|y|o|en|a|al))+$", re.I)
+_GENERIC = {
+    "TIERRA", "TIERRAS", "SECANO", "REGADIO", "LABOR", "OLIVAR", "OLIVOS", "CARRETERA",
+    "CAMINO", "TERMINO", "MUNICIPAL", "FINCA", "PARCELA", "SUERTE", "RUSTICA", "CABIDA",
+    "DICHO", "DICHA", "MISMO", "MISMA", "PRESENTE", "ESTE", "ESTA", "CAMPO", "TRANCE",
+    "PEDAZO", "TROZO", "HAZA", "DEHESA", "CORTIJO", "HACIENDA", "HUERTA", "VEGA", "CERRO",
+    "LOMA", "MONTE", "PLANO", "PARCELACION", "POLIGONO",
+}  # fmt: skip
+
+
+def _significant(name: str) -> list[str]:
+    words = _deaccent(name).upper().split()
+    return [w for w in words if len(w) >= 4 and w not in _GENERIC]
+
+
+def toponyms_from_text(text: str, limit: int = 8) -> list[str]:
+    """Nombres de lugar del texto: parajes, pagos, sitios, cortijos…
+
+    ``"al sitio de LOS POZUELOS"`` → ``["LOS POZUELOS"]``; ``"pago llamado Haza
+    del Mojón o también conocido por el Hoyo de Montoya"`` → ``["Haza del Mojón",
+    "Hoyo de Montoya"]``. Descarta lo genérico («tierra de secano»).
+    """
+    if not text:
+        return []
+    t = " ".join(text.split())
+    found: list[tuple[int, str]] = []
+    for rx, keep_marker in ((_TOPO_INTRO, False), (_TOPO_HEAD, True)):
+        for m in rx.finditer(t):
+            start = m.start() if keep_marker else m.end()
+            tail = t[m.end() :]
+            end = _TOPO_END.search(tail)
+            body = tail[: end.start()] if end else tail
+            name = (t[start : m.end()] if keep_marker else "") + body
+            for alt in _TOPO_ALT.split(name):
+                alt = _TOPO_TRAIL.sub("", alt.strip())
+                if not keep_marker:
+                    alt = _TOPO_LEAD.sub("", alt)
+                alt = " ".join(alt.split()[:6]).strip(" -")
+                if alt and _significant(alt):
+                    found.append((m.start(), alt))
+    out: list[str] = []
+    seen: set[str] = set()
+    for _, name in sorted(found):
+        key = " ".join(_significant(name))
+        if key not in seen:
+            seen.add(key)
+            out.append(name)
+    return out[:limit]
+
+
+_RUMBO = {
+    "NORTE": "N", "SUR": "S", "MEDIODIA": "S", "ESTE": "E", "LEVANTE": "E", "SALIENTE": "E",
+    "NACIENTE": "E", "OESTE": "O", "PONIENTE": "O", "NORESTE": "NE", "NOROESTE": "NO",
+    "SURESTE": "SE", "SUROESTE": "SO",
+}  # fmt: skip
+_LINDE_TIPOS = (
+    ("termino", r"t[ée]rminos?\s+(?:municipal|de)|junta\s+de\s+los\s+t[ée]rminos|l[ií]mite"),
+    ("carretera", r"carretera|ctra|autov[ií]a|autopista"),
+    ("camino", r"camino|vereda|senda|ca[ñn]ada|cordel|colada|v[ií]a\s+pecuaria|carril"),
+    ("agua", r"arroyo|r[ií]o|rambla|barranco|acequia|canal|cauce|regajo"),
+    ("ferrocarril", r"ferrocarril|v[ií]a\s+f[ée]rrea"),
+    ("calle", r"calle|avenida|plaza"),
+    ("parcela", r"parcela|finca|resto|tierras?|otra|suerte|haza"),
+)
+
+
+def linderos_from_text(text: str) -> list[dict]:
+    """Linderos del texto: ``[{rumbo, tipo, texto}]``.
+
+    ``rumbo``: N, NE, E, SE, S, SO, O, NO o ``"rel"`` (frente, fondo,
+    derecha…). ``tipo``: camino, carretera, agua, termino, ferrocarril, calle,
+    parcela u otro. Los nombres de personas ya deberían venir anonimizados.
+    """
+    from .pii import LINDA_RE, SEGMENT_RE, SPLIT_RE
+
+    out: list[dict] = []
+    for clause in LINDA_RE.finditer(text or ""):
+        for part in SPLIT_RE.split(clause.group(2)):
+            m = SEGMENT_RE.match(part or "")
+            if not m:
+                continue
+            words = re.findall(r"[A-Z]+", _deaccent(m.group(1)).upper())
+            rumbo = next((_RUMBO[w] for w in reversed(words) if w in _RUMBO), "rel")
+            desc = " ".join(m.group(2).split()).strip(" ,;.")
+            tipo = next(
+                (k for k, rx in _LINDE_TIPOS if re.search(rf"\b(?:{rx})", desc, re.I)),
+                "parcela" if "[PERSONA]" in desc else "otro",  # tierras de un colindante
+            )
+            out.append({"rumbo": rumbo, "tipo": tipo, "texto": desc[:120]})
+    return out

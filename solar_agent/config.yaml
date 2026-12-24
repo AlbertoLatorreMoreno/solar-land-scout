@@ -77,32 +77,63 @@ providers:
   # añade una consulta Overpass lenta por parcela. Desactivada por defecto.
   include_powerlines: false
 
-# ── Geolocalización real de la parcela (Catastro) ───────────────
+# ── Ubicación real de la parcela (Catastro) ─────────────────────
 # Los portales no suelen dar la coordenada exacta del terreno (la geocodifican
-# al municipio/paraje). Cuando un terreno es prometedor o lo descarta la
-# pendiente, se intenta afinar con la referencia catastral / polígono-parcela
-# del anuncio vía Catastro, y se re-evalúa pendiente y distancia a red.
-# Las filas con `precision: exacta` en el CSV no se re-localizan.
+# al municipio/paraje). Todas las parcelas se puntúan en su ubicación
+# aproximada con veredicto PROVISIONAL (lo que depende del punto no descarta).
+# Los candidatos N1/N2 (sección `verifier`) se verifican: primero con la ficha
+# de pruebas y la cascada determinista y gratuita (referencia catastral o
+# polígono/parcela del texto) y, con `solar-agent --verificar`, con el agente.
+# Las filas con `precision: exacta` en el CSV no se verifican.
 geolocate:
   enabled: true
-  min_score: 70            # dispara verificación si score >= (todos los VIABLE)
-  on_slope_hardfail: true  # y también si la parcela se descarta por pendiente
   province: "MALAGA"       # provincia por defecto para polígono/parcela (DNPPP)
-  # Lectura de la referencia catastral / mapa en las FOTOS y PLANOS del anuncio
-  # por VISIÓN (Claude). Solo se usa si el texto no trae RC ni el OCR la
-  # encuentra. Es de PAGO, así que viene desactivada: actívala solo si tienes
-  # el extra `vision` instalado y ANTHROPIC_API_KEY (si faltan, se omite).
-  # Ajustes pensados para gastar lo mínimo en tokens:
-  enable_vision: false
-  vision_model: "claude-haiku-4-5"  # modelo pequeño y económico
-  vision_max_images: 3              # menos imágenes = menos tokens (la RC suele estar en 1)
-  vision_max_edge_px: 1024          # reescala las imágenes; coste ≈ ancho×alto/750 tokens
-  # OCR local GRATIS (0 tokens). Se intenta ANTES que la visión de pago. Si no
-  # está el binario Tesseract instalado, se omite solo y se usa la visión.
+  # Leer la referencia catastral impresa en las fotos (certificados del Catastro,
+  # fichas del SIGPAC). Es local y gratuito: necesita el programa Tesseract y el
+  # extra `ocr` (Pillow). Si falta alguno, avisa una vez y sigue sin leerlas.
   enable_ocr: true
-  # (opcional) si la autodetección del binario/idioma falla, fíjalos a mano:
+  # (opcional) si no lo encuentra solo:
   # tesseract_cmd: "C:\\Program Files\\Tesseract-OCR\\tesseract.exe"
-  # tesseract_lang: "eng"   # solo 'eng' instalado; añade 'spa' para tildes
+  # tesseract_lang: "eng"   # basta para una referencia: son letras y cifras
+
+# ── Agente verificador de ubicación (Claude Code, con la suscripción) ─
+# Candidatos: N1 = los mejores por puntuación provisional completa; N2 = los
+# mejores por la puntuación sin criterios de ubicación (superficie; a igualdad,
+# menor €/m²). Se verifica la unión; si una parcela está en las dos listas se
+# verifica una vez (doble candidato) y no se rellena con las siguientes.
+# El agente es `claude -p` con la sesión del usuario: no usa API de pago.
+verifier:
+  n1: 5
+  n2: 5
+  model: "haiku"           # alias de Claude Code: haiku | sonnet | opus (o un nombre completo)
+  max_turns: 12            # tope de turnos por parcela (agente de búsqueda)
+  clue_turns: 6            # tope de turnos por parcela (agente de pistas)
+  timeout_s: 420           # tope de tiempo por parcela
+  area_tolerance: 0.25     # validación: superficie del Catastro ±25 % de la del anuncio
+  # Ficha de pruebas (solar_agent/evidence.py): compara el texto con las parcelas
+  # del municipio. Acepta una solo si su probabilidad llega a accept_p; si no,
+  # deja la ubicación «ambigua» con las tres mejores para revisarlas a mano.
+  evidence: true
+  accept_p: 0.90
+  shortlist: 40            # fichas del Catastro que se piden por anuncio
+  # Búsqueda de parcelas por superficie (WFS INSPIRE del Catastro). Apagada en
+  # modo automático: en el piloto de dev hizo que el agente propusiera parcelas
+  # equivocadas (hay decenas de superficie parecida por zona). Ver docs/BENCHMARK.md.
+  area_search: false
+  max_photos: 4            # fotos del anuncio que puede ver el agente
+  photo_max_edge_px: 1024  # se reescalan para no gastar contexto
+  # Planos del anuncio (columna `planos` del CSV): si hay, el agente ve los planos
+  # y no las fotos, a más tamaño porque llevan números de parcela pequeños.
+  max_plans: 3
+  plan_max_edge_px: 1600
+  plan_model: "sonnet"     # modelo del agente de pistas cuando hay planos (lee mejor los números)
+  plan_shape: true         # compara la finca dibujada con las parcelas (sin IA; pide Pillow)
+  # Coloca las finalistas donde el plano dibuja la finca y compara lo de alrededor: con la
+  # ortofoto del IGN si es una captura aérea y con las lindes si es un mapa (sin IA). Busca
+  # también en la galería capturas con la finca marcada que el portal no llama plano.
+  plan_context: true
+  max_gallery: 40          # fotos de la galería que se miran (se bajan una a una)
+  # claude_bin: "C:\\Users\\...\\claude.exe"   # si `claude` no está en el PATH
 
 # ── APIs externas (todas gratuitas y sin clave) ─────────────────
 apis:
@@ -127,6 +158,13 @@ apis:
   # sin clave. CPMRC: referencia catastral → coords; DNPPP: polígono/parcela → RC.
   catastro_cpmrc: "http://ovc.catastro.meh.es/ovcservweb/OVCSWLocalizacionRC/OVCCoordenadas.asmx/Consulta_CPMRC"
   catastro_dnppp: "http://ovc.catastro.meh.es/ovcservweb/OVCSWLocalizacionRC/OVCCallejero.asmx/Consulta_DNPPP"
+  # Ortofoto PNOA del IGN (WMS, gratis y sin clave): para cotejar las finalistas cuando
+  # el anuncio trae una captura aérea. Ver solar_agent/geo/plan_context.py.
+  pnoa_wms: "https://www.ign.es/wms-inspire/pnoa-ma"
+  pnoa_layer: "OI.OrthoimageCoverage"
+  # (opcional) Descarga masiva CAT del Catastro, por provincias y fuera de git: evita el
+  # límite de peticiones por hora del servicio web. Ver solar_agent/geo/catastro_cat.py.
+  catastro_cat_dir: "_privado/catastro"
   # Inundabilidad: visor/capa oficial SNCZI (MITECO) para CONFIRMACIÓN MANUAL.
   # El WMS no es accesible de forma fiable server-side, por lo que el criterio
   # usa un proxy automático (OSM cauces + llaneza del terreno).
@@ -140,4 +178,4 @@ apis:
   # ejecución, porque después pasa al final de la cola de espejos.
   overpass_timeout_s: 60
   # Identificación ante los servicios públicos (política de uso de Nominatim).
-  user_agent: "solar-land-agent/2.1 (open-source PV site screening)"
+  user_agent: "solar-land-agent/2.2 (open-source PV site screening)"

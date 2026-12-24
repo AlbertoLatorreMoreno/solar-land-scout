@@ -35,6 +35,32 @@ _PRECISION_ALIASES = {
 }
 
 
+# Criterios en el orden en que se evalúan (cabecera estable del CSV).
+CRITERIA_NAMES = [
+    "Superficie",
+    "Pendiente",
+    "Irradiación",
+    "Conexión a red",
+    "Espacios protegidos",
+    "Acceso / núcleos",
+    "Inundabilidad",
+]
+# Lo único que no depende del punto: la superficie del anuncio. Con ubicación
+# aproximada, el resto de criterios puntúa y avisa, pero no descarta.
+POINT_INDEPENDENT = {"Superficie"}
+
+
+# Orden del ranking: primero el veredicto y, dentro de cada uno, la puntuación.
+# Una parcela descartada por una regla dura (p. ej. dentro de Red Natura) puede
+# tener buena media ponderada, pero nunca debe aparecer por encima de una viable.
+VERDICT_ORDER = {"VIABLE": 0, "REVISAR": 1, "DESCARTAR": 2}
+
+
+def rank_key(result) -> tuple:
+    """Clave de ordenación de ``ViabilityResult``: veredicto y luego puntuación."""
+    return (VERDICT_ORDER.get(result.verdict, 3), -result.overall_score)
+
+
 def source_label(src: str) -> str:
     """Nombre legible del portal de origen; genérico si se desconoce."""
     return SOURCE_LABELS.get((src or "").strip().lower(), (src or "el anuncio"))
@@ -46,6 +72,19 @@ def from_source_label(src: str) -> str:
     if label.startswith("el "):
         return "del " + label[3:]
     return "de " + label
+
+
+# Lo que el portal dice del punto de su mapa (no es la precisión de ``lat``/``lon``
+# para puntuar: un punto «exacto» lo pone quien anuncia y puede estar mal).
+_POINT_ALIASES = {
+    **dict.fromkeys(("exacto", "exacta", "exact"), "exacto"),
+    **dict.fromkeys(("oculto", "oculta", "hidden", "zona", "aproximado"), "oculto"),
+}
+
+
+def normalize_point(value: str | None) -> str:
+    """``exacto``, ``oculto`` o '' si el anuncio no dice nada de su punto."""
+    return _POINT_ALIASES.get((value or "").strip().lower(), "")
 
 
 def normalize_precision(value: str | None) -> str:
@@ -69,10 +108,17 @@ class Parcel:
     # Datos del anuncio para geolocalizar la parcela real (Catastro):
     description: str = ""  # texto de la ficha (puede traer RC)
     ref_catastral: str = ""  # referencia catastral si se conoce
-    images: list = field(default_factory=list)  # URLs de fotos/planos (OCR/visión)
+    images: list = field(default_factory=list)  # URLs o rutas de las fotos
+    plans: list = field(default_factory=list)  # las que el portal marca como plano
+    # Si ``lat``/``lon`` son el punto del mapa del anuncio: "exacto" u "oculto".
+    point_kind: str = ""
     # Precisión de lat/lon: "exacta" (parcela real), "aproximada" (municipio o
-    # paraje) o "" (desconocida). Con "exacta" no se intenta afinar ubicación.
+    # paraje) o "" (desconocida). Solo "exacta" permite descartar por los
+    # criterios que dependen del punto; lo demás da un veredicto provisional.
     coord_precision: str = ""
+    # Clase catastral si se conoce ("RU" rústica, "UR" urbana). Lo urbano se
+    # descarta: el proyecto solo criba suelo rústico.
+    catastro_class: str = ""
 
     @property
     def size_ha(self) -> float | None:
@@ -95,6 +141,9 @@ class CriterionScore:
     unit: str = ""
     detail: str = ""
     hard_fail: bool = False  # si True, descarta la parcela
+    # Con ubicación aproximada, un criterio que dependa del punto no descarta:
+    # se marca aquí que descartaría si esa ubicación fuera la real.
+    would_discard: bool = False
     source: str = ""  # procedencia del dato (oficial/OSM/...)
     meta: dict = field(default_factory=dict)  # datos extra para el dashboard
 
@@ -109,6 +158,15 @@ class ViabilityResult:
     verdict: str = ""  # VIABLE / REVISAR / DESCARTAR
     potential_mw: float | None = None
     notes: list[str] = field(default_factory=list)
+    # Veredicto provisional: la coordenada no es la de la parcela real, así
+    # que los criterios que dependen del punto no han podido descartar.
+    provisional: bool = False
+    # Candidato a verificación de ubicación: ["N1"], ["N2"] o ["N1", "N2"]
+    # (doble candidato: bueno con y sin los criterios de ubicación).
+    candidate: list[str] = field(default_factory=list)
+    # Resultado de la verificación (cascada determinista o agente): estado,
+    # referencia catastral, evidencias, comprobaciones y consumo.
+    verification: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -116,6 +174,7 @@ class ViabilityResult:
         # conservamos la referencia catastral, que sí es útil en la salida.
         d["parcel"].pop("description", None)
         d["parcel"].pop("images", None)
+        d["parcel"].pop("plans", None)
         d["parcel"]["size_ha"] = self.parcel.size_ha
         d["parcel"]["price_per_m2"] = self.parcel.price_per_m2
         return d

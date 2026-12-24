@@ -5,6 +5,9 @@ _privado/
 .env
 
 # ── Local outputs of the pipeline ────────────────────────────────
+# Benchmark data: auction texts (anonymised, but still not for git), API
+# cache and per-run traces. Only aggregate results are published.
+bench_data/
 .cache/
 output/
 resultados*.csv
@@ -33,7 +36,10 @@ dist/
 venv/
 
 # ── Editors / OS / local tooling ─────────────────────────────────
-.claude/
+# Claude Code: local settings stay private; the project's commands are shared
+# (the manual mode of the location verifier, /verificar-ubicacion).
+.claude/*
+!.claude/commands/
 .vscode/
 .idea/
 .DS_Store

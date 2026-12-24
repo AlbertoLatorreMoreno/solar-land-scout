@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "solar": {
+      "command": "${SOLAR_MCP:-.venv/Scripts/solar-mcp.exe}",
+      "args": [],
+      "env": {
+        "PYTHONIOENCODING": "utf-8"
+      }
+    }
+  }
+}

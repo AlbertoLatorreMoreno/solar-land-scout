@@ -14,9 +14,10 @@ One point per parcel (`lat`, `lon`) plus, optionally, its size, price,
 municipality and the listing text. The **price is not scored**: it is a
 business filter applied before screening, not a physical constraint.
 
-A `precision` column tells the agent whether the coordinates are the real
-parcel (`exacta`) or an approximation (`aproximada`, e.g. the centre of the
-municipality, which is what most listing portals publish).
+A `precision` column says whether the coordinates are the real parcel
+(`exacta`) or an approximation (`aproximada`, e.g. the centre of the
+municipality, which is what most listing portals publish). Unknown precision is
+treated as approximate.
 
 ## The seven criteria
 
@@ -51,8 +52,24 @@ municipality, which is what most listing portals publish).
 4. **No VIABLE on incomplete data:** if any criterion could not be computed
    (a public API was down, so it got a neutral score), a parcel that would be
    `VIABLE` is downgraded to `REVISAR` and the reason is written in its notes.
+5. **Urban land according to the Catastro** → `DESCARTAR`: the project only
+   screens rustic land.
 
-The agent also adds **notes that do not change the score**: slope between 15 %
+### Approximate location: a provisional verdict
+
+Six of the seven criteria depend on the point (slope, grid, protected areas,
+flood risk, access, irradiation). When the coordinates are not the real parcel,
+those criteria **score and warn but do not discard**, and the verdict is marked
+**provisional**:
+
+- a criterion that would discard is flagged ("would discard if this location
+  were the real one") and the parcel goes to `REVISAR`;
+- a low weighted score does not discard either (it also comes from the point);
+- only what does not depend on the point discards: an area under 1 ha.
+
+With exact coordinates every rule applies as above.
+
+The pipeline also adds **notes that do not change the score**: slope between 15 %
 and 30 % (buildable at extra cost), a settlement closer than 3 km (it triggers
 a territorial-impact assessment under the *Instrucción 1/2025* cited by the
 reference report), and livestock routes (*vías pecuarias*) mapped in OSM,
@@ -61,22 +78,41 @@ which are public land that a plant cannot fence off.
 ## Finding the real parcel
 
 Listing portals usually geocode a plot to the centre of its municipality, which
-makes slope and grid distance unreliable. When it matters (score ≥ 70, or a
-discard caused by slope) the agent tries to find the real parcel, from cheapest
-to most expensive:
+makes the point-dependent criteria unreliable. Every parcel keeps its
+provisional verdict; the best candidates are verified:
 
-1. **Cadastral reference** in the CSV or in the listing text → Catastro OVC
-   (`Consulta_CPMRC`) → coordinates.
-2. **"Polígono X, parcela Y"** in the text → Catastro (`Consulta_DNPPP`) →
-   reference → coordinates.
-3. **Local OCR** (Tesseract, free) of the listing photos and plans.
-4. **Vision with Claude** (optional, paid, **off by default**): a small model
-   reads the reference from an image. Images are downscaled, at most three are
-   sent, the answer is short and the result is cached.
+1. **Candidates.** N1 = the best by the full provisional score; N2 = the best by
+   the score without location criteria (the area; ties broken by the lowest
+   price per m²). The union is verified, without topping it up; a parcel in both
+   lists is verified once and flagged as a double candidate. 5 + 5 by default
+   (`verifier` in `config.yaml`).
+2. **Evidence card** ([AGENTS.md](AGENTS.md#the-evidence-card-code-decides-not-the-model)):
+   the text is compared with every parcel of the municipality (area, distance to
+   its place names and to the land that officially bears them, boundaries, crop,
+   buildings; and, if the listing has them, its map point and the outline and
+   surroundings of the property in its plans and screenshots, against the PNOA
+   orthophoto or the Catastro's boundaries, and the cadastral reference printed in
+   its photos, read with Tesseract) and one is accepted only if its
+   probability reaches 90 %. If the property is in several listings, the parcel found
+   for one counts for the others.
+3. **Free deterministic cascade:** a cadastral reference in the CSV or in the
+   text → Catastro OVC (`Consulta_CPMRC`); "polígono X, parcela Y" →
+   (`Consulta_DNPPP`).
+4. **Location verifier** (`solar-agent --verificar`): Claude Code, on the user's
+   subscription, relates the places in the text and photos to the Catastro's
+   official names; its clues are checked and the evidence card is computed again
+   ([AGENTS.md](AGENTS.md)). Without the Catastro's bulk files it searches for the
+   parcel instead.
+5. **Deterministic check** of whatever was found: the reference exists, its
+   municipality matches the listing and, for the cascade and the agent, its area
+   is within ±25 % (the evidence card has already weighed the area).
+6. **Re-scoring at the real parcel**, where every rule can discard. The note
+   keeps the previous provisional verdict for traceability. A parcel that cannot
+   be found stays provisional and is never discarded for that; if several are
+   possible, the location is *ambiguous* and the best three are listed for
+   manual review.
 
-If the parcel moves, it is **re-evaluated at the real location** and the note
-keeps the previous verdict for traceability. Rows marked `exacta` skip this
-step.
+Rows marked `exacta` skip this step.
 
 ## Design decisions
 
@@ -88,7 +124,7 @@ step.
 - **Slope is scored in bands, not with a hard cut at 15 %.** Fixed-tilt
   structures accept up to ~15–17° (27–30 %) with extra cost; the original cut
   discarded parcels that were actually buildable.
-- **Graceful degradation.** If an official service fails, the agent falls back
+- **Graceful degradation.** If an official service fails, the pipeline falls back
   to OpenStreetMap; if that fails too, the criterion gets a neutral score and
   the result says so.
 
@@ -99,12 +135,13 @@ step.
   request.
 - **Distance to a substation is not available capacity.** Capacity must be
   checked in the grid operators' capacity maps.
-- **Rustic land is assumed.** The agent does not check the urban-planning class
-  of the land; feed it rustic parcels.
+- **Rustic land is assumed.** Parcels the Catastro classifies as urban are
+  discarded when their cadastral reference is known; otherwise the
+  urban-planning class is not checked.
 - The **flood criterion is a proxy.** Confirm with SNCZI (MITECO).
 - **OSM coverage is partial** for rivers and livestock routes; the authoritative
   source for the latter is REVPA (Junta de Andalucía).
 - The elevation model is coarse (~90 m), so slope describes the surroundings of
   the point, not every corner of the parcel.
-- Official grid data covers **Andalusia** only; elsewhere the agent uses OSM
+- Official grid data covers **Andalusia** only; elsewhere the pipeline uses OSM
   substations with lower confidence.
