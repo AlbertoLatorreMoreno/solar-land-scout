@@ -27,8 +27,6 @@ se prueba con los otros, y la parcela que se encuentre vale para todos.
 from __future__ import annotations
 
 import logging
-import re
-import unicodedata
 from dataclasses import replace
 
 from . import evidence
@@ -44,6 +42,7 @@ from .geo.geolocate import (
     normalize_ref,
     service_failures,
 )
+from .geo.municipios import mismo_salvo_articulo, municipality_matches, municipio_oficial
 from .geo.nomenclator import settlement_municipalities
 from .models import PRECISION_EXACT, Parcel, ViabilityResult, from_source_label
 from .pii import redact
@@ -52,24 +51,6 @@ from .scoring import evaluate_parcel, select_candidates
 log = logging.getLogger(__name__)
 
 DEFAULT_AREA_TOLERANCE = 0.25
-
-
-def _plain(name: str) -> str:
-    s = unicodedata.normalize("NFKD", name or "")
-    s = "".join(c for c in s if not unicodedata.combining(c)).upper()
-    return re.sub(r"[^A-Z]", "", s)
-
-
-def municipality_matches(catastro_muni: str, listing_muni: str) -> bool | None:
-    """¿Es el municipio del Catastro el del anuncio? None si falta alguno.
-
-    Tolera tildes, guiones y artículos («VELEZ-MALAGA» = «Vélez-Málaga»,
-    «ALORA» = «Álora»; el Catastro a veces abrevia o antepone el artículo).
-    """
-    a, b = _plain(catastro_muni), _plain(listing_muni)
-    if not a or not b:
-        return None
-    return a == b or a in b or b in a
 
 
 def validate_location(
@@ -122,7 +103,14 @@ def validate_location(
     if not out["checks"]["coords"]:
         out["reasons"].append("el Catastro no devuelve coordenadas de la parcela")
     muni_ok = municipality_matches(det["municipality"], municipality)
-    if muni_ok is False:  # puede ser un núcleo de ese municipio
+    # Puede ser un núcleo de ese municipio. Si los dos nombres son municipios, no: son otros.
+    # Tampoco si solo cambia el artículo («La Cala»): el nomenclátor los tomaría por el mismo.
+    both = municipio_oficial(det["municipality"]) and municipio_oficial(municipality)
+    if (
+        muni_ok is False
+        and not both
+        and not mismo_salvo_articulo(det["municipality"], municipality)
+    ):
         homes = settlement_municipalities(cfg, municipality)
         muni_ok = any(municipality_matches(det["municipality"], h) for h in homes)
     out["checks"]["municipality"] = muni_ok

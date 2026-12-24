@@ -18,6 +18,7 @@ from xml.sax.saxutils import escape
 
 from . import http_get
 from .cache import get_json, put_json
+from .municipios import municipality_matches
 
 log = logging.getLogger(__name__)
 
@@ -72,13 +73,6 @@ def key_word(name: str) -> str:
     return _longest(strong or words)
 
 
-def municipality_matches(nga_muni: str, listing_muni: str) -> bool:
-    """¿Es el municipio del NGA el del anuncio? Tolera tildes, artículos y guiones."""
-    a = {w for w in plain(nga_muni).split() if len(w) >= 4}
-    b = {w for w in plain(listing_muni).split() if len(w) >= 4}
-    return bool(a and b) and (a <= b or b <= a)
-
-
 # Tipos del NGA que son sitios donde vive gente (no parajes, playas ni castillos).
 SETTLEMENTS = {"Entidad Singular INE", "Población", "EATIM, ELA", "Capital de Municipio"}
 
@@ -127,6 +121,13 @@ def _parse(xml: str) -> list[dict]:
     return out
 
 
+def _in_municipality(items: list[dict], municipality: str) -> list[dict]:
+    """Los de ese municipio; también de lo guardado, que pudo filtrarse con otra regla."""
+    if not municipality:
+        return items
+    return [i for i in items if municipality_matches(i["municipio"], municipality)]
+
+
 def nga_search(cfg: dict, name: str, municipality: str = "", limit: int = 30) -> list[dict]:
     """Topónimos del NGA cuyo nombre contiene la palabra más distintiva de ``name``.
 
@@ -140,7 +141,7 @@ def nga_search(cfg: dict, name: str, municipality: str = "", limit: int = 30) ->
     key = f"nga:v2:{kw}|{plain(municipality)}|{limit}"
     cached = get_json(cfg, key, ttl_days=180)
     if cached is not None:
-        return cached
+        return _in_municipality(cached, municipality)
     conds = [_like("nombre", _pattern(kw))]
     mwords = [w for w in plain(municipality).split() if len(w) >= 4]
     if mwords:
@@ -178,7 +179,6 @@ def nga_search(cfg: dict, name: str, municipality: str = "", limit: int = 30) ->
     items = _parse(text)
     # El nombre debe contener la palabra clave (el servidor la compara sin tildes).
     items = [i for i in items if kw in plain(i["nombre"]).split()]
-    if municipality:
-        items = [i for i in items if municipality_matches(i["municipio"], municipality)]
+    items = _in_municipality(items, municipality)
     put_json(cfg, key, items)
     return items

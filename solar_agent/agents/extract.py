@@ -16,8 +16,6 @@ Dos sistemas, que el benchmark usa como línea base del agente verificador:
 
 from __future__ import annotations
 
-import re
-
 from ..geo.geolocate import parse_cadastral_refs, parse_poligono_parcela
 from ..sources.boe import looks_like_land, surface_from_text
 from ..textparse import (  # noqa: F401  (reexportados para los tests)
@@ -28,7 +26,7 @@ from ..textparse import (  # noqa: F401  (reexportados para los tests)
     words_to_number,
 )
 from . import Listing, ParcelFacts, Trace
-from .tools import Toolbox, plain_upper
+from .tools import Toolbox
 
 # ── Resolución en el Catastro (compartida por RulesV2 y el agente) ──
 
@@ -125,7 +123,3 @@ class RulesV2:
         facts = resolve(facts, listing, box, refs_from_text(listing.text), polpar)
         trace.tool_calls = box.calls
         return facts, trace
-
-
-def normalize_muni(name: str) -> str:
-    return re.sub(r"[^A-Z]", "", plain_upper(name))
