@@ -16,14 +16,13 @@ Flujo para cada candidato N1/N2 (ver :func:`solar_agent.scoring.select_candidate
    (±25 %; la ficha de pruebas ya la ha sopesado y no la corta). Si falla, la
    ubicación no cuenta como verificada.
 5. **Recalificación** con el motor determinista en la parcela real y con su
-   superficie oficial (la suma, si son varias), donde ya puede descartar. Si la
-   del anuncio no cuadra con ella (±25 %), el veredicto no es firme. Un descarte
-   solo por tamaño necesita además la cifra del portal para ser firme, y sin
-   ninguna cifra no se da: la finca puede tener más parcelas. Sin el texto del
-   anuncio (el botón de la web sin ``--csv``) nada es firme. Si no se encuentra
-   la parcela, el veredicto sigue siendo provisional: nunca se descarta por no
-   haberla encontrado. Si hay varias posibles, queda **ambigua**, con las mejores
-   para elegir a mano.
+   superficie oficial (la suma, si son varias), donde ya puede descartar. El
+   veredicto solo es firme si el anuncio da una superficie y cuadra con ella
+   (±25 %). Si no da ninguna, tampoco se descarta solo por tamaño: la finca puede
+   tener más parcelas. Sin el texto del anuncio (el botón de la web sin
+   ``--csv``) nada es firme. Si no se encuentra la parcela, el veredicto sigue
+   siendo provisional: nunca se descarta por no haberla encontrado. Si hay varias
+   posibles, queda **ambigua**, con las mejores para elegir a mano.
 
 Si la finca está en varios anuncios (:mod:`solar_agent.duplicates`) y el suyo no basta,
 se prueba con los otros, y la parcela que se encuentre vale para todos.
@@ -36,7 +35,7 @@ from dataclasses import replace
 
 from . import evidence
 from .agents import AgentError, Listing
-from .duplicates import MIN_AREA_M2, _areas, find_twins, twins_note
+from .duplicates import find_twins, twins_note
 from .geo import haversine_km
 from .geo.catastro_local import has_cat, local_parcel
 from .geo.geolocate import (
@@ -52,17 +51,7 @@ from .geo.nomenclator import settlement_municipalities
 from .models import PRECISION_EXACT, Parcel, ViabilityResult, from_source_label
 from .pii import redact
 from .scoring import evaluate_parcel, select_candidates
-from .textparse import (
-    _COMMA_THOUSANDS,
-    _DIGITS_RE,
-    _QTY_RE,
-    _SPACED_DECIMAL,
-    _WORDS_RE,
-    _deaccent,
-    _num,
-    _unit_kind,
-    surface_m2_from_text,
-)
+from .textparse import surface_m2_from_text
 
 log = logging.getLogger(__name__)
 
@@ -319,71 +308,6 @@ def _shortlist(res: dict | None, cfg: dict, municipality: str = "", n: int = 3) 
     return out
 
 
-# Formas de escribir una superficie que textparse no lee: «2 millones de m2», «200 000 m2»,
-# «doscientos mil metros», «20 hect.» o «200.000 m.».
-_MILLIONS = re.compile(
-    rf"\b({_DIGITS_RE}|{_WORDS_RE}|medio)\s+millon(?:es)?(\s+y\s+medio)?(?:\s+de)?"
-    r"(?=\s*(?:m2|m\b|mts|metros))"
-)
-_SPACE_THOUSANDS = re.compile(
-    r"(?<![\d.,])\d{1,3}(?: \d{3})+(?=(?:,\d+)?\s*(?:m2|m\b|mts|metros|ha\b|has\b))"
-)
-_WORD_METRES = re.compile(rf"\b({_WORDS_RE})(?=\s+metros\b)")
-_SHORT_HA = re.compile(r"(?<=\d)\s*(?:hs|hects?)\b\.?")
-_SHORT_METRES = re.compile(r"(?<=\d{3}) ?m\b")
-# Medidas de cada comarca: no se convierten.
-_LOCAL_UNITS = re.compile(
-    r"\b(?:fanegas?|aranzadas?|marjal(?:es)?|celemin(?:es)?|obradas?|tahullas?)\b|\d\s*tareas\b"
-)
-
-
-def _plain_figures(text: str) -> str:
-    """El texto sin tildes y con las cifras escritas como las lee :mod:`textparse`."""
-
-    def millions(m: re.Match) -> str:
-        n = 0.5 if m[1] == "medio" else _num(m[1])
-        return m[0] if n is None else f"{(n + (0.5 if m[2] else 0)) * 1_000_000:.0f}"
-
-    def words(m: re.Match) -> str:
-        n = _num(m[1])
-        return m[0] if n is None else f"{n:.0f}"
-
-    t = _SPACED_DECIMAL.sub(r"\1,\2", _deaccent(" ".join(text.split())))
-    t = _COMMA_THOUSANDS.sub(lambda m: m[1].replace(",", ""), t)
-    t = _MILLIONS.sub(millions, t)
-    t = _SPACE_THOUSANDS.sub(lambda m: m[0].replace(" ", ""), t)
-    t = _WORD_METRES.sub(words, t)
-    t = _SHORT_HA.sub(" ha", t)
-    return _SHORT_METRES.sub(" metros", t)
-
-
-def _text_surface(p: Parcel, before: dict, official: float | None) -> float | None:
-    """La mayor superficie que dan el título y el texto del anuncio.
-
-    Cuentan todas las cifras, vayan separadas como vayan: de «0,6 ha más otra de 20 ha»,
-    la de 20. Sin texto, también la que se leyó al verificarlo.
-    """
-    t = _plain_figures(f"{p.title}. {p.description}")
-    found = [surface_m2_from_text(t)]  # esta función solo da una
-    for m in _QTY_RE.finditer(t):
-        if _unit_kind(m["u"]) == "m2":
-            found.append(_num(m["n"]))
-        else:  # desde aquí, para leer entero «X ha, Y a y Z ca»
-            found.append(surface_m2_from_text(t[m.start() :]))
-    if official:  # «200.000 metros» puede ser una distancia: solo cuenta si da más finca
-        found += [x for x in _areas(t) if x > official]
-    if not p.description:
-        found.append(before.get("listing_text_m2"))
-    m2 = max((x for x in found if x), default=0)
-    return m2 if m2 >= MIN_AREA_M2 else None  # menos es una nave o una casa
-
-
-def _says_fanegas(p: Parcel, before: dict) -> bool:
-    if not p.description and before.get("listing_fanegas"):
-        return True
-    return bool(_LOCAL_UNITS.search(_deaccent(f"{p.title} {p.description}")))
-
-
 def _only_by_size(r: ViabilityResult, cfg: dict) -> bool:
     """¿Dejaría de descartarse si la finca fuera mayor?"""
     big = cfg["thresholds"]["surface"]["ideal_ha"] * 10_000  # la que da la nota máxima
@@ -392,88 +316,62 @@ def _only_by_size(r: ViabilityResult, cfg: dict) -> bool:
     return evaluate_parcel(replace(r.parcel, size_m2=big), cfg).verdict != "DESCARTAR"
 
 
-def _check_surface(
-    r: ViabilityResult, portal: float | None, text: float | None, unread: bool, cfg: dict
-) -> None:
+def _check_surface(r: ViabilityResult, said: dict[str, float], unread: bool, cfg: dict) -> None:
     """Contrasta la superficie del anuncio con la oficial y quita la firmeza si toca.
 
-    Con cifra en el anuncio (del portal o del texto) el veredicto solo es firme si la oficial
-    de las parcelas conocidas cuadra con ella. Sin cifra, más parcelas solo harían la finca
-    mayor: un VIABLE vale, pero un descarte solo por tamaño no se da. Con la cifra solo en el
-    texto, que puede ser la de una parcela de varias, ese descarte se da sin firmeza.
+    ``said``: quién da cada cifra del anuncio; manda la primera. El veredicto solo es firme
+    si hay alguna, cuadran entre sí y la oficial de las parcelas conocidas cuadra con ella.
+    Sin ninguna no se descarta solo por tamaño. Si solo la da el texto, que puede hablar de
+    una parcela de varias, ese descarte se da sin firmeza.
     """
     tol = float(cfg.get("verifier", {}).get("area_tolerance", DEFAULT_AREA_TOLERANCE))
     official = r.verification["catastro_surface_m2"]
-    said = portal or text
 
     def m2(x: float) -> str:
         return f"{x:,.0f} m²".replace(",", ".")
 
-    def fits(x: float) -> bool:
-        return abs(official - x) <= tol * x
-
-    # Una medida local sin su equivalente en metros no se puede comparar.
-    unmeasured = r.verification["listing_fanegas"] and not text
-    # Solo importa sin la cifra del portal, o si el texto da una que no se puede comparar.
     by_size = (
-        (not portal or unmeasured)
+        "el portal" not in said
         and bool(official)
         and r.verdict == "DESCARTAR"
         and _only_by_size(r, cfg)
     )
+    built = " construidos" if r.parcel.catastro_class == "UR" else ""
+    note = (
+        f"el Catastro da {m2(official)}{built}" if official else "el Catastro no da la superficie"
+    )
     if not said:
-        fanegas = r.verification["listing_fanegas"]
-        if not (official and (by_size or fanegas)):
-            return
-        if fanegas:
-            what = "el anuncio la da en fanegas u otra medida local, que cambia según la comarca"
-        elif unread:
-            what = "ni el portal ni el título dan ninguna cifra"
-        else:
-            what = "el anuncio no indica ninguna cifra"
-        note = f"el Catastro da {m2(official)} y {what}. "
+        where = "ni en el portal ni en el título" if unread else "en el anuncio no"
+        note += f" y {where} se ha encontrado ninguna cifra. El veredicto no es firme: "
         if by_size:
             r.criteria[0].hard_fail = False
             r.notes = [n for n in r.notes if not n.startswith("Descarte automático por Superficie")]
             r.verdict = "REVISAR"
             note += (
-                "La finca puede tener más parcelas, así que no se descarta solo por tamaño: "
-                "pide todas las referencias."
+                "la finca puede tener más parcelas, así que no se descarta solo por tamaño. "
+                "Pide todas las referencias."
             )
         else:
-            note += "El veredicto no es firme: confirma que la parcela es la finca entera."
-    elif not official:
-        note = (
-            "el Catastro no da la superficie de la parcela, así que la del anuncio "
-            f"({m2(said)}) queda sin contrastar. El veredicto no es firme."
-        )
+            note += "confirma que la parcela es la finca entera."
     else:
-        # Del texto, una cifra menor puede ser de una nave; una mayor dice que hay más finca.
-        differ = not fits(said) or bool(text and text > official and not fits(text))
-        if not differ and not by_size:
-            return
-        shown, who = text, "el texto del anuncio habla de"
-        if portal and not (differ and fits(portal)):
-            shown, who = portal, "el anuncio dice"
-        if not differ and portal:
-            why = (
-                "el texto la da además en fanegas u otra medida local, que no se convierte, y "
-                "la finca puede ser mayor. Confirma qué se vende."
-            )
-        elif not differ:
+        main = next(iter(said.values()))
+        if not official:
+            why = "la superficie del anuncio queda sin contrastar."
+        elif official < main * (1 - tol):
+            why = "la finca tendrá más parcelas (o el anuncio exagera). Pide todas las referencias."
+        elif official > main * (1 + tol):
+            why = "puede que solo se venda una parte. Confirma qué se vende."
+        elif max(said.values()) > min(said.values()) * (1 + tol):
+            why = "las cifras del anuncio no cuadran entre sí. Confirma qué se vende."
+        elif by_size:
             why = (
                 "el portal no da la superficie total y esa puede ser la de una sola parcela "
                 "de varias. Pide todas las referencias."
             )
-        elif official < shown:
-            why = "la finca tendrá más parcelas (o el anuncio exagera). Pide todas las referencias."
         else:
-            why = "puede que solo se venda una parte. Confirma qué se vende."
-        built = " construidos" if r.parcel.catastro_class == "UR" else ""
-        note = (
-            f"el Catastro da {m2(official)}{built} y {who} {m2(shown)}. "
-            f"El veredicto no es firme: {why}"
-        )
+            return
+        figures = ", ".join(f"{who} dice {m2(x)}" for who, x in said.items())
+        note += f"; {figures}. El veredicto no es firme: {why}"
     r.provisional = True
     r.notes.insert(1, f"⚠ Superficie: {note}")
 
@@ -629,7 +527,9 @@ def verify_result(
     own = None if urban else found.get("parcel_m2")
     official = found.get("parcels_m2") or own or val.get("surface_m2")
     unread = bool(result.verification.get("text_unread"))  # lo dice el botón de la web
-    text_m2 = _text_surface(p, result.verification, official)
+    text_m2 = surface_m2_from_text(p.description)
+    if not p.description:  # la que se leyó al verificarlo con el texto delante
+        text_m2 = result.verification.get("listing_text_m2")
     p2 = replace(
         p,
         size_m2=official if official and not urban else p.size_m2,
@@ -649,7 +549,6 @@ def verify_result(
         "catastro_surface_m2": official,
         "listing_surface_m2": p.size_m2,
         "listing_text_m2": text_m2,
-        "listing_fanegas": _says_fanegas(p, result.verification),
         "surface_checked": True,
     }
     manual = found["method"] == "a mano"
@@ -661,7 +560,12 @@ def verify_result(
         f"la parcela real (con la ubicación aproximada era {result.verdict} "
         f"{result.overall_score}/100, provisional).",
     )
-    _check_surface(r2, p.size_m2, text_m2, unread, cfg)
+    said = {
+        "el portal": p.size_m2,
+        "el texto": text_m2,
+        "el título": surface_m2_from_text(p.title),
+    }
+    _check_surface(r2, {who: m2 for who, m2 in said.items() if m2}, unread, cfg)
     if unread:  # en él puede haber otra superficie
         r2.provisional = True
         r2.notes.insert(

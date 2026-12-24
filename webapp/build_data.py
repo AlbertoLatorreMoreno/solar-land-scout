@@ -236,6 +236,16 @@ def _not_firm(prop: dict, note: str) -> None:
     prop.update(notes=notes, provisional=True)
 
 
+def flag_unchecked(prop: dict) -> bool:
+    """Quita la firmeza a lo que se verificó sin contrastar la superficie oficial."""
+    ver = prop.get("verification") or {}
+    verified = ver.get("status") == "verificada" or prop.get("refined") == "catastro"  # 2.1
+    if not verified or ver.get("surface_checked"):
+        return False
+    _not_firm(prop, _UNCHECKED)
+    return True
+
+
 def to_property(r: dict) -> dict:
     """Resultado del agente → registro compacto que consume la webapp."""
     p = r["parcel"]
@@ -282,9 +292,7 @@ def to_property(r: dict) -> dict:
             for c in r.get("criteria", [])
         ],
     }
-    ver = r.get("verification") or {}
-    if ver.get("status") == "verificada" and not ver.get("surface_checked"):
-        _not_firm(prop, _UNCHECKED)
+    flag_unchecked(prop)
     return prop
 
 
@@ -320,7 +328,7 @@ def _verification(v: dict) -> dict:
         "status", "method", "source", "ref_catastral", "confidence", "evidence", "checks",
         "reasons", "moved_km", "model", "usage", "tool_calls", "agent_status", "error_kind",
         "candidates", "catastro_surface_m2", "listing_surface_m2", "listing_text_m2",
-        "listing_fanegas", "surface_checked",
+        "surface_checked",
     )  # fmt: skip
     out = {k: v[k] for k in keep if v.get(k) not in (None, "", [], {})}
     prev = v.get("previous") or {}
@@ -352,9 +360,7 @@ def apply_overrides(props: list[dict], overrides: dict) -> int:
                     )
                 continue
             prop.update({k: ov[k] for k in OVERRIDE_KEYS if k in ov})
-            if old:
-                _not_firm(prop, _UNCHECKED)
-            else:  # el precio puede haber cambiado desde que se guardó
+            if not old:  # el precio puede haber cambiado desde que se guardó
                 price, size = prop.get("price_eur"), prop.get("size_m2")
                 prop["price_m2"] = price / size if price and size else None
         else:  # formato 2.1 (afinado sin verificación)
@@ -367,8 +373,7 @@ def apply_overrides(props: list[dict], overrides: dict) -> int:
             prop["notes"] = ([note] if note else []) + [
                 x for x in prop.get("notes", []) if not x.startswith("📍")
             ]
-            if ov.get("level") == "catastro":  # se dio por verificada con lo anunciado
-                _not_firm(prop, _UNCHECKED)
+        flag_unchecked(prop)
         n += 1
     return n
 

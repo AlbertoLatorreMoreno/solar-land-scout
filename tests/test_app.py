@@ -334,12 +334,23 @@ def test_el_aviso_de_verificarla_de_nuevo_no_se_repite():
     assert sum("Vuelve a verificarla" in n for n in prop["notes"]) == 1
 
 
-def test_al_verificar_otra_vez_sin_csv_se_recuerdan_las_fanegas(monkeypatch, fake_geo):
-    prop, verify = _real_verification(monkeypatch, 120_000.0, size_m2=None)
-    prop["verification"] = {"status": "verificada", "surface_checked": True,
-                            "listing_fanegas": True}  # fmt: skip
-    assert verify()["ok"]
-    assert prop["provisional"] and prop["verification"]["listing_fanegas"]
+def test_al_arrancar_se_marcan_los_datos_locales_antiguos(monkeypatch, tmp_path):
+    import server
+
+    monkeypatch.setattr(build_data, "LOCAL_OUT", str(tmp_path / "local.js"))
+    server._flag_old_props()  # sin datos locales no hace nada
+    assert not (tmp_path / "local.js").exists()
+    old = [
+        {"id": "a", "provisional": False, "verification": {"status": "verificada"}},
+        {"id": "b", "provisional": False, "refined": "catastro"},
+        {"id": "c", "provisional": False,
+         "verification": {"status": "verificada", "surface_checked": True}},
+        {"id": "d", "provisional": False, "coord_precision": "exacta"},
+    ]  # fmt: skip
+    server._write_local_props(old)
+    server._flag_old_props()
+    assert [p["provisional"] for p in server._load_props()] == [True, True, False, False]
+    assert "Vuelve a verificarla" in server._load_props()[0]["notes"][0]
 
 
 @pytest.mark.parametrize(
@@ -357,12 +368,15 @@ def test_sin_el_texto_del_anuncio_el_boton_no_da_nada_en_firme(
     assert verify()["ok"]
     assert (prop["verdict"], prop["provisional"]) == (verdict, True)
     assert any("Sin el texto del anuncio" in n for n in prop["notes"])
-    assert not any("el anuncio no indica" in n for n in prop["notes"])  # no se sabe
+    assert not any("en el anuncio no se ha" in n for n in prop["notes"])  # no se sabe
 
 
-@pytest.mark.parametrize(("announced", "official"), [(6_000, 6_000.0), (None, 120_000.0)])
+@pytest.mark.parametrize(
+    ("announced", "official", "firm"),
+    [(6_000, 6_000.0, True), (120_000, 120_000.0, True), (None, 120_000.0, False)],
+)
 def test_con_el_texto_del_anuncio_el_boton_si_puede_dar_firmeza(
-    monkeypatch, fake_geo, tmp_path, announced, official
+    monkeypatch, fake_geo, tmp_path, announced, official, firm
 ):
     import server
 
@@ -371,5 +385,5 @@ def test_con_el_texto_del_anuncio_el_boton_si_puede_dar_firmeza(
     csv.write_text("id,descripcion\nx1,Olivar en Talegon.\n", encoding="utf-8")
     monkeypatch.setattr(server, "EXTRA_CSVS", [str(csv)])
     assert verify()["ok"]
-    assert not prop["provisional"]
+    assert prop["provisional"] is not firm
     assert not any("Sin el texto del anuncio" in n for n in prop["notes"])

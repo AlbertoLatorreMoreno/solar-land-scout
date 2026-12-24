@@ -236,6 +236,19 @@ def _write_local_props(props: list[dict]) -> None:
         f.write(";\n")
 
 
+def _flag_old_props() -> None:
+    """Marca los datos locales que generó una versión anterior: el navegador los lee tal cual."""
+    if not os.path.exists(build_data.LOCAL_OUT):
+        return
+    try:
+        props = _load_props()
+    except (OSError, ValueError, IndexError) as e:
+        log.warning("No se han podido revisar los datos locales: %s", e)
+        return
+    if sum(map(build_data.flag_unchecked, props)):
+        _write_local_props(props)
+
+
 # ── HTTP ────────────────────────────────────────────────────────────
 
 
@@ -343,6 +356,7 @@ def main(argv=None) -> int:
         except Exception:  # noqa: BLE001
             pass
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    _flag_old_props()
     srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(
         f"Webapp + verificador de ubicación en http://localhost:{args.port} "
