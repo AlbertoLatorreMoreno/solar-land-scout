@@ -5,6 +5,7 @@ MIEA:subestaciones y MIEA:LineasElect — transporte 400/220 kV y distribución
 132/66/50 kV). Cada capa se descarga una vez y se cachea en disco.
 Respaldo de las subestaciones: OpenStreetMap (Overpass), que también da las
 líneas de cualquier tensión si se piden (complementario, no puntúa).
+El catálogo oficial acaba en la frontera: fuera de Andalucía manda el respaldo.
 """
 
 from __future__ import annotations
@@ -14,8 +15,16 @@ import math
 
 from . import cache as _cache
 from . import haversine_km, http_get, overpass_query, shapes
+from .region import _OUTLINE, in_andalusia
 
 log = logging.getLogger(__name__)
+
+OFFICIAL_SOURCE = "Agencia Andaluza de la Energía (oficial)"
+# Radio en el que se buscan subestaciones en OpenStreetMap.
+OSM_RADIUS_KM = 20.0
+# Hasta esta distancia del contorno puede llegar la franja en la que region.py no sabe si es
+# Andalucía; más allá, el catálogo andaluz no se mira.
+BORDER_KM = 5.0
 
 # Trazos de una línea y la caja que los contiene.
 Line = tuple[list[list[shapes.Point]], tuple[float, float, float, float]]
@@ -129,8 +138,10 @@ def line_km(lat: float, lon: float, lines: list[Line], within_km: float) -> floa
 
 
 def is_far(res: dict, cfg: dict) -> bool:
-    """Más allá de ``max_km`` de la subestación más cercana (si se conoce)."""
-    return (res.get("substation_km") or 0.0) > cfg["thresholds"]["grid"]["max_km"]
+    """Más allá de ``max_km`` de la subestación más cercana, o sin ninguna en el radio de
+    búsqueda (``substation_km`` a ``None``)."""
+    km = res.get("substation_km", 0.0)
+    return km is None or km > cfg["thresholds"]["grid"]["max_km"]
 
 
 def with_near_line(res: dict, lat: float, lon: float, lines: list[Line], cfg: dict) -> dict:
@@ -179,8 +190,8 @@ def _osm_powerline_km(
 # ── Respaldo OSM para subestaciones ─────────────────────────────
 
 
-def _osm_grid(lat: float, lon: float, cfg: dict, search_radius_km: float = 20.0) -> dict:
-    radius_m = int(search_radius_km * 1000)
+def _osm_grid(lat: float, lon: float, cfg: dict) -> dict:
+    radius_m = int(OSM_RADIUS_KM * 1000)
     query = f"""
     [out:json][timeout:25];
     (
@@ -237,50 +248,68 @@ def get_grid(lat: float, lon: float, cfg: dict) -> dict:
         return {**res, "near_line_error": str(e)}
 
 
+def _official_grid(lat: float, lon: float, cfg: dict) -> dict:
+    """Subestación más cercana del catálogo andaluz."""
+    dist, s = _nearest_official(lat, lon, fetch_official_substations(cfg))
+    # La línea OSM es solo informativa (no se puntúa) y añade una
+    # consulta Overpass lenta por parcela: opcional vía config.
+    line_km = (
+        _osm_powerline_km(lat, lon, cfg)
+        if cfg.get("providers", {}).get("include_powerlines", False)
+        else None
+    )
+    return {
+        "ok": True,
+        "substation_km": round(dist, 2),
+        "substation_name": s.get("name", ""),
+        "substation_voltage": s.get("voltage", ""),
+        "substation_owner": s.get("owner", ""),
+        "powerline_km": round(line_km, 2) if line_km is not None else None,
+        "source": OFFICIAL_SOURCE,
+    }
+
+
 def _nearest_substation(lat: float, lon: float, cfg: dict) -> dict:
-    """Subestación más cercana y, si se pide, la línea más cercana de OSM. Cacheado por parcela."""
-    provider = cfg.get("providers", {}).get("grid", "official")
+    """Subestación más cercana y, si se pide, la línea más cercana de OSM. Cacheado por parcela.
+
+    Con el proveedor oficial, fuera del contorno de Andalucía el resultado lleva
+    ``outside_andalusia``: no hay catálogo completo y no es firme.
+    """
+    providers = cfg.get("providers", {})
+    provider = providers.get("grid", "official")
+    official = provider == "official"
+    inside = in_andalusia(lat, lon)
     key = f"grid:{provider}:{lat:.5f}:{lon:.5f}"
     cached = _cache.get_json(cfg, key, ttl_days=30)
-    if cached is not None:
+    # Como oficial solo vale lo que dijo el catálogo dentro de Andalucía: hasta la 2.3.0 se
+    # guardaban así también el respaldo y los puntos de fuera.
+    if cached is not None and (
+        not official or (inside and cached.get("source") == OFFICIAL_SOURCE)
+    ):
         return cached
 
-    result: dict | None = None
-    if provider == "official":
-        try:
-            subs = fetch_official_substations(cfg)
-            dist, s = _nearest_official(lat, lon, subs)
-            # El catálogo oficial cubre Andalucía; si lo más cercano está
-            # absurdamente lejos, el punto está fuera de cobertura -> usar OSM.
-            if dist is None or dist > 150:
-                raise RuntimeError(
-                    f"subestación oficial más cercana a {dist} km "
-                    "(fuera de la cobertura de Andalucía)"
-                )
-            # La línea OSM es solo informativa (no se puntúa) y añade una
-            # consulta Overpass lenta por parcela: opcional vía config.
-            line_km = (
-                _osm_powerline_km(lat, lon, cfg)
-                if cfg.get("providers", {}).get("include_powerlines", False)
-                else None
-            )
-            result = {
-                "ok": True,
-                "substation_km": round(dist, 2),
-                "substation_name": s.get("name", ""),
-                "substation_voltage": s.get("voltage", ""),
-                "substation_owner": s.get("owner", ""),
-                "powerline_km": round(line_km, 2) if line_km is not None else None,
-                "source": "Agencia Andaluza de la Energía (oficial)",
-            }
-        except Exception as e:  # noqa: BLE001
-            log.warning("Subestaciones oficiales no disponibles (%s); usando OSM", e)
-    if result is None:
+    if not official:
         try:
             result = _osm_grid(lat, lon, cfg)
         except Exception as e:  # noqa: BLE001
             return {"ok": False, "error": str(e)}
-
-    if result.get("ok"):
         _cache.put_json(cfg, key, result)
-    return result
+        return result
+
+    catalogue = None
+    if inside or shapes.boundary_distance_m(lon, lat, [_OUTLINE]) <= BORDER_KM * 1000:
+        try:
+            catalogue = _official_grid(lat, lon, cfg)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Subestaciones oficiales no disponibles (%s); usando OSM", e)
+    if inside and catalogue:
+        _cache.put_json(cfg, key, catalogue)
+        return catalogue
+    # El respaldo se guarda en su propia caché, nunca como oficial.
+    osm = _nearest_substation(lat, lon, {**cfg, "providers": {**providers, "grid": "osm"}})
+    if inside:
+        return osm
+    # Fuera del contorno vale la más cercana que se conozca, venga de donde venga.
+    known = [r for r in (catalogue, osm) if r and r.get("substation_km") is not None]
+    best = min(known, key=lambda r: r["substation_km"]) if known else osm
+    return {**best, "outside_andalusia": True}
