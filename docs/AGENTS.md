@@ -10,7 +10,7 @@ honest.
 
 ## Why location, and only location
 
-Screening a parcel means querying six official data sources and combining seven
+Screening a parcel means querying seven public data sources and combining seven
 criteria with fixed weights. That is a fixed graph of API calls plus arithmetic,
 and every result must be auditable criterion by criterion. An LLM in charge of
 it would add cost, latency and run-to-run variance and buy nothing (see

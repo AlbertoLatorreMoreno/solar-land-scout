@@ -25,7 +25,7 @@ landowners can afford.
 | Must | Side-by-side comparison of 2–4 parcels (the data is already in each result) |
 | Should | **Grid capacity layer** from the operators' official capacity maps: the biggest differentiator |
 | Should | Draw a polygon on the map and analyse the whole area on demand |
-| Should | Official flood (SNCZI) and agricultural (SIGPAC) layers instead of proxies |
+| Should | Official flood zones (SNCZI) over the whole parcel instead of one point, and the agricultural layer (SIGPAC) |
 | Should | Price history per listing (a falling price signals a motivated seller) |
 | Could | Portfolio mode (total MW, land capex) and white-label for agencies |
 | Won't, for now | Full financial modelling (LCOE, IRR): that belongs to the consultancy phase |

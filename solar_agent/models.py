@@ -136,11 +136,12 @@ class CriterionScore:
     """Resultado de un criterio individual de viabilidad."""
 
     name: str
-    score: float  # 0-100
+    score: float | None  # 0-100; None = no puntúa y su peso se reparte entre los demás
     value: float | None = None
     unit: str = ""
     detail: str = ""
     hard_fail: bool = False  # si True, descarta la parcela
+    needs_review: bool = False  # si True, por alta que sea la nota no pasa de REVISAR
     # Con ubicación aproximada, un criterio que dependa del punto no descarta:
     # se marca aquí que descartaría si esa ubicación fuera la real.
     would_discard: bool = False

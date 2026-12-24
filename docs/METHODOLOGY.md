@@ -26,33 +26,40 @@ treated as approximate.
 | 1 | Grid connection | Distance to the nearest substation | Andalusian Energy Agency WFS (official) | **24 %** |
 | 2 | Surface | Hectares → potential MW (2 ha/MW) | Listing | 18 % |
 | 3 | Slope | Max slope on a 3×3 grid (150 m step) | Open-Meteo elevation (Copernicus DEM) | 15 % |
-| 4 | Protected areas | Inside / near a Natura 2000 site | EEA Natura 2000 (official) | 14 % |
+| 4 | Protected areas | Inside / near a Natura 2000 site | Natura 2000: EEA or Junta de Andalucía (official) | 14 % |
 | 5 | Irradiation | Specific yield, kWh/kWp·year | PVGIS (European Commission, JRC) | 12 % |
-| 6 | Flood risk | River nearby × flat terrain (proxy) | OpenStreetMap + Open-Meteo | 10 % |
+| 6 | Flood risk | Official flood zone at the point | SNCZI flood maps (MITECO), served by the IGN | 10 % |
 | 7 | Access / settlements | Distance to the nearest town | OpenStreetMap | 7 % |
 
 ### Scoring curves
 
 | Criterion | 100 points | 0 points | Automatic discard |
 |---|---|---|---|
-| Grid connection | ≤ 2 km | 10 km (linear in between) | > 10 km |
+| Grid connection | ≤ 2 km | 10 km (linear in between) | > 10 km, unless an official 50–400 kV line runs within 5 km |
 | Surface | ≥ 10 ha (~5 MW) | — (2 ha scores 50) | < 1 ha |
 | Slope | ≤ 5 % | 30 % (piecewise: 15 % → 70, 25 % → 30) | > 30 % (~17°) |
 | Protected areas | Nothing within 1 km | Inside a site | Inside a Natura 2000 site |
 | Irradiation | ≥ 1,750 kWh/kWp | ≤ 1,225 kWh/kWp | — |
-| Flood risk | No river mapped nearby | River < 250 m on flat land (< 4 %) → 15 | — |
+| Flood risk | Studied and dry | — (floods every 500 years → 50; every 10 or 100 years → 15) | — |
 | Access | Town 1.5 km away | 15 km away | — |
 
 ### From criteria to verdict
 
 1. **Weighted average** of the seven scores (weights are normalised, so the
-   result stays in 0–100 even if they are edited by hand).
+   result stays in 0–100 even if they are edited by hand). Land the official
+   flood maps have not studied, which is most of it, has no flood score: the
+   other six criteria share its weight, and a note says so.
 2. **Hard fails first:** any automatic-discard rule → `DESCARTAR`.
 3. **Thresholds:** ≥ 70 → `VIABLE`, 45–69 → `REVISAR`, < 45 → `DESCARTAR`.
 4. **No VIABLE on incomplete data:** if any criterion could not be computed
    (a public API was down, so it got a neutral score), a parcel that would be
    `VIABLE` is downgraded to `REVISAR` and the reason is written in its notes.
-5. **Urban land according to the Catastro** → `DESCARTAR`: the project only
+   Unstudied flood land does not count as incomplete: no source has that answer.
+5. **`REVISAR` at most** in two cases, whatever the score: the point floods every
+   10 or 100 years (the preferential-flow zone, which lies inside, admits no new
+   medium-voltage installations), or every substation is more than 10 km away and
+   only a nearby power line spared it the discard.
+6. **Urban land according to the Catastro** → `DESCARTAR`: the project only
    screens rustic land.
 
 ### Approximate location: a provisional verdict
@@ -72,8 +79,10 @@ With exact coordinates every rule applies as above.
 The pipeline also adds **notes that do not change the score**: slope between 15 %
 and 30 % (buildable at extra cost), a settlement closer than 3 km (it triggers
 a territorial-impact assessment under the *Instrucción 1/2025* cited by the
-reference report), and livestock routes (*vías pecuarias*) mapped in OSM,
-which are public land that a plant cannot fence off.
+reference report), livestock routes (*vías pecuarias*) mapped in OSM,
+which are public land that a plant cannot fence off, and land nobody has
+officially studied for floods, with a warning if a river runs within 250 m on
+flat ground (< 4 %).
 
 ## Finding the real parcel
 
@@ -116,8 +125,22 @@ Rows marked `exacta` skip this step.
 
 ## Design decisions
 
+- **The weights are expert judgement, tested against reality.** The engine ranks
+  the 454 solar plants already built in Andalusia above random rustic land 87 %
+  of the time, and weights fitted to those plants do no better
+  ([CALIBRATION.md](CALIBRATION.md)).
 - **Grid distance has the highest weight.** Every kilometre of evacuation line
   costs a lot of money, so it is what really decides the economics of a plant.
+- **Far from every substation is not always the end.** The automatic discard
+  beyond 10 km threw out 27 of those 454 plants. A high-voltage line within 5 km
+  now spares a parcel, which brings back 16 of them and 24 of the 186 random
+  points it discarded. Checked once on 118 official plants set aside for that, it
+  holds: 9 of the 12 it threw out come back.
+- **Flood risk scores what is known, and only that.** The earlier proxy (a river
+  nearby on flat land) was wrong in 17 of the 21 warnings the official maps can
+  judge. Land nobody has studied does not score: any number there would claim
+  something nobody knows
+  ([CALIBRATION.md](CALIBRATION.md#land-nobody-has-studied-not-scored)).
 - **Irradiation has a low weight.** In Andalusia it is high everywhere, so it
   barely separates one candidate from another. The reference report weighted it
   at 30 %; that was deliberately not adopted.
@@ -138,10 +161,14 @@ Rows marked `exacta` skip this step.
 - **Rustic land is assumed.** Parcels the Catastro classifies as urban are
   discarded when their cadastral reference is known; otherwise the
   urban-planning class is not checked.
-- The **flood criterion is a proxy.** Confirm with SNCZI (MITECO).
+- **Flood risk is read at one point**, not over the whole parcel, and the
+  official maps only cover the stretches with significant risk. That a parcel is
+  not on them does not prove it stays dry: ask the river basin authority.
 - **OSM coverage is partial** for rivers and livestock routes; the authoritative
   source for the latter is REVPA (Junta de Andalucía).
 - The elevation model is coarse (~90 m), so slope describes the surroundings of
   the point, not every corner of the parcel.
 - Official grid data covers **Andalusia** only; elsewhere the pipeline uses OSM
-  substations with lower confidence.
+  substations with lower confidence, and no power line spares the discard.
+- **A nearby power line is not a connection.** The tool does not know whether it
+  has capacity or accepts a new substation: ask the grid operator first.

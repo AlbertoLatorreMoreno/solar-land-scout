@@ -26,33 +26,40 @@ como aproximada.
 | 1 | Conexión a red | Distancia a la subestación más cercana | WFS de la Agencia Andaluza de la Energía (oficial) | **24 %** |
 | 2 | Superficie | Hectáreas → MW potenciales (2 ha/MW) | Anuncio | 18 % |
 | 3 | Pendiente | Pendiente máxima en una malla 3×3 (paso de 150 m) | Elevación de Open-Meteo (DEM Copernicus) | 15 % |
-| 4 | Espacios protegidos | Dentro / cerca de Red Natura 2000 | EEA Natura 2000 (oficial) | 14 % |
+| 4 | Espacios protegidos | Dentro / cerca de Red Natura 2000 | Red Natura 2000: EEA o Junta de Andalucía (oficial) | 14 % |
 | 5 | Irradiación | Producción específica, kWh/kWp·año | PVGIS (Comisión Europea, JRC) | 12 % |
-| 6 | Inundabilidad | Cauce cercano × terreno llano (proxy) | OpenStreetMap + Open-Meteo | 10 % |
+| 6 | Inundabilidad | Zona inundable oficial en el punto | Mapas del SNCZI (MITECO), servidos por el IGN | 10 % |
 | 7 | Acceso / núcleos | Distancia al núcleo urbano más cercano | OpenStreetMap | 7 % |
 
 ### Curvas de puntuación
 
 | Criterio | 100 puntos | 0 puntos | Descarte automático |
 |---|---|---|---|
-| Conexión a red | ≤ 2 km | 10 km (lineal entre medias) | > 10 km |
+| Conexión a red | ≤ 2 km | 10 km (lineal entre medias) | > 10 km, salvo que pase una línea oficial de 50–400 kV a 5 km o menos |
 | Superficie | ≥ 10 ha (~5 MW) | — (2 ha puntúa 50) | < 1 ha |
 | Pendiente | ≤ 5 % | 30 % (por tramos: 15 % → 70, 25 % → 30) | > 30 % (~17°) |
 | Espacios protegidos | Nada a menos de 1 km | Dentro de un espacio | Dentro de Red Natura 2000 |
 | Irradiación | ≥ 1.750 kWh/kWp | ≤ 1.225 kWh/kWp | — |
-| Inundabilidad | Sin cauces cartografiados cerca | Cauce a < 250 m en llano (< 4 %) → 15 | — |
+| Inundabilidad | Estudiado y seco | — (se inunda cada 500 años → 50; cada 10 o 100 años → 15) | — |
 | Acceso | Núcleo a 1,5 km | Núcleo a 15 km | — |
 
 ### De los criterios al veredicto
 
 1. **Media ponderada** de las siete puntuaciones (los pesos se normalizan: el
-   resultado queda en 0–100 aunque se editen a mano).
+   resultado queda en 0–100 aunque se editen a mano). Lo que los mapas oficiales
+   de inundación no han estudiado, que es la mayor parte del suelo, no puntúa en
+   ese criterio: los otros seis se reparten su peso y un aviso lo dice.
 2. **Primero los descartes:** cualquier regla de descarte → `DESCARTAR`.
 3. **Umbrales:** ≥ 70 → `VIABLE`, 45–69 → `REVISAR`, < 45 → `DESCARTAR`.
 4. **Sin VIABLE con datos incompletos:** si algún criterio no se pudo calcular
    (una API pública falló y recibió puntuación neutral), una parcela que sería
-   `VIABLE` se queda en `REVISAR` y el motivo queda en sus avisos.
-5. **Suelo urbano según el Catastro** → `DESCARTAR`: el proyecto solo criba
+   `VIABLE` se queda en `REVISAR` y el motivo queda en sus avisos. Lo no
+   estudiado no cuenta como dato incompleto: ninguna fuente tiene esa respuesta.
+5. **Como mucho `REVISAR`** en dos casos, sea cual sea la puntuación: el punto se
+   inunda cada 10 o 100 años (la zona de flujo preferente, que está dentro, no
+   admite instalaciones nuevas de media tensión), o todas las subestaciones están
+   a más de 10 km y solo una línea cercana le ha evitado el descarte.
+6. **Suelo urbano según el Catastro** → `DESCARTAR`: el proyecto solo criba
    suelo rústico.
 
 ### Ubicación aproximada: veredicto provisional
@@ -72,8 +79,10 @@ Con coordenada exacta se aplican todas las reglas de arriba.
 El flujo añade además **avisos que no cambian la puntuación**: pendiente entre
 el 15 % y el 30 % (construible con sobrecoste), núcleo urbano a menos de 3 km
 (activa la evaluación de incidencia territorial de la *Instrucción 1/2025*
-citada en el informe de referencia) y vías pecuarias cartografiadas en OSM,
-que son dominio público y no se pueden vallar.
+citada en el informe de referencia), vías pecuarias cartografiadas en OSM,
+que son dominio público y no se pueden vallar, y suelo que nadie ha estudiado
+oficialmente si se inunda, con un aviso si hay un cauce a menos de 250 m en
+terreno llano (< 4 %).
 
 ## Localizar la parcela real
 
@@ -116,8 +125,22 @@ Las filas marcadas como `exacta` se saltan este paso.
 
 ## Decisiones de diseño
 
+- **Los pesos son criterio experto, contrastado con la realidad.** El motor pone
+  las 454 plantas solares ya construidas en Andalucía por encima del suelo
+  rústico al azar el 87 % de las veces, y unos pesos ajustados a esas plantas no
+  lo mejoran ([CALIBRATION.md](CALIBRATION.md), en inglés).
 - **La conexión a red pesa más que nada.** Cada kilómetro de línea de
   evacuación cuesta mucho dinero: es lo que decide la economía de la planta.
+- **Estar lejos de toda subestación no siempre es el final.** El descarte a más
+  de 10 km tumbaba 27 de esas 454 plantas. Ahora una línea de alta tensión a 5 km
+  o menos lo evita: vuelven 16 de ellas y 24 de los 186 puntos al azar que
+  descartaba. Se confirma con 118 plantas oficiales reservadas para eso y
+  comprobadas una sola vez: vuelven 9 de las 12 que tumbaba.
+- **La inundabilidad puntúa lo que se sabe, y nada más.** El cálculo anterior (un
+  cauce cerca en terreno llano) fallaba en 17 de los 21 avisos que los mapas
+  oficiales permiten juzgar. Lo que nadie ha estudiado no puntúa: cualquier
+  número afirmaría algo que no se sabe
+  ([CALIBRATION.md](CALIBRATION.md#land-nobody-has-studied-not-scored), en inglés).
 - **La irradiación pesa poco.** En Andalucía es alta en todas partes y apenas
   distingue unas parcelas de otras. El informe de referencia le daba un 30 %;
   se decidió no adoptarlo.
@@ -137,10 +160,16 @@ Las filas marcadas como `exacta` se saltan este paso.
 - **Se asume suelo rústico.** Las parcelas que el Catastro clasifica como
   urbanas se descartan cuando se conoce su referencia catastral; si no, la
   clasificación urbanística no se comprueba.
-- La **inundabilidad es un proxy.** Hay que confirmarla en el SNCZI (MITECO).
+- La **inundabilidad se mira en un punto**, no en toda la parcela, y los mapas
+  oficiales solo cubren los tramos con riesgo significativo. Que una parcela no
+  salga en ellos no prueba que no se inunde: hay que preguntar al organismo de
+  cuenca.
 - La **cobertura de OSM es parcial** en cauces y vías pecuarias; la fuente
   autoritativa de estas últimas es la REVPA (Junta de Andalucía).
 - El modelo de elevación es grueso (~90 m): la pendiente describe el entorno
   del punto, no cada rincón de la parcela.
 - Los datos oficiales de red cubren solo **Andalucía**; fuera, el flujo usa
-  subestaciones de OSM con menos confianza.
+  subestaciones de OSM con menos confianza, y ninguna línea evita el descarte.
+- **Una línea cercana no es una conexión.** La herramienta no sabe si tiene
+  capacidad ni si admite una subestación nueva: hay que preguntar antes a la
+  distribuidora.

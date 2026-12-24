@@ -2,7 +2,7 @@
 
 Una sola consulta Overpass por parcela devuelve:
 
-* cauces de agua cercanos (ríos y arroyos) → criterio de inundabilidad;
+* cauces de agua cercanos (ríos y arroyos) → acceso y aviso de inundabilidad;
 * núcleos urbanos (city/town/village) → acceso y aviso de < 3 km;
 * vías pecuarias cartografiadas (cañada/cordel/vereda/colada) → aviso.
 
@@ -98,16 +98,26 @@ def parse_context(lat: float, lon: float, elements: list[dict]) -> dict:
     }
 
 
+def cache_key(lat: float, lon: float) -> str:
+    """Clave de caché del contexto de un punto (la comparte la precarga por
+    lotes de la calibración, que guarda exactamente lo mismo)."""
+    return f"context:v3:{lat:.5f}:{lon:.5f}"
+
+
+def urban_radius_m(cfg: dict) -> int:
+    """Radio de búsqueda de núcleos urbanos (algo más que el útil)."""
+    return int(cfg["thresholds"]["urban"]["max_useful_km"] * 1000) + 5000
+
+
 def get_context(lat: float, lon: float, cfg: dict) -> dict:
     """Distancia a cauces, al núcleo urbano más cercano y a vías pecuarias."""
-    key = f"context:v3:{lat:.5f}:{lon:.5f}"
+    key = cache_key(lat, lon)
     cached = _cache.get_json(cfg, key, ttl_days=30)
     if cached is not None:
         return cached
 
-    urban_radius_m = int(cfg["thresholds"]["urban"]["max_useful_km"] * 1000) + 5000
     try:
-        data = overpass_query(build_context_query(lat, lon, urban_radius_m), cfg)
+        data = overpass_query(build_context_query(lat, lon, urban_radius_m(cfg)), cfg)
     except Exception as e:  # noqa: BLE001
         log.debug("Contexto OSM no disponible: %s", e)
         return {"ok": False, "error": str(e)}

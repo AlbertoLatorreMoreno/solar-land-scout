@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "solar-land-scout"
-version = "2.2.0"
+version = "2.3.0"
 description = "Pre-screening of land parcels for solar PV plants in Andalusia (Spain) using official open data."
 readme = "README.md"
 requires-python = ">=3.10"

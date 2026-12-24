@@ -53,11 +53,12 @@ const vinfo = (p) => VERDICT[p.verdict] || { color: "#64748b", label: p.verdict 
    para que todas sean clicables, marcándolas como aproximadas. */
 const PROPS = (window.SOLAR_PROPERTIES || []).map((p) => ({ ...p }));
 /* Punto débil: el criterio de menor puntuación (los que descartan, primero). */
-for (const p of PROPS) {
-  const cs = p.criteria || [];
-  p.worst = cs.find((c) => c.hard_fail) ||
+function worstOf(p) {
+  const cs = (p.criteria || []).filter((c) => c.score != null);
+  return cs.find((c) => c.hard_fail) ||
     cs.reduce((a, c) => (a == null || c.score < a.score ? c : a), null);
 }
+for (const p of PROPS) p.worst = worstOf(p);
 {
   const groups = new Map();
   for (const p of PROPS) {
@@ -271,8 +272,7 @@ async function refineLocation(p, btn, ref = "") {
     }
     // actualizar la propiedad en memoria
     Object.assign(p, d.prop, { dLat: d.prop.lat, dLon: d.prop.lon, approx: false });
-    p.worst = (p.criteria || []).find((c) => c.hard_fail) ||
-      (p.criteria || []).reduce((a, c) => (a == null || c.score < a.score ? c : a), null);
+    p.worst = worstOf(p);
     // mover y repintar el marcador
     const m = markers.get(p.id);
     if (m) { m.setLatLng([p.dLat, p.dLon]); m.setIcon(makeIcon(p)); }
@@ -355,6 +355,7 @@ const detail = document.getElementById("detail");
 const backdrop = document.getElementById("detail-backdrop");
 
 function critColor(score) {
+  if (score == null) return "var(--txt-3)"; // no puntúa (p. ej., inundación sin estudiar)
   return score >= 70 ? VERDICT.VIABLE.color : score >= 45 ? VERDICT.REVISAR.color : VERDICT.DESCARTAR.color;
 }
 
@@ -363,11 +364,11 @@ function openDetail(p, { fromList = false } = {}) {
   const v = vinfo(p);
   const C = 2 * Math.PI * 40;
   const crits = (p.criteria || []).map((c) => `
-    <div class="crit" style="--c:${critColor(c.score)};--p:${Math.max(2, c.score)}%">
+    <div class="crit" style="--c:${critColor(c.score)};--p:${c.score == null ? 0 : Math.max(2, c.score)}%">
       <div class="crit-top"><b>${esc(c.name)}</b>
         ${c.hard_fail ? '<span class="hf">DESCARTA</span>' : ""}
         ${c.would_discard ? '<span class="hf soft" title="Descartaría si la ubicación aproximada fuera la real">DESCARTARÍA</span>' : ""}
-        <span class="pts">${fmtNum(c.score, 0)}<small>/100</small></span></div>
+        <span class="pts">${c.score == null ? "<small>no puntúa</small>" : fmtNum(c.score, 0) + "<small>/100</small>"}</span></div>
       <div class="crit-bar"><i></i></div>
       <small>${esc(c.detail)}${c.source ? " · <em>" + esc(c.source) + "</em>" : ""}</small>
     </div>`).join("");

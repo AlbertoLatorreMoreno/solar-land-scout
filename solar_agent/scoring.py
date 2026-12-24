@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 
 from .geo.context import get_context
+from .geo.flood import get_flood
 from .geo.grid import get_grid
 from .geo.irradiation import get_pv_yield
 from .geo.protected import get_protected
@@ -117,8 +118,12 @@ def score_slope(slope_res: dict, cfg: dict) -> CriterionScore:
 
 
 def score_irradiation(parcel: Parcel, cfg: dict) -> CriterionScore:
+    return irradiation_criterion(get_pv_yield(parcel.lat, parcel.lon, cfg), cfg)
+
+
+def irradiation_criterion(res: dict, cfg: dict) -> CriterionScore:
+    """Puntúa un resultado de :func:`get_pv_yield` (sin red, para la calibración)."""
     ref = cfg["thresholds"]["irradiation"]["ref_kwh_kwp_year"]
-    res = get_pv_yield(parcel.lat, parcel.lon, cfg)
     if not res.get("ok"):
         return CriterionScore(
             "Irradiación", 60.0, None, "kWh/kWp", f"No disponible ({res.get('error', '')[:40]})"
@@ -138,8 +143,13 @@ def score_irradiation(parcel: Parcel, cfg: dict) -> CriterionScore:
 
 
 def score_grid(parcel: Parcel, cfg: dict) -> CriterionScore:
+    return grid_criterion(get_grid(parcel.lat, parcel.lon, cfg), cfg)
+
+
+def grid_criterion(res: dict, cfg: dict) -> CriterionScore:
+    """Puntúa un resultado de :func:`get_grid` (sin red: la calibración lo
+    reutiliza con distancias recalculadas sobre otro catálogo)."""
     th = cfg["thresholds"]["grid"]
-    res = get_grid(parcel.lat, parcel.lon, cfg)
     if not res.get("ok"):
         return CriterionScore(
             "Conexión a red", 50.0, None, "km", f"No disponible ({res.get('error', '')[:40]})"
@@ -171,19 +181,30 @@ def score_grid(parcel: Parcel, cfg: dict) -> CriterionScore:
         if dist <= th["acceptable_km"]
         else " — supera el límite económico recomendado"
     )
+    # Lejos de toda subestación, pero con una línea cerca (o sin poder comprobarlo): no descarta.
+    near = res.get("near_line_km")
+    spared = hard and (near is not None or "near_line_error" in res)
+    if spared:
+        detail += (
+            f", pero hay una línea de 50-400 kV a {near:.1f} km"
+            if near is not None
+            else "; no se ha podido comprobar si hay una línea cerca"
+        )
     return CriterionScore(
         "Conexión a red",
         round(score, 1),
         round(dist, 1),
         "km",
         detail,
-        hard_fail=hard,
+        hard_fail=hard and not spared,
+        needs_review=spared,
         source=source,
         meta={
             "substation_name": name,
             "voltage": volt,
             "owner": res.get("substation_owner", ""),
             "powerline_km": line,
+            "near_line_km": near,
         },
     )
 
@@ -266,72 +287,40 @@ def score_access(parcel: Parcel, cfg: dict, context: dict) -> CriterionScore:
     )
 
 
-def score_flood(parcel: Parcel, cfg: dict, slope_res: dict, context: dict) -> CriterionScore:
-    """Inundabilidad (proxy): un cauce cercano sobre terreno llano sugiere
-    llanura de inundación. Confirmación autoritativa: SNCZI (MITECO).
+def score_flood(cfg: dict, flood: dict, slope_res: dict, context: dict) -> CriterionScore:
+    """Inundabilidad según el mapa oficial (SNCZI) en el punto de la parcela.
 
-    Reutiliza datos ya obtenidos (distancia a cauce del contexto + pendiente),
-    sin llamadas de red adicionales.
+    Lo que el mapa no ha estudiado no puntúa: no es buena señal ni mala. Un cauce cercano en
+    terreno llano solo se apunta; como puntuación no distinguía nada (docs/CALIBRATION.md).
     """
+    name, source = "Inundabilidad", flood.get("source", "")
+    if not flood.get("ok"):
+        why = f"No disponible ({flood.get('error', '')[:40]})"
+        return CriterionScore(name, 50.0, None, "", why, source=source)
+    years, depth = flood["years"], flood["depth_m"]
+    if years:
+        by_sea = " por el mar" if flood["sea"] else ""
+        return CriterionScore(
+            name,
+            15.0 if years <= 100 else 50.0,
+            depth,
+            "m",
+            f"⚠ Zona inundable{by_sea}: {depth:.1f} m de agua con periodo de retorno de {years} años",
+            needs_review=years <= 100,
+            source=source,
+            meta={"status": f"inundable {years}"},
+        )
+    if flood["studied"]:
+        detail = "Zona estudiada y seca, incluso con periodo de retorno de 500 años"
+        return CriterionScore(name, 100.0, None, "", detail, source=source, meta={"status": "seco"})
+    detail, meta = "Sin estudiar en el mapa oficial: no puntúa", {"status": "sin estudiar"}
     th = cfg["thresholds"].get("flood", {})
-    high_m = th.get("river_high_m", 250)
-    med_m = th.get("river_med_m", 700)
-    flat = th.get("flat_slope_pct", 4)
-    src = "OSM/Open-Meteo (proxy) — confirmar en SNCZI (MITECO)"
-    if not context.get("ok"):
-        # Sin datos de cauces NO se puede afirmar que el riesgo sea bajo: antes
-        # un fallo de Overpass puntuaba 100 («sin cauces») y maquillaba el score.
-        return CriterionScore(
-            "Inundabilidad",
-            50.0,
-            None,
-            "",
-            f"No disponible ({context.get('error', '')[:40]})",
-            source=src,
-        )
-    slope = slope_res.get("slope_pct") if slope_res.get("ok") else None
-    river_km = context.get("river_km")
-    if river_km is None:
-        return CriterionScore(
-            "Inundabilidad",
-            100.0,
-            None,
-            "",
-            "Sin cauces cartografiados en el entorno — riesgo bajo",
-            source=src,
-            meta={"river_m": None},
-        )
-    river_m = river_km * 1000
-    if slope is not None and river_m < high_m and slope < flat:
-        return CriterionScore(
-            "Inundabilidad",
-            15.0,
-            round(river_m),
-            "m",
-            f"⚠ Cauce a {river_m:.0f} m en terreno llano ({slope:.1f}%): "
-            "posible llanura de inundación — verificar en SNCZI",
-            source=src,
-            meta={"river_m": round(river_m)},
-        )
-    if river_m < med_m and (slope is None or slope < flat + 3):
-        return CriterionScore(
-            "Inundabilidad",
-            50.0,
-            round(river_m),
-            "m",
-            f"Cauce a {river_m:.0f} m: riesgo moderado — verificar en SNCZI",
-            source=src,
-            meta={"river_m": round(river_m)},
-        )
-    return CriterionScore(
-        "Inundabilidad",
-        90.0,
-        round(river_m),
-        "m",
-        f"Cauce a {river_m:.0f} m: riesgo bajo",
-        source=src,
-        meta={"river_m": round(river_m)},
-    )
+    river_km = context.get("river_km") if context.get("ok") else None
+    flat = slope_res.get("ok") and slope_res["slope_pct"] < th.get("flat_slope_pct", 4)
+    if river_km is not None and river_km * 1000 < th.get("river_near_m", 250) and flat:
+        meta["river_m"] = round(river_km * 1000)
+        detail += f" · ⚠ cauce a {meta['river_m']} m en terreno llano"
+    return CriterionScore(name, None, None, "", detail, source=source, meta=meta)
 
 
 # ── Orquestador ─────────────────────────────────────────────────
@@ -340,13 +329,15 @@ def score_flood(parcel: Parcel, cfg: dict, slope_res: dict, context: dict) -> Cr
 POINT_CRITERIA_LABEL = "pendiente, red, espacios protegidos, inundabilidad, acceso e irradiación"
 
 
-def evaluate_parcel(parcel: Parcel, cfg: dict) -> ViabilityResult:
+def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> ViabilityResult:
     """Evalúa una parcela contra todos los criterios.
 
     Con coordenada exacta (``coord_precision == "exacta"``) todos los criterios
     pueden descartar. Con ubicación aproximada, los que dependen del punto
     puntúan y avisan pero no descartan: el veredicto queda **provisional** y
     solo descarta lo independiente del punto (superficie < 1 ha).
+
+    ``context``: el de :func:`get_context`, si ya se tiene y no hay que pedirlo.
     """
     weights = cfg["weights"]
     result = ViabilityResult(parcel=parcel)
@@ -354,21 +345,24 @@ def evaluate_parcel(parcel: Parcel, cfg: dict) -> ViabilityResult:
         return _urban_discard(parcel, cfg, result)
 
     prot = get_protected(parcel.lat, parcel.lon, cfg)
-    context = get_context(parcel.lat, parcel.lon, cfg)
+    context = context or get_context(parcel.lat, parcel.lon, cfg)
     # La pendiente se calcula una sola vez y se reutiliza en inundabilidad.
     slope_res = get_slope(parcel.lat, parcel.lon, cfg)
+    flood = get_flood(parcel.lat, parcel.lon, cfg)
 
     surf_c, potential_mw = score_surface(parcel, cfg)
     result.potential_mw = round(potential_mw, 1) if potential_mw else None
+    grid_c = score_grid(parcel, cfg)
+    flood_c = score_flood(cfg, flood, slope_res, context)
 
     result.criteria = [
         surf_c,
         score_slope(slope_res, cfg),
         score_irradiation(parcel, cfg),
-        score_grid(parcel, cfg),
+        grid_c,
         score_protected(parcel, cfg, prot),
         score_access(parcel, cfg, context),
-        score_flood(parcel, cfg, slope_res, context),
+        flood_c,
     ]
 
     wmap = {
@@ -381,9 +375,10 @@ def evaluate_parcel(parcel: Parcel, cfg: dict) -> ViabilityResult:
         "Inundabilidad": weights.get("flood", 0.0),
     }
     # Normalización defensiva: el resultado es 0-100 aunque los pesos no
-    # sumen exactamente 1.0 (p.ej. si se editan a mano en config.yaml).
-    wsum = sum(wmap.get(c.name, 0.0) for c in result.criteria) or 1.0
-    total = sum(c.score * wmap.get(c.name, 0.0) for c in result.criteria) / wsum
+    # sumen exactamente 1.0 (p.ej. si se editan a mano en config.yaml) o alguno no puntúe.
+    scored = [c for c in result.criteria if c.score is not None]
+    wsum = sum(wmap.get(c.name, 0.0) for c in scored) or 1.0
+    total = sum(c.score * wmap.get(c.name, 0.0) for c in scored) / wsum
     result.overall_score = round(total, 1)
 
     # ── Avisos informativos (no afectan a la puntuación) ──────────
@@ -411,6 +406,27 @@ def evaluate_parcel(parcel: Parcel, cfg: dict) -> ViabilityResult:
             "servidumbre de paso — confirmar en REVPA."
         )
 
+    # 4) Inundabilidad: lo que nadie ha estudiado y lo que prohíbe la ley.
+    if flood_c.score is None:
+        river_m = flood_c.meta.get("river_m")
+        clue = f" Hay un cauce a {river_m} m en terreno llano." if river_m is not None else ""
+        result.notes.append(
+            "Nadie ha estudiado oficialmente si aquí se inunda, y la puntuación no lo cuenta: "
+            f"pregunta al organismo de cuenca.{clue}"
+        )
+    elif flood_c.needs_review:
+        result.notes.append(
+            "Si cae en la zona de flujo preferente, no se admiten instalaciones nuevas de media "
+            "o alta tensión (RDPH, art. 9 bis)."
+        )
+
+    # 5) Lejos de toda subestación, pero sin descartar por la línea cercana.
+    if grid_c.needs_review:
+        result.notes.append(
+            f"La subestación más cercana está a {grid_c.value:.1f} km y lo normal sería "
+            "descartarla: pregunta a la distribuidora por un punto de conexión antes de avanzar."
+        )
+
     # Aviso de completitud: criterios sin datos reales (puntuación neutral).
     missing = [c.name for c in result.criteria if c.detail.startswith("No disponible")]
     if missing:
@@ -431,6 +447,7 @@ def evaluate_parcel(parcel: Parcel, cfg: dict) -> ViabilityResult:
     v = cfg["verdict"]
     hard = [c for c in result.criteria if c.hard_fail]
     would = [c for c in result.criteria if c.would_discard]
+    held = [c for c in result.criteria if c.needs_review]
     if hard:
         result.verdict = "DESCARTAR"
         for c in hard:
@@ -451,6 +468,12 @@ def evaluate_parcel(parcel: Parcel, cfg: dict) -> ViabilityResult:
                 f"Score de VIABLE ({result.overall_score}) con datos incompletos: "
                 "se marca REVISAR hasta disponer de todos los criterios."
             )
+        elif held:
+            result.verdict = "REVISAR"
+            for c in held:
+                result.notes.append(
+                    f"Score de VIABLE ({result.overall_score}), pero {c.name} lo deja en REVISAR."
+                )
         else:
             result.verdict = "VIABLE"
     elif result.overall_score >= v["review_min_score"] or result.provisional:

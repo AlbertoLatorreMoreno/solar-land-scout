@@ -37,8 +37,8 @@ def print_report(results: list[ViabilityResult]) -> None:
         if p.url:
             print(f"    {p.url}")
         for c in r.criteria:
-            bar = _bar(c.score)
-            print(f"      {c.name:<26} {bar} {c.score:>5}/100  · {c.detail}")
+            points = "no puntúa" if c.score is None else f"{c.score:>5}/100"
+            print(f"      {c.name:<26} {_bar(c.score)} {points}  · {c.detail}")
         for n in r.notes:
             print(f"      ⚠ {n}")
     print("\n" + "═" * 70)
@@ -52,7 +52,9 @@ def print_report(results: list[ViabilityResult]) -> None:
     print("═" * 70 + "\n")
 
 
-def _bar(score: float, width: int = 10) -> str:
+def _bar(score: float | None, width: int = 10) -> str:
+    if score is None:
+        return "·" * width
     filled = int(round(score / 100 * width))
     return "█" * filled + "░" * (width - filled)
 

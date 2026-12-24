@@ -11,7 +11,9 @@
       "url": "",
       "source": "demo",
       "ref_catastral": "",
+      "point_kind": "",
       "coord_precision": "exacta",
+      "catastro_class": "",
       "size_ha": 14.5,
       "price_per_m2": 0.8
     },
@@ -23,6 +25,8 @@
         "unit": "ha",
         "detail": "14.5 ha → ~7.2 MW potenciales",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "",
         "meta": {
           "ha": 14.5,
@@ -37,6 +41,8 @@
         "unit": "%",
         "detail": "6.7% (elev. 459.0 m) — aceptable",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "Open-Meteo (modelo de elevación)",
         "meta": {
           "elevation_m": 459.0,
@@ -50,6 +56,8 @@
         "unit": "kWh/kWp",
         "detail": "1663 kWh/kWp/año (irrad. plano 2155 kWh/m²)",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "PVGIS (Comisión Europea)",
         "meta": {
           "plane_irradiation": 2155
@@ -62,12 +70,15 @@
         "unit": "km",
         "detail": "subestación «MOLLINA» 66 kV a 0.6 km — dentro del límite económico (5 km)",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "Agencia Andaluza de la Energía (oficial)",
         "meta": {
           "substation_name": "MOLLINA",
           "voltage": "66 kV",
           "owner": "E-Distribución Redes Digitales",
-          "powerline_km": null
+          "powerline_km": null,
+          "near_line_km": null
         }
       },
       {
@@ -77,6 +88,8 @@
         "unit": "",
         "detail": "Sin Red Natura/espacios protegidos en el radio de alerta",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "EEA Red Natura 2000 (oficial)",
         "meta": {
           "status": "limpio"
@@ -89,6 +102,8 @@
         "unit": "km",
         "detail": "Núcleo más cercano: Mollina a 1.1 km",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "OpenStreetMap",
         "meta": {
           "urban_name": "Mollina",
@@ -97,23 +112,29 @@
       },
       {
         "name": "Inundabilidad",
-        "score": 100.0,
+        "score": null,
         "value": null,
         "unit": "",
-        "detail": "Sin cauces cartografiados en el entorno — riesgo bajo",
+        "detail": "Sin estudiar en el mapa oficial: no puntúa",
         "hard_fail": false,
-        "source": "OSM/Open-Meteo (proxy) — confirmar en SNCZI (MITECO)",
+        "needs_review": false,
+        "would_discard": false,
+        "source": "SNCZI (MITECO), mapa oficial de peligrosidad por inundación",
         "meta": {
-          "river_m": null
+          "status": "sin estudiar"
         }
       }
     ],
-    "overall_score": 97.3,
+    "overall_score": 97.0,
     "verdict": "VIABLE",
     "potential_mw": 7.2,
     "notes": [
-      "A 1.1 km de Mollina (<3 km): activa evaluación de incidencia territorial (Instrucción 1/2025)."
-    ]
+      "A 1.1 km de Mollina (<3 km): activa evaluación de incidencia territorial (Instrucción 1/2025).",
+      "Nadie ha estudiado oficialmente si aquí se inunda, y la puntuación no lo cuenta: pregunta al organismo de cuenca."
+    ],
+    "provisional": false,
+    "candidate": [],
+    "verification": {}
   },
   {
     "parcel": {
@@ -127,7 +148,9 @@
       "url": "",
       "source": "demo",
       "ref_catastral": "",
+      "point_kind": "",
       "coord_precision": "exacta",
+      "catastro_class": "",
       "size_ha": 14.0,
       "price_per_m2": 0.85
     },
@@ -139,6 +162,8 @@
         "unit": "ha",
         "detail": "14.0 ha → ~7.0 MW potenciales",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "",
         "meta": {
           "ha": 14.0,
@@ -153,6 +178,8 @@
         "unit": "%",
         "detail": "18.0% (elev. 615.0 m) — elevada (construible con sobrecoste de explanación)",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "Open-Meteo (modelo de elevación)",
         "meta": {
           "elevation_m": 615.0,
@@ -166,6 +193,8 @@
         "unit": "kWh/kWp",
         "detail": "1641 kWh/kWp/año (irrad. plano 2110 kWh/m²)",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "PVGIS (Comisión Europea)",
         "meta": {
           "plane_irradiation": 2110
@@ -178,12 +207,15 @@
         "unit": "km",
         "detail": "subestación «ARCHIDONA» 400 kV a 2.6 km — dentro del límite económico (5 km)",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "Agencia Andaluza de la Energía (oficial)",
         "meta": {
           "substation_name": "ARCHIDONA",
           "voltage": "400 kV",
           "owner": "Red Eléctrica",
-          "powerline_km": null
+          "powerline_km": null,
+          "near_line_km": null
         }
       },
       {
@@ -193,6 +225,8 @@
         "unit": "",
         "detail": "Sin Red Natura/espacios protegidos en el radio de alerta",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "EEA Red Natura 2000 (oficial)",
         "meta": {
           "status": "limpio"
@@ -205,6 +239,8 @@
         "unit": "km",
         "detail": "Núcleo más cercano: Archidona a 1.0 km",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "OpenStreetMap",
         "meta": {
           "urban_name": "Archidona",
@@ -213,141 +249,30 @@
       },
       {
         "name": "Inundabilidad",
-        "score": 100.0,
+        "score": null,
         "value": null,
         "unit": "",
-        "detail": "Sin cauces cartografiados en el entorno — riesgo bajo",
+        "detail": "Sin estudiar en el mapa oficial: no puntúa",
         "hard_fail": false,
-        "source": "OSM/Open-Meteo (proxy) — confirmar en SNCZI (MITECO)",
+        "needs_review": false,
+        "would_discard": false,
+        "source": "SNCZI (MITECO), mapa oficial de peligrosidad por inundación",
         "meta": {
-          "river_m": null
+          "status": "sin estudiar"
         }
       }
     ],
-    "overall_score": 89.3,
+    "overall_score": 88.1,
     "verdict": "VIABLE",
     "potential_mw": 7.0,
     "notes": [
       "Pendiente 15-30%: construible pero con sobrecoste de explanación/estructura.",
-      "A 1.0 km de Archidona (<3 km): activa evaluación de incidencia territorial (Instrucción 1/2025)."
-    ]
-  },
-  {
-    "parcel": {
-      "id": "demo-03",
-      "title": "Parcela demo · Campiña de Humilladero",
-      "lat": 37.105,
-      "lon": -4.7,
-      "size_m2": 95000.0,
-      "price_eur": 80750.0,
-      "municipality": "Humilladero",
-      "url": "",
-      "source": "demo",
-      "ref_catastral": "",
-      "coord_precision": "exacta",
-      "size_ha": 9.5,
-      "price_per_m2": 0.85
-    },
-    "criteria": [
-      {
-        "name": "Superficie",
-        "score": 96.9,
-        "value": 9.5,
-        "unit": "ha",
-        "detail": "9.5 ha → ~4.8 MW potenciales",
-        "hard_fail": false,
-        "source": "",
-        "meta": {
-          "ha": 9.5,
-          "potential_mw": 4.75,
-          "ha_per_mw": 2.0
-        }
-      },
-      {
-        "name": "Pendiente",
-        "score": 0.0,
-        "value": 32.7,
-        "unit": "%",
-        "detail": "32.7% (elev. 474.0 m) — muy elevada — inviable",
-        "hard_fail": true,
-        "source": "Open-Meteo (modelo de elevación)",
-        "meta": {
-          "elevation_m": 474.0,
-          "sobrecoste": false
-        }
-      },
-      {
-        "name": "Irradiación",
-        "score": 67.9,
-        "value": 1582.0,
-        "unit": "kWh/kWp",
-        "detail": "1582 kWh/kWp/año (irrad. plano 2060 kWh/m²)",
-        "hard_fail": false,
-        "source": "PVGIS (Comisión Europea)",
-        "meta": {
-          "plane_irradiation": 2060
-        }
-      },
-      {
-        "name": "Conexión a red",
-        "score": 100.0,
-        "value": 1.8,
-        "unit": "km",
-        "detail": "subestación «HUMILLAD» 66 kV a 1.8 km — dentro del límite económico (5 km)",
-        "hard_fail": false,
-        "source": "Agencia Andaluza de la Energía (oficial)",
-        "meta": {
-          "substation_name": "HUMILLAD",
-          "voltage": "66 kV",
-          "owner": "E-Distribución Redes Digitales",
-          "powerline_km": null
-        }
-      },
-      {
-        "name": "Espacios protegidos",
-        "score": 100.0,
-        "value": null,
-        "unit": "",
-        "detail": "Sin Red Natura/espacios protegidos en el radio de alerta",
-        "hard_fail": false,
-        "source": "EEA Red Natura 2000 (oficial)",
-        "meta": {
-          "status": "limpio"
-        }
-      },
-      {
-        "name": "Acceso / núcleos",
-        "score": 100.0,
-        "value": 1.0,
-        "unit": "km",
-        "detail": "Núcleo más cercano: Humilladero a 1.0 km",
-        "hard_fail": false,
-        "source": "OpenStreetMap",
-        "meta": {
-          "urban_name": "Humilladero",
-          "river_km": null
-        }
-      },
-      {
-        "name": "Inundabilidad",
-        "score": 100.0,
-        "value": null,
-        "unit": "",
-        "detail": "Sin cauces cartografiados en el entorno — riesgo bajo",
-        "hard_fail": false,
-        "source": "OSM/Open-Meteo (proxy) — confirmar en SNCZI (MITECO)",
-        "meta": {
-          "river_m": null
-        }
-      }
+      "A 1.0 km de Archidona (<3 km): activa evaluación de incidencia territorial (Instrucción 1/2025).",
+      "Nadie ha estudiado oficialmente si aquí se inunda, y la puntuación no lo cuenta: pregunta al organismo de cuenca."
     ],
-    "overall_score": 80.6,
-    "verdict": "DESCARTAR",
-    "potential_mw": 4.8,
-    "notes": [
-      "A 1.0 km de Humilladero (<3 km): activa evaluación de incidencia territorial (Instrucción 1/2025).",
-      "Descarte automático por Pendiente: 32.7% (elev. 474.0 m) — muy elevada — inviable"
-    ]
+    "provisional": false,
+    "candidate": [],
+    "verification": {}
   },
   {
     "parcel": {
@@ -361,7 +286,9 @@
       "url": "",
       "source": "demo",
       "ref_catastral": "",
+      "point_kind": "",
       "coord_precision": "exacta",
+      "catastro_class": "",
       "size_ha": 18.0,
       "price_per_m2": 0.9
     },
@@ -373,6 +300,8 @@
         "unit": "ha",
         "detail": "18.0 ha → ~9.0 MW potenciales",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "",
         "meta": {
           "ha": 18.0,
@@ -387,6 +316,8 @@
         "unit": "%",
         "detail": "15.1% (elev. 556.0 m) — elevada (construible con sobrecoste de explanación)",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "Open-Meteo (modelo de elevación)",
         "meta": {
           "elevation_m": 556.0,
@@ -400,6 +331,8 @@
         "unit": "kWh/kWp",
         "detail": "1595 kWh/kWp/año (irrad. plano 2063 kWh/m²)",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "PVGIS (Comisión Europea)",
         "meta": {
           "plane_irradiation": 2063
@@ -412,12 +345,15 @@
         "unit": "km",
         "detail": "subestación «ANTEQUER» 66 kV a 5.4 km — supera el límite económico recomendado",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "Agencia Andaluza de la Energía (oficial)",
         "meta": {
           "substation_name": "ANTEQUER",
           "voltage": "66 kV",
           "owner": "E-Distribución Redes Digitales",
-          "powerline_km": null
+          "powerline_km": null,
+          "near_line_km": null
         }
       },
       {
@@ -427,6 +363,8 @@
         "unit": "",
         "detail": "Sin Red Natura/espacios protegidos en el radio de alerta",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "EEA Red Natura 2000 (oficial)",
         "meta": {
           "status": "limpio"
@@ -439,6 +377,8 @@
         "unit": "km",
         "detail": "Núcleo más cercano: Antequera a 5.7 km",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "OpenStreetMap",
         "meta": {
           "urban_name": "Antequera",
@@ -447,23 +387,29 @@
       },
       {
         "name": "Inundabilidad",
-        "score": 100.0,
+        "score": null,
         "value": null,
         "unit": "",
-        "detail": "Sin cauces cartografiados en el entorno — riesgo bajo",
+        "detail": "Sin estudiar en el mapa oficial: no puntúa",
         "hard_fail": false,
-        "source": "OSM/Open-Meteo (proxy) — confirmar en SNCZI (MITECO)",
+        "needs_review": false,
+        "would_discard": false,
+        "source": "SNCZI (MITECO), mapa oficial de peligrosidad por inundación",
         "meta": {
-          "river_m": null
+          "status": "sin estudiar"
         }
       }
     ],
-    "overall_score": 79.6,
+    "overall_score": 77.3,
     "verdict": "VIABLE",
     "potential_mw": 9.0,
     "notes": [
-      "Pendiente 15-30%: construible pero con sobrecoste de explanación/estructura."
-    ]
+      "Pendiente 15-30%: construible pero con sobrecoste de explanación/estructura.",
+      "Nadie ha estudiado oficialmente si aquí se inunda, y la puntuación no lo cuenta: pregunta al organismo de cuenca."
+    ],
+    "provisional": false,
+    "candidate": [],
+    "verification": {}
   },
   {
     "parcel": {
@@ -477,7 +423,9 @@
       "url": "",
       "source": "demo",
       "ref_catastral": "",
+      "point_kind": "",
       "coord_precision": "exacta",
+      "catastro_class": "",
       "size_ha": 7.5,
       "price_per_m2": 1.2
     },
@@ -489,6 +437,8 @@
         "unit": "ha",
         "detail": "7.5 ha → ~3.8 MW potenciales",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "",
         "meta": {
           "ha": 7.5,
@@ -503,6 +453,8 @@
         "unit": "%",
         "detail": "22.7% (elev. 675.0 m) — elevada (construible con sobrecoste de explanación)",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "Open-Meteo (modelo de elevación)",
         "meta": {
           "elevation_m": 675.0,
@@ -516,6 +468,8 @@
         "unit": "kWh/kWp",
         "detail": "1642 kWh/kWp/año (irrad. plano 2102 kWh/m²)",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "PVGIS (Comisión Europea)",
         "meta": {
           "plane_irradiation": 2102
@@ -528,12 +482,15 @@
         "unit": "km",
         "detail": "subestación «RONDA» 66 kV a 4.9 km — dentro del límite económico (5 km)",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "Agencia Andaluza de la Energía (oficial)",
         "meta": {
           "substation_name": "RONDA",
           "voltage": "66 kV",
           "owner": "E-Distribución Redes Digitales",
-          "powerline_km": null
+          "powerline_km": null,
+          "near_line_km": null
         }
       },
       {
@@ -543,6 +500,8 @@
         "unit": "",
         "detail": "Sin Red Natura/espacios protegidos en el radio de alerta",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "EEA Red Natura 2000 (oficial)",
         "meta": {
           "status": "limpio"
@@ -555,6 +514,8 @@
         "unit": "km",
         "detail": "Núcleo más cercano: Ronda a 5.2 km",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "OpenStreetMap",
         "meta": {
           "urban_name": "Ronda",
@@ -563,23 +524,29 @@
       },
       {
         "name": "Inundabilidad",
-        "score": 90.0,
-        "value": 339,
-        "unit": "m",
-        "detail": "Cauce a 339 m: riesgo bajo",
+        "score": null,
+        "value": null,
+        "unit": "",
+        "detail": "Sin estudiar en el mapa oficial: no puntúa",
         "hard_fail": false,
-        "source": "OSM/Open-Meteo (proxy) — confirmar en SNCZI (MITECO)",
+        "needs_review": false,
+        "would_discard": false,
+        "source": "SNCZI (MITECO), mapa oficial de peligrosidad por inundación",
         "meta": {
-          "river_m": 339
+          "status": "sin estudiar"
         }
       }
     ],
-    "overall_score": 74.0,
+    "overall_score": 72.2,
     "verdict": "VIABLE",
     "potential_mw": 3.8,
     "notes": [
-      "Pendiente 15-30%: construible pero con sobrecoste de explanación/estructura."
-    ]
+      "Pendiente 15-30%: construible pero con sobrecoste de explanación/estructura.",
+      "Nadie ha estudiado oficialmente si aquí se inunda, y la puntuación no lo cuenta: pregunta al organismo de cuenca."
+    ],
+    "provisional": false,
+    "candidate": [],
+    "verification": {}
   },
   {
     "parcel": {
@@ -593,7 +560,9 @@
       "url": "",
       "source": "demo",
       "ref_catastral": "",
+      "point_kind": "",
       "coord_precision": "exacta",
+      "catastro_class": "",
       "size_ha": 4.8,
       "price_per_m2": 2.2
     },
@@ -605,6 +574,8 @@
         "unit": "ha",
         "detail": "4.8 ha → ~2.4 MW potenciales",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "",
         "meta": {
           "ha": 4.8,
@@ -619,6 +590,8 @@
         "unit": "%",
         "detail": "10.0% (elev. 201.0 m) — aceptable",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "Open-Meteo (modelo de elevación)",
         "meta": {
           "elevation_m": 201.0,
@@ -632,6 +605,8 @@
         "unit": "kWh/kWp",
         "detail": "1628 kWh/kWp/año (irrad. plano 2096 kWh/m²)",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "PVGIS (Comisión Europea)",
         "meta": {
           "plane_irradiation": 2096
@@ -644,12 +619,15 @@
         "unit": "km",
         "detail": "subestación «VILLFRAG» 66 kV a 6.7 km — supera el límite económico recomendado",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "Agencia Andaluza de la Energía (oficial)",
         "meta": {
           "substation_name": "VILLFRAG",
           "voltage": "66 kV",
           "owner": "E-Distribución Redes Digitales",
-          "powerline_km": null
+          "powerline_km": null,
+          "near_line_km": null
         }
       },
       {
@@ -659,6 +637,8 @@
         "unit": "",
         "detail": "Sin Red Natura/espacios protegidos en el radio de alerta",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "EEA Red Natura 2000 (oficial)",
         "meta": {
           "status": "limpio"
@@ -671,6 +651,8 @@
         "unit": "km",
         "detail": "Muy pegado a Coín (307 m)",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "OpenStreetMap",
         "meta": {
           "urban_name": "Coín",
@@ -679,610 +661,29 @@
       },
       {
         "name": "Inundabilidad",
-        "score": 100.0,
+        "score": null,
         "value": null,
         "unit": "",
-        "detail": "Sin cauces cartografiados en el entorno — riesgo bajo",
+        "detail": "Sin estudiar en el mapa oficial: no puntúa",
         "hard_fail": false,
-        "source": "OSM/Open-Meteo (proxy) — confirmar en SNCZI (MITECO)",
+        "needs_review": false,
+        "would_discard": false,
+        "source": "SNCZI (MITECO), mapa oficial de peligrosidad por inundación",
         "meta": {
-          "river_m": null
+          "status": "sin estudiar"
         }
       }
     ],
-    "overall_score": 71.6,
-    "verdict": "VIABLE",
+    "overall_score": 68.4,
+    "verdict": "REVISAR",
     "potential_mw": 2.4,
     "notes": [
-      "A 0.3 km de Coín (<3 km): activa evaluación de incidencia territorial (Instrucción 1/2025)."
-    ]
-  },
-  {
-    "parcel": {
-      "id": "demo-04",
-      "title": "Parcela demo · Laguna de Fuente de Piedra",
-      "lat": 37.105,
-      "lon": -4.76,
-      "size_m2": 120000.0,
-      "price_eur": 96000.0,
-      "municipality": "Fuente de Piedra",
-      "url": "",
-      "source": "demo",
-      "ref_catastral": "",
-      "coord_precision": "exacta",
-      "size_ha": 12.0,
-      "price_per_m2": 0.8
-    },
-    "criteria": [
-      {
-        "name": "Superficie",
-        "score": 100.0,
-        "value": 12.0,
-        "unit": "ha",
-        "detail": "12.0 ha → ~6.0 MW potenciales",
-        "hard_fail": false,
-        "source": "",
-        "meta": {
-          "ha": 12.0,
-          "potential_mw": 6.0,
-          "ha_per_mw": 2.0
-        }
-      },
-      {
-        "name": "Pendiente",
-        "score": 81.0,
-        "value": 11.35,
-        "unit": "%",
-        "detail": "11.3% (elev. 425.0 m) — aceptable",
-        "hard_fail": false,
-        "source": "Open-Meteo (modelo de elevación)",
-        "meta": {
-          "elevation_m": 425.0,
-          "sobrecoste": false
-        }
-      },
-      {
-        "name": "Irradiación",
-        "score": 85.1,
-        "value": 1672.0,
-        "unit": "kWh/kWp",
-        "detail": "1672 kWh/kWp/año (irrad. plano 2166 kWh/m²)",
-        "hard_fail": false,
-        "source": "PVGIS (Comisión Europea)",
-        "meta": {
-          "plane_irradiation": 2166
-        }
-      },
-      {
-        "name": "Conexión a red",
-        "score": 63.4,
-        "value": 4.9,
-        "unit": "km",
-        "detail": "subestación «HUMILLAD» 66 kV a 4.9 km — dentro del límite económico (5 km)",
-        "hard_fail": false,
-        "source": "Agencia Andaluza de la Energía (oficial)",
-        "meta": {
-          "substation_name": "HUMILLAD",
-          "voltage": "66 kV",
-          "owner": "E-Distribución Redes Digitales",
-          "powerline_km": null
-        }
-      },
-      {
-        "name": "Espacios protegidos",
-        "score": 0.0,
-        "value": null,
-        "unit": "",
-        "detail": "⛔ DENTRO de Red Natura: Laguna de Fuente de Piedra [ES0000033] — ZEPA + LIC/ZEC",
-        "hard_fail": true,
-        "source": "EEA Red Natura 2000 (oficial)",
-        "meta": {
-          "name": "Laguna de Fuente de Piedra",
-          "code": "ES0000033",
-          "type": "ZEPA + LIC/ZEC",
-          "status": "dentro"
-        }
-      },
-      {
-        "name": "Acceso / núcleos",
-        "score": 79.3,
-        "value": 4.3,
-        "unit": "km",
-        "detail": "Núcleo más cercano: Fuente de Piedra a 4.3 km",
-        "hard_fail": false,
-        "source": "OpenStreetMap",
-        "meta": {
-          "urban_name": "Fuente de Piedra",
-          "river_km": null
-        }
-      },
-      {
-        "name": "Inundabilidad",
-        "score": 100.0,
-        "value": null,
-        "unit": "",
-        "detail": "Sin cauces cartografiados en el entorno — riesgo bajo",
-        "hard_fail": false,
-        "source": "OSM/Open-Meteo (proxy) — confirmar en SNCZI (MITECO)",
-        "meta": {
-          "river_m": null
-        }
-      }
+      "A 0.3 km de Coín (<3 km): activa evaluación de incidencia territorial (Instrucción 1/2025).",
+      "Nadie ha estudiado oficialmente si aquí se inunda, y la puntuación no lo cuenta: pregunta al organismo de cuenca."
     ],
-    "overall_score": 71.1,
-    "verdict": "DESCARTAR",
-    "potential_mw": 6.0,
-    "notes": [
-      "Descarte automático por Espacios protegidos: ⛔ DENTRO de Red Natura: Laguna de Fuente de Piedra [ES0000033] — ZEPA + LIC/ZEC"
-    ]
-  },
-  {
-    "parcel": {
-      "id": "demo-06",
-      "title": "Parcela demo · Cerros de Sierra de Yeguas",
-      "lat": 37.125,
-      "lon": -4.87,
-      "size_m2": 210000.0,
-      "price_eur": 147000.0,
-      "municipality": "Sierra de Yeguas",
-      "url": "",
-      "source": "demo",
-      "ref_catastral": "",
-      "coord_precision": "exacta",
-      "size_ha": 21.0,
-      "price_per_m2": 0.7
-    },
-    "criteria": [
-      {
-        "name": "Superficie",
-        "score": 100.0,
-        "value": 21.0,
-        "unit": "ha",
-        "detail": "21.0 ha → ~10.5 MW potenciales",
-        "hard_fail": false,
-        "source": "",
-        "meta": {
-          "ha": 21.0,
-          "potential_mw": 10.5,
-          "ha_per_mw": 2.0
-        }
-      },
-      {
-        "name": "Pendiente",
-        "score": 98.0,
-        "value": 5.66,
-        "unit": "%",
-        "detail": "5.7% (elev. 448.0 m) — aceptable",
-        "hard_fail": false,
-        "source": "Open-Meteo (modelo de elevación)",
-        "meta": {
-          "elevation_m": 448.0,
-          "sobrecoste": false
-        }
-      },
-      {
-        "name": "Irradiación",
-        "score": 86.6,
-        "value": 1679.0,
-        "unit": "kWh/kWp",
-        "detail": "1679 kWh/kWp/año (irrad. plano 2174 kWh/m²)",
-        "hard_fail": false,
-        "source": "PVGIS (Comisión Europea)",
-        "meta": {
-          "plane_irradiation": 2174
-        }
-      },
-      {
-        "name": "Conexión a red",
-        "score": 0.0,
-        "value": 12.7,
-        "unit": "km",
-        "detail": "subestación «RODAANDA» 66 kV a 12.7 km — supera el límite económico recomendado",
-        "hard_fail": true,
-        "source": "Agencia Andaluza de la Energía (oficial)",
-        "meta": {
-          "substation_name": "RODAANDA",
-          "voltage": "66 kV",
-          "owner": "E-Distribución Redes Digitales",
-          "powerline_km": null
-        }
-      },
-      {
-        "name": "Espacios protegidos",
-        "score": 100.0,
-        "value": null,
-        "unit": "",
-        "detail": "Sin Red Natura/espacios protegidos en el radio de alerta",
-        "hard_fail": false,
-        "source": "EEA Red Natura 2000 (oficial)",
-        "meta": {
-          "status": "limpio"
-        }
-      },
-      {
-        "name": "Acceso / núcleos",
-        "score": 50.0,
-        "value": 0.1,
-        "unit": "km",
-        "detail": "Muy pegado a Sierra de Yeguas (142 m)",
-        "hard_fail": false,
-        "source": "OpenStreetMap",
-        "meta": {
-          "urban_name": "Sierra de Yeguas",
-          "river_km": null
-        }
-      },
-      {
-        "name": "Inundabilidad",
-        "score": 100.0,
-        "value": null,
-        "unit": "",
-        "detail": "Sin cauces cartografiados en el entorno — riesgo bajo",
-        "hard_fail": false,
-        "source": "OSM/Open-Meteo (proxy) — confirmar en SNCZI (MITECO)",
-        "meta": {
-          "river_m": null
-        }
-      }
-    ],
-    "overall_score": 70.6,
-    "verdict": "DESCARTAR",
-    "potential_mw": 10.5,
-    "notes": [
-      "A 0.1 km de Sierra de Yeguas (<3 km): activa evaluación de incidencia territorial (Instrucción 1/2025).",
-      "Descarte automático por Conexión a red: subestación «RODAANDA» 66 kV a 12.7 km — supera el límite económico recomendado"
-    ]
-  },
-  {
-    "parcel": {
-      "id": "demo-05",
-      "title": "Parcela demo · Secano de Campillos",
-      "lat": 37.0486,
-      "lon": -4.8636,
-      "size_m2": 95000.0,
-      "price_eur": 71250.0,
-      "municipality": "Campillos",
-      "url": "",
-      "source": "demo",
-      "ref_catastral": "",
-      "coord_precision": "exacta",
-      "size_ha": 9.5,
-      "price_per_m2": 0.75
-    },
-    "criteria": [
-      {
-        "name": "Superficie",
-        "score": 96.9,
-        "value": 9.5,
-        "unit": "ha",
-        "detail": "9.5 ha → ~4.8 MW potenciales",
-        "hard_fail": false,
-        "source": "",
-        "meta": {
-          "ha": 9.5,
-          "potential_mw": 4.75,
-          "ha_per_mw": 2.0
-        }
-      },
-      {
-        "name": "Pendiente",
-        "score": 98.0,
-        "value": 5.66,
-        "unit": "%",
-        "detail": "5.7% (elev. 477.0 m) — aceptable",
-        "hard_fail": false,
-        "source": "Open-Meteo (modelo de elevación)",
-        "meta": {
-          "elevation_m": 477.0,
-          "sobrecoste": false
-        }
-      },
-      {
-        "name": "Irradiación",
-        "score": 85.9,
-        "value": 1676.0,
-        "unit": "kWh/kWp",
-        "detail": "1676 kWh/kWp/año (irrad. plano 2163 kWh/m²)",
-        "hard_fail": false,
-        "source": "PVGIS (Comisión Europea)",
-        "meta": {
-          "plane_irradiation": 2163
-        }
-      },
-      {
-        "name": "Conexión a red",
-        "score": 0.0,
-        "value": 11.7,
-        "unit": "km",
-        "detail": "subestación «BOBADILL» 66 kV a 11.7 km — supera el límite económico recomendado",
-        "hard_fail": true,
-        "source": "Agencia Andaluza de la Energía (oficial)",
-        "meta": {
-          "substation_name": "BOBADILL",
-          "voltage": "66 kV",
-          "owner": "E-Distribución Redes Digitales",
-          "powerline_km": null
-        }
-      },
-      {
-        "name": "Espacios protegidos",
-        "score": 100.0,
-        "value": null,
-        "unit": "",
-        "detail": "Sin Red Natura/espacios protegidos en el radio de alerta",
-        "hard_fail": false,
-        "source": "EEA Red Natura 2000 (oficial)",
-        "meta": {
-          "status": "limpio"
-        }
-      },
-      {
-        "name": "Acceso / núcleos",
-        "score": 50.0,
-        "value": 0.2,
-        "unit": "km",
-        "detail": "Muy pegado a Campillos (217 m)",
-        "hard_fail": false,
-        "source": "OpenStreetMap",
-        "meta": {
-          "urban_name": "Campillos",
-          "river_km": null
-        }
-      },
-      {
-        "name": "Inundabilidad",
-        "score": 100.0,
-        "value": null,
-        "unit": "",
-        "detail": "Sin cauces cartografiados en el entorno — riesgo bajo",
-        "hard_fail": false,
-        "source": "OSM/Open-Meteo (proxy) — confirmar en SNCZI (MITECO)",
-        "meta": {
-          "river_m": null
-        }
-      }
-    ],
-    "overall_score": 70.0,
-    "verdict": "DESCARTAR",
-    "potential_mw": 4.8,
-    "notes": [
-      "A 0.2 km de Campillos (<3 km): activa evaluación de incidencia territorial (Instrucción 1/2025).",
-      "Descarte automático por Conexión a red: subestación «BOBADILL» 66 kV a 11.7 km — supera el límite económico recomendado"
-    ]
-  },
-  {
-    "parcel": {
-      "id": "demo-07",
-      "title": "Parcela demo · Campiña de Teba",
-      "lat": 36.99,
-      "lon": -4.93,
-      "size_m2": 130000.0,
-      "price_eur": 91000.0,
-      "municipality": "Teba",
-      "url": "",
-      "source": "demo",
-      "ref_catastral": "",
-      "coord_precision": "exacta",
-      "size_ha": 13.0,
-      "price_per_m2": 0.7
-    },
-    "criteria": [
-      {
-        "name": "Superficie",
-        "score": 100.0,
-        "value": 13.0,
-        "unit": "ha",
-        "detail": "13.0 ha → ~6.5 MW potenciales",
-        "hard_fail": false,
-        "source": "",
-        "meta": {
-          "ha": 13.0,
-          "potential_mw": 6.5,
-          "ha_per_mw": 2.0
-        }
-      },
-      {
-        "name": "Pendiente",
-        "score": 99.0,
-        "value": 5.34,
-        "unit": "%",
-        "detail": "5.3% (elev. 429.0 m) — aceptable",
-        "hard_fail": false,
-        "source": "Open-Meteo (modelo de elevación)",
-        "meta": {
-          "elevation_m": 429.0,
-          "sobrecoste": false
-        }
-      },
-      {
-        "name": "Irradiación",
-        "score": 86.9,
-        "value": 1681.0,
-        "unit": "kWh/kWp",
-        "detail": "1681 kWh/kWp/año (irrad. plano 2163 kWh/m²)",
-        "hard_fail": false,
-        "source": "PVGIS (Comisión Europea)",
-        "meta": {
-          "plane_irradiation": 2163
-        }
-      },
-      {
-        "name": "Conexión a red",
-        "score": 0.0,
-        "value": 13.3,
-        "unit": "km",
-        "detail": "subestación «GUADALTE» 66 kV a 13.3 km — supera el límite económico recomendado",
-        "hard_fail": true,
-        "source": "Agencia Andaluza de la Energía (oficial)",
-        "meta": {
-          "substation_name": "GUADALTE",
-          "voltage": "66 kV",
-          "owner": "E-Distribución Redes Digitales",
-          "powerline_km": null
-        }
-      },
-      {
-        "name": "Espacios protegidos",
-        "score": 100.0,
-        "value": null,
-        "unit": "",
-        "detail": "Sin Red Natura/espacios protegidos en el radio de alerta",
-        "hard_fail": false,
-        "source": "EEA Red Natura 2000 (oficial)",
-        "meta": {
-          "status": "limpio"
-        }
-      },
-      {
-        "name": "Acceso / núcleos",
-        "score": 100.0,
-        "value": 1.1,
-        "unit": "km",
-        "detail": "Núcleo más cercano: Teba a 1.1 km",
-        "hard_fail": false,
-        "source": "OpenStreetMap",
-        "meta": {
-          "urban_name": "Teba",
-          "river_km": 0.4927896265729283
-        }
-      },
-      {
-        "name": "Inundabilidad",
-        "score": 50.0,
-        "value": 493,
-        "unit": "m",
-        "detail": "Cauce a 493 m: riesgo moderado — verificar en SNCZI",
-        "hard_fail": false,
-        "source": "OSM/Open-Meteo (proxy) — confirmar en SNCZI (MITECO)",
-        "meta": {
-          "river_m": 493
-        }
-      }
-    ],
-    "overall_score": 69.3,
-    "verdict": "DESCARTAR",
-    "potential_mw": 6.5,
-    "notes": [
-      "A 1.1 km de Teba (<3 km): activa evaluación de incidencia territorial (Instrucción 1/2025).",
-      "Descarte automático por Conexión a red: subestación «GUADALTE» 66 kV a 13.3 km — supera el límite económico recomendado"
-    ]
-  },
-  {
-    "parcel": {
-      "id": "demo-09",
-      "title": "Parcela demo · Valle del Guadalhorce",
-      "lat": 36.77,
-      "lon": -4.69,
-      "size_m2": 60000.0,
-      "price_eur": 108000.0,
-      "municipality": "Cártama",
-      "url": "",
-      "source": "demo",
-      "ref_catastral": "",
-      "coord_precision": "exacta",
-      "size_ha": 6.0,
-      "price_per_m2": 1.8
-    },
-    "criteria": [
-      {
-        "name": "Superficie",
-        "score": 75.0,
-        "value": 6.0,
-        "unit": "ha",
-        "detail": "6.0 ha → ~3.0 MW potenciales",
-        "hard_fail": false,
-        "source": "",
-        "meta": {
-          "ha": 6.0,
-          "potential_mw": 3.0,
-          "ha_per_mw": 2.0
-        }
-      },
-      {
-        "name": "Pendiente",
-        "score": 0.0,
-        "value": 32.7,
-        "unit": "%",
-        "detail": "32.7% (elev. 411.0 m) — muy elevada — inviable",
-        "hard_fail": true,
-        "source": "Open-Meteo (modelo de elevación)",
-        "meta": {
-          "elevation_m": 411.0,
-          "sobrecoste": false
-        }
-      },
-      {
-        "name": "Irradiación",
-        "score": 81.4,
-        "value": 1652.0,
-        "unit": "kWh/kWp",
-        "detail": "1652 kWh/kWp/año (irrad. plano 2150 kWh/m²)",
-        "hard_fail": false,
-        "source": "PVGIS (Comisión Europea)",
-        "meta": {
-          "plane_irradiation": 2150
-        }
-      },
-      {
-        "name": "Conexión a red",
-        "score": 27.2,
-        "value": 7.8,
-        "unit": "km",
-        "detail": "subestación «CARTAMA» 400 kV a 7.8 km — supera el límite económico recomendado",
-        "hard_fail": false,
-        "source": "Agencia Andaluza de la Energía (oficial)",
-        "meta": {
-          "substation_name": "CARTAMA",
-          "voltage": "400 kV",
-          "owner": "Red Eléctrica",
-          "powerline_km": null
-        }
-      },
-      {
-        "name": "Espacios protegidos",
-        "score": 100.0,
-        "value": null,
-        "unit": "",
-        "detail": "Sin Red Natura/espacios protegidos en el radio de alerta",
-        "hard_fail": false,
-        "source": "EEA Red Natura 2000 (oficial)",
-        "meta": {
-          "status": "limpio"
-        }
-      },
-      {
-        "name": "Acceso / núcleos",
-        "score": 99.1,
-        "value": 1.6,
-        "unit": "km",
-        "detail": "Núcleo más cercano: Pizarra a 1.6 km",
-        "hard_fail": false,
-        "source": "OpenStreetMap",
-        "meta": {
-          "urban_name": "Pizarra",
-          "river_km": null
-        }
-      },
-      {
-        "name": "Inundabilidad",
-        "score": 100.0,
-        "value": null,
-        "unit": "",
-        "detail": "Sin cauces cartografiados en el entorno — riesgo bajo",
-        "hard_fail": false,
-        "source": "OSM/Open-Meteo (proxy) — confirmar en SNCZI (MITECO)",
-        "meta": {
-          "river_m": null
-        }
-      }
-    ],
-    "overall_score": 60.7,
-    "verdict": "DESCARTAR",
-    "potential_mw": 3.0,
-    "notes": [
-      "A 1.6 km de Pizarra (<3 km): activa evaluación de incidencia territorial (Instrucción 1/2025).",
-      "Descarte automático por Pendiente: 32.7% (elev. 411.0 m) — muy elevada — inviable"
-    ]
+    "provisional": false,
+    "candidate": [],
+    "verification": {}
   },
   {
     "parcel": {
@@ -1296,7 +697,9 @@
       "url": "",
       "source": "demo",
       "ref_catastral": "",
+      "point_kind": "",
       "coord_precision": "exacta",
+      "catastro_class": "",
       "size_ha": 1.2,
       "price_per_m2": 3.0
     },
@@ -1308,6 +711,8 @@
         "unit": "ha",
         "detail": "1.2 ha → ~0.6 MW (insuficiente, mín 2 ha)",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "",
         "meta": {
           "ha": 1.2,
@@ -1322,6 +727,8 @@
         "unit": "%",
         "detail": "20.7% (elev. 212.0 m) — elevada (construible con sobrecoste de explanación)",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "Open-Meteo (modelo de elevación)",
         "meta": {
           "elevation_m": 212.0,
@@ -1335,6 +742,8 @@
         "unit": "kWh/kWp",
         "detail": "1644 kWh/kWp/año (irrad. plano 2118 kWh/m²)",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "PVGIS (Comisión Europea)",
         "meta": {
           "plane_irradiation": 2118
@@ -1347,12 +756,15 @@
         "unit": "km",
         "detail": "subestación «VILLFRAG» 66 kV a 6.5 km — supera el límite económico recomendado",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "Agencia Andaluza de la Energía (oficial)",
         "meta": {
           "substation_name": "VILLFRAG",
           "voltage": "66 kV",
           "owner": "E-Distribución Redes Digitales",
-          "powerline_km": null
+          "powerline_km": null,
+          "near_line_km": null
         }
       },
       {
@@ -1362,6 +774,8 @@
         "unit": "",
         "detail": "⚠ Espacio protegido a < 1 km: Ríos Guadalhorce, Fahalas y Pereilas [ES6170033] — LIC/ZEC (Hábitats)",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "EEA Red Natura 2000 (oficial)",
         "meta": {
           "name": "Ríos Guadalhorce, Fahalas y Pereilas",
@@ -1377,6 +791,8 @@
         "unit": "km",
         "detail": "Núcleo más cercano: Alhaurín el Grande a 1.2 km",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "OpenStreetMap",
         "meta": {
           "urban_name": "Alhaurín el Grande",
@@ -1385,24 +801,859 @@
       },
       {
         "name": "Inundabilidad",
-        "score": 90.0,
-        "value": 4075,
-        "unit": "m",
-        "detail": "Cauce a 4075 m: riesgo bajo",
+        "score": null,
+        "value": null,
+        "unit": "",
+        "detail": "Sin estudiar en el mapa oficial: no puntúa",
         "hard_fail": false,
-        "source": "OSM/Open-Meteo (proxy) — confirmar en SNCZI (MITECO)",
+        "needs_review": false,
+        "would_discard": false,
+        "source": "SNCZI (MITECO), mapa oficial de peligrosidad por inundación",
         "meta": {
-          "river_m": 4075
+          "status": "sin estudiar"
         }
       }
     ],
-    "overall_score": 53.3,
+    "overall_score": 49.2,
     "verdict": "REVISAR",
     "potential_mw": 0.6,
     "notes": [
       "Pendiente 15-30%: construible pero con sobrecoste de explanación/estructura.",
-      "A 1.2 km de Alhaurín el Grande (<3 km): activa evaluación de incidencia territorial (Instrucción 1/2025)."
-    ]
+      "A 1.2 km de Alhaurín el Grande (<3 km): activa evaluación de incidencia territorial (Instrucción 1/2025).",
+      "Nadie ha estudiado oficialmente si aquí se inunda, y la puntuación no lo cuenta: pregunta al organismo de cuenca."
+    ],
+    "provisional": false,
+    "candidate": [],
+    "verification": {}
+  },
+  {
+    "parcel": {
+      "id": "demo-03",
+      "title": "Parcela demo · Campiña de Humilladero",
+      "lat": 37.105,
+      "lon": -4.7,
+      "size_m2": 95000.0,
+      "price_eur": 80750.0,
+      "municipality": "Humilladero",
+      "url": "",
+      "source": "demo",
+      "ref_catastral": "",
+      "point_kind": "",
+      "coord_precision": "exacta",
+      "catastro_class": "",
+      "size_ha": 9.5,
+      "price_per_m2": 0.85
+    },
+    "criteria": [
+      {
+        "name": "Superficie",
+        "score": 96.9,
+        "value": 9.5,
+        "unit": "ha",
+        "detail": "9.5 ha → ~4.8 MW potenciales",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "",
+        "meta": {
+          "ha": 9.5,
+          "potential_mw": 4.75,
+          "ha_per_mw": 2.0
+        }
+      },
+      {
+        "name": "Pendiente",
+        "score": 0.0,
+        "value": 32.7,
+        "unit": "%",
+        "detail": "32.7% (elev. 474.0 m) — muy elevada — inviable",
+        "hard_fail": true,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "Open-Meteo (modelo de elevación)",
+        "meta": {
+          "elevation_m": 474.0,
+          "sobrecoste": false
+        }
+      },
+      {
+        "name": "Irradiación",
+        "score": 67.9,
+        "value": 1582.0,
+        "unit": "kWh/kWp",
+        "detail": "1582 kWh/kWp/año (irrad. plano 2060 kWh/m²)",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "PVGIS (Comisión Europea)",
+        "meta": {
+          "plane_irradiation": 2060
+        }
+      },
+      {
+        "name": "Conexión a red",
+        "score": 100.0,
+        "value": 1.8,
+        "unit": "km",
+        "detail": "subestación «HUMILLAD» 66 kV a 1.8 km — dentro del límite económico (5 km)",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "Agencia Andaluza de la Energía (oficial)",
+        "meta": {
+          "substation_name": "HUMILLAD",
+          "voltage": "66 kV",
+          "owner": "E-Distribución Redes Digitales",
+          "powerline_km": null,
+          "near_line_km": null
+        }
+      },
+      {
+        "name": "Espacios protegidos",
+        "score": 100.0,
+        "value": null,
+        "unit": "",
+        "detail": "Sin Red Natura/espacios protegidos en el radio de alerta",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "EEA Red Natura 2000 (oficial)",
+        "meta": {
+          "status": "limpio"
+        }
+      },
+      {
+        "name": "Acceso / núcleos",
+        "score": 100.0,
+        "value": 1.0,
+        "unit": "km",
+        "detail": "Núcleo más cercano: Humilladero a 1.0 km",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "OpenStreetMap",
+        "meta": {
+          "urban_name": "Humilladero",
+          "river_km": null
+        }
+      },
+      {
+        "name": "Inundabilidad",
+        "score": null,
+        "value": null,
+        "unit": "",
+        "detail": "Sin estudiar en el mapa oficial: no puntúa",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "SNCZI (MITECO), mapa oficial de peligrosidad por inundación",
+        "meta": {
+          "status": "sin estudiar"
+        }
+      }
+    ],
+    "overall_score": 78.4,
+    "verdict": "DESCARTAR",
+    "potential_mw": 4.8,
+    "notes": [
+      "A 1.0 km de Humilladero (<3 km): activa evaluación de incidencia territorial (Instrucción 1/2025).",
+      "Nadie ha estudiado oficialmente si aquí se inunda, y la puntuación no lo cuenta: pregunta al organismo de cuenca.",
+      "Descarte automático por Pendiente: 32.7% (elev. 474.0 m) — muy elevada — inviable"
+    ],
+    "provisional": false,
+    "candidate": [],
+    "verification": {}
+  },
+  {
+    "parcel": {
+      "id": "demo-07",
+      "title": "Parcela demo · Campiña de Teba",
+      "lat": 36.99,
+      "lon": -4.93,
+      "size_m2": 130000.0,
+      "price_eur": 91000.0,
+      "municipality": "Teba",
+      "url": "",
+      "source": "demo",
+      "ref_catastral": "",
+      "point_kind": "",
+      "coord_precision": "exacta",
+      "catastro_class": "",
+      "size_ha": 13.0,
+      "price_per_m2": 0.7
+    },
+    "criteria": [
+      {
+        "name": "Superficie",
+        "score": 100.0,
+        "value": 13.0,
+        "unit": "ha",
+        "detail": "13.0 ha → ~6.5 MW potenciales",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "",
+        "meta": {
+          "ha": 13.0,
+          "potential_mw": 6.5,
+          "ha_per_mw": 2.0
+        }
+      },
+      {
+        "name": "Pendiente",
+        "score": 99.0,
+        "value": 5.34,
+        "unit": "%",
+        "detail": "5.3% (elev. 429.0 m) — aceptable",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "Open-Meteo (modelo de elevación)",
+        "meta": {
+          "elevation_m": 429.0,
+          "sobrecoste": false
+        }
+      },
+      {
+        "name": "Irradiación",
+        "score": 86.9,
+        "value": 1681.0,
+        "unit": "kWh/kWp",
+        "detail": "1681 kWh/kWp/año (irrad. plano 2163 kWh/m²)",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "PVGIS (Comisión Europea)",
+        "meta": {
+          "plane_irradiation": 2163
+        }
+      },
+      {
+        "name": "Conexión a red",
+        "score": 0.0,
+        "value": 13.3,
+        "unit": "km",
+        "detail": "subestación «GUADALTE» 66 kV a 13.3 km — supera el límite económico recomendado",
+        "hard_fail": true,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "Agencia Andaluza de la Energía (oficial)",
+        "meta": {
+          "substation_name": "GUADALTE",
+          "voltage": "66 kV",
+          "owner": "E-Distribución Redes Digitales",
+          "powerline_km": null,
+          "near_line_km": null
+        }
+      },
+      {
+        "name": "Espacios protegidos",
+        "score": 100.0,
+        "value": null,
+        "unit": "",
+        "detail": "Sin Red Natura/espacios protegidos en el radio de alerta",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "EEA Red Natura 2000 (oficial)",
+        "meta": {
+          "status": "limpio"
+        }
+      },
+      {
+        "name": "Acceso / núcleos",
+        "score": 100.0,
+        "value": 1.1,
+        "unit": "km",
+        "detail": "Núcleo más cercano: Teba a 1.1 km",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "OpenStreetMap",
+        "meta": {
+          "urban_name": "Teba",
+          "river_km": 0.4927896265729283
+        }
+      },
+      {
+        "name": "Inundabilidad",
+        "score": null,
+        "value": null,
+        "unit": "",
+        "detail": "Sin estudiar en el mapa oficial: no puntúa",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "SNCZI (MITECO), mapa oficial de peligrosidad por inundación",
+        "meta": {
+          "status": "sin estudiar"
+        }
+      }
+    ],
+    "overall_score": 71.4,
+    "verdict": "DESCARTAR",
+    "potential_mw": 6.5,
+    "notes": [
+      "A 1.1 km de Teba (<3 km): activa evaluación de incidencia territorial (Instrucción 1/2025).",
+      "Nadie ha estudiado oficialmente si aquí se inunda, y la puntuación no lo cuenta: pregunta al organismo de cuenca.",
+      "Descarte automático por Conexión a red: subestación «GUADALTE» 66 kV a 13.3 km — supera el límite económico recomendado"
+    ],
+    "provisional": false,
+    "candidate": [],
+    "verification": {}
+  },
+  {
+    "parcel": {
+      "id": "demo-06",
+      "title": "Parcela demo · Cerros de Sierra de Yeguas",
+      "lat": 37.125,
+      "lon": -4.87,
+      "size_m2": 210000.0,
+      "price_eur": 147000.0,
+      "municipality": "Sierra de Yeguas",
+      "url": "",
+      "source": "demo",
+      "ref_catastral": "",
+      "point_kind": "",
+      "coord_precision": "exacta",
+      "catastro_class": "",
+      "size_ha": 21.0,
+      "price_per_m2": 0.7
+    },
+    "criteria": [
+      {
+        "name": "Superficie",
+        "score": 100.0,
+        "value": 21.0,
+        "unit": "ha",
+        "detail": "21.0 ha → ~10.5 MW potenciales",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "",
+        "meta": {
+          "ha": 21.0,
+          "potential_mw": 10.5,
+          "ha_per_mw": 2.0
+        }
+      },
+      {
+        "name": "Pendiente",
+        "score": 98.0,
+        "value": 5.66,
+        "unit": "%",
+        "detail": "5.7% (elev. 448.0 m) — aceptable",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "Open-Meteo (modelo de elevación)",
+        "meta": {
+          "elevation_m": 448.0,
+          "sobrecoste": false
+        }
+      },
+      {
+        "name": "Irradiación",
+        "score": 86.6,
+        "value": 1679.0,
+        "unit": "kWh/kWp",
+        "detail": "1679 kWh/kWp/año (irrad. plano 2174 kWh/m²)",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "PVGIS (Comisión Europea)",
+        "meta": {
+          "plane_irradiation": 2174
+        }
+      },
+      {
+        "name": "Conexión a red",
+        "score": 0.0,
+        "value": 12.7,
+        "unit": "km",
+        "detail": "subestación «RODAANDA» 66 kV a 12.7 km — supera el límite económico recomendado",
+        "hard_fail": true,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "Agencia Andaluza de la Energía (oficial)",
+        "meta": {
+          "substation_name": "RODAANDA",
+          "voltage": "66 kV",
+          "owner": "E-Distribución Redes Digitales",
+          "powerline_km": null,
+          "near_line_km": null
+        }
+      },
+      {
+        "name": "Espacios protegidos",
+        "score": 100.0,
+        "value": null,
+        "unit": "",
+        "detail": "Sin Red Natura/espacios protegidos en el radio de alerta",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "EEA Red Natura 2000 (oficial)",
+        "meta": {
+          "status": "limpio"
+        }
+      },
+      {
+        "name": "Acceso / núcleos",
+        "score": 50.0,
+        "value": 0.1,
+        "unit": "km",
+        "detail": "Muy pegado a Sierra de Yeguas (142 m)",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "OpenStreetMap",
+        "meta": {
+          "urban_name": "Sierra de Yeguas",
+          "river_km": null
+        }
+      },
+      {
+        "name": "Inundabilidad",
+        "score": 100.0,
+        "value": null,
+        "unit": "",
+        "detail": "Zona estudiada y seca, incluso con periodo de retorno de 500 años",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "SNCZI (MITECO), mapa oficial de peligrosidad por inundación",
+        "meta": {
+          "status": "seco"
+        }
+      }
+    ],
+    "overall_score": 70.6,
+    "verdict": "DESCARTAR",
+    "potential_mw": 10.5,
+    "notes": [
+      "A 0.1 km de Sierra de Yeguas (<3 km): activa evaluación de incidencia territorial (Instrucción 1/2025).",
+      "Descarte automático por Conexión a red: subestación «RODAANDA» 66 kV a 12.7 km — supera el límite económico recomendado"
+    ],
+    "provisional": false,
+    "candidate": [],
+    "verification": {}
+  },
+  {
+    "parcel": {
+      "id": "demo-04",
+      "title": "Parcela demo · Laguna de Fuente de Piedra",
+      "lat": 37.105,
+      "lon": -4.76,
+      "size_m2": 120000.0,
+      "price_eur": 96000.0,
+      "municipality": "Fuente de Piedra",
+      "url": "",
+      "source": "demo",
+      "ref_catastral": "",
+      "point_kind": "",
+      "coord_precision": "exacta",
+      "catastro_class": "",
+      "size_ha": 12.0,
+      "price_per_m2": 0.8
+    },
+    "criteria": [
+      {
+        "name": "Superficie",
+        "score": 100.0,
+        "value": 12.0,
+        "unit": "ha",
+        "detail": "12.0 ha → ~6.0 MW potenciales",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "",
+        "meta": {
+          "ha": 12.0,
+          "potential_mw": 6.0,
+          "ha_per_mw": 2.0
+        }
+      },
+      {
+        "name": "Pendiente",
+        "score": 81.0,
+        "value": 11.35,
+        "unit": "%",
+        "detail": "11.3% (elev. 425.0 m) — aceptable",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "Open-Meteo (modelo de elevación)",
+        "meta": {
+          "elevation_m": 425.0,
+          "sobrecoste": false
+        }
+      },
+      {
+        "name": "Irradiación",
+        "score": 85.1,
+        "value": 1672.0,
+        "unit": "kWh/kWp",
+        "detail": "1672 kWh/kWp/año (irrad. plano 2166 kWh/m²)",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "PVGIS (Comisión Europea)",
+        "meta": {
+          "plane_irradiation": 2166
+        }
+      },
+      {
+        "name": "Conexión a red",
+        "score": 63.4,
+        "value": 4.9,
+        "unit": "km",
+        "detail": "subestación «HUMILLAD» 66 kV a 4.9 km — dentro del límite económico (5 km)",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "Agencia Andaluza de la Energía (oficial)",
+        "meta": {
+          "substation_name": "HUMILLAD",
+          "voltage": "66 kV",
+          "owner": "E-Distribución Redes Digitales",
+          "powerline_km": null,
+          "near_line_km": null
+        }
+      },
+      {
+        "name": "Espacios protegidos",
+        "score": 0.0,
+        "value": null,
+        "unit": "",
+        "detail": "⛔ DENTRO de Red Natura: Laguna de Fuente de Piedra [ES0000033] — ZEPA + LIC/ZEC",
+        "hard_fail": true,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "EEA Red Natura 2000 (oficial)",
+        "meta": {
+          "name": "Laguna de Fuente de Piedra",
+          "code": "ES0000033",
+          "type": "ZEPA + LIC/ZEC",
+          "status": "dentro"
+        }
+      },
+      {
+        "name": "Acceso / núcleos",
+        "score": 79.3,
+        "value": 4.3,
+        "unit": "km",
+        "detail": "Núcleo más cercano: Fuente de Piedra a 4.3 km",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "OpenStreetMap",
+        "meta": {
+          "urban_name": "Fuente de Piedra",
+          "river_km": null
+        }
+      },
+      {
+        "name": "Inundabilidad",
+        "score": null,
+        "value": null,
+        "unit": "",
+        "detail": "Sin estudiar en el mapa oficial: no puntúa",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "SNCZI (MITECO), mapa oficial de peligrosidad por inundación",
+        "meta": {
+          "status": "sin estudiar"
+        }
+      }
+    ],
+    "overall_score": 67.9,
+    "verdict": "DESCARTAR",
+    "potential_mw": 6.0,
+    "notes": [
+      "Nadie ha estudiado oficialmente si aquí se inunda, y la puntuación no lo cuenta: pregunta al organismo de cuenca.",
+      "Descarte automático por Espacios protegidos: ⛔ DENTRO de Red Natura: Laguna de Fuente de Piedra [ES0000033] — ZEPA + LIC/ZEC"
+    ],
+    "provisional": false,
+    "candidate": [],
+    "verification": {}
+  },
+  {
+    "parcel": {
+      "id": "demo-05",
+      "title": "Parcela demo · Secano de Campillos",
+      "lat": 37.0486,
+      "lon": -4.8636,
+      "size_m2": 95000.0,
+      "price_eur": 71250.0,
+      "municipality": "Campillos",
+      "url": "",
+      "source": "demo",
+      "ref_catastral": "",
+      "point_kind": "",
+      "coord_precision": "exacta",
+      "catastro_class": "",
+      "size_ha": 9.5,
+      "price_per_m2": 0.75
+    },
+    "criteria": [
+      {
+        "name": "Superficie",
+        "score": 96.9,
+        "value": 9.5,
+        "unit": "ha",
+        "detail": "9.5 ha → ~4.8 MW potenciales",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "",
+        "meta": {
+          "ha": 9.5,
+          "potential_mw": 4.75,
+          "ha_per_mw": 2.0
+        }
+      },
+      {
+        "name": "Pendiente",
+        "score": 98.0,
+        "value": 5.66,
+        "unit": "%",
+        "detail": "5.7% (elev. 477.0 m) — aceptable",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "Open-Meteo (modelo de elevación)",
+        "meta": {
+          "elevation_m": 477.0,
+          "sobrecoste": false
+        }
+      },
+      {
+        "name": "Irradiación",
+        "score": 85.9,
+        "value": 1676.0,
+        "unit": "kWh/kWp",
+        "detail": "1676 kWh/kWp/año (irrad. plano 2163 kWh/m²)",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "PVGIS (Comisión Europea)",
+        "meta": {
+          "plane_irradiation": 2163
+        }
+      },
+      {
+        "name": "Conexión a red",
+        "score": 0.0,
+        "value": 11.7,
+        "unit": "km",
+        "detail": "subestación «BOBADILL» 66 kV a 11.7 km — supera el límite económico recomendado",
+        "hard_fail": true,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "Agencia Andaluza de la Energía (oficial)",
+        "meta": {
+          "substation_name": "BOBADILL",
+          "voltage": "66 kV",
+          "owner": "E-Distribución Redes Digitales",
+          "powerline_km": null,
+          "near_line_km": null
+        }
+      },
+      {
+        "name": "Espacios protegidos",
+        "score": 100.0,
+        "value": null,
+        "unit": "",
+        "detail": "Sin Red Natura/espacios protegidos en el radio de alerta",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "EEA Red Natura 2000 (oficial)",
+        "meta": {
+          "status": "limpio"
+        }
+      },
+      {
+        "name": "Acceso / núcleos",
+        "score": 50.0,
+        "value": 0.2,
+        "unit": "km",
+        "detail": "Muy pegado a Campillos (217 m)",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "OpenStreetMap",
+        "meta": {
+          "urban_name": "Campillos",
+          "river_km": null
+        }
+      },
+      {
+        "name": "Inundabilidad",
+        "score": null,
+        "value": null,
+        "unit": "",
+        "detail": "Sin estudiar en el mapa oficial: no puntúa",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "SNCZI (MITECO), mapa oficial de peligrosidad por inundación",
+        "meta": {
+          "status": "sin estudiar"
+        }
+      }
+    ],
+    "overall_score": 66.6,
+    "verdict": "DESCARTAR",
+    "potential_mw": 4.8,
+    "notes": [
+      "A 0.2 km de Campillos (<3 km): activa evaluación de incidencia territorial (Instrucción 1/2025).",
+      "Nadie ha estudiado oficialmente si aquí se inunda, y la puntuación no lo cuenta: pregunta al organismo de cuenca.",
+      "Descarte automático por Conexión a red: subestación «BOBADILL» 66 kV a 11.7 km — supera el límite económico recomendado"
+    ],
+    "provisional": false,
+    "candidate": [],
+    "verification": {}
+  },
+  {
+    "parcel": {
+      "id": "demo-09",
+      "title": "Parcela demo · Valle del Guadalhorce",
+      "lat": 36.77,
+      "lon": -4.69,
+      "size_m2": 60000.0,
+      "price_eur": 108000.0,
+      "municipality": "Cártama",
+      "url": "",
+      "source": "demo",
+      "ref_catastral": "",
+      "point_kind": "",
+      "coord_precision": "exacta",
+      "catastro_class": "",
+      "size_ha": 6.0,
+      "price_per_m2": 1.8
+    },
+    "criteria": [
+      {
+        "name": "Superficie",
+        "score": 75.0,
+        "value": 6.0,
+        "unit": "ha",
+        "detail": "6.0 ha → ~3.0 MW potenciales",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "",
+        "meta": {
+          "ha": 6.0,
+          "potential_mw": 3.0,
+          "ha_per_mw": 2.0
+        }
+      },
+      {
+        "name": "Pendiente",
+        "score": 0.0,
+        "value": 32.7,
+        "unit": "%",
+        "detail": "32.7% (elev. 411.0 m) — muy elevada — inviable",
+        "hard_fail": true,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "Open-Meteo (modelo de elevación)",
+        "meta": {
+          "elevation_m": 411.0,
+          "sobrecoste": false
+        }
+      },
+      {
+        "name": "Irradiación",
+        "score": 81.4,
+        "value": 1652.0,
+        "unit": "kWh/kWp",
+        "detail": "1652 kWh/kWp/año (irrad. plano 2150 kWh/m²)",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "PVGIS (Comisión Europea)",
+        "meta": {
+          "plane_irradiation": 2150
+        }
+      },
+      {
+        "name": "Conexión a red",
+        "score": 27.2,
+        "value": 7.8,
+        "unit": "km",
+        "detail": "subestación «CARTAMA» 400 kV a 7.8 km — supera el límite económico recomendado",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "Agencia Andaluza de la Energía (oficial)",
+        "meta": {
+          "substation_name": "CARTAMA",
+          "voltage": "400 kV",
+          "owner": "Red Eléctrica",
+          "powerline_km": null,
+          "near_line_km": null
+        }
+      },
+      {
+        "name": "Espacios protegidos",
+        "score": 100.0,
+        "value": null,
+        "unit": "",
+        "detail": "Sin Red Natura/espacios protegidos en el radio de alerta",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "EEA Red Natura 2000 (oficial)",
+        "meta": {
+          "status": "limpio"
+        }
+      },
+      {
+        "name": "Acceso / núcleos",
+        "score": 99.1,
+        "value": 1.6,
+        "unit": "km",
+        "detail": "Núcleo más cercano: Pizarra a 1.6 km",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "OpenStreetMap",
+        "meta": {
+          "urban_name": "Pizarra",
+          "river_km": null
+        }
+      },
+      {
+        "name": "Inundabilidad",
+        "score": null,
+        "value": null,
+        "unit": "",
+        "detail": "Sin estudiar en el mapa oficial: no puntúa",
+        "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
+        "source": "SNCZI (MITECO), mapa oficial de peligrosidad por inundación",
+        "meta": {
+          "status": "sin estudiar"
+        }
+      }
+    ],
+    "overall_score": 56.4,
+    "verdict": "DESCARTAR",
+    "potential_mw": 3.0,
+    "notes": [
+      "A 1.6 km de Pizarra (<3 km): activa evaluación de incidencia territorial (Instrucción 1/2025).",
+      "Nadie ha estudiado oficialmente si aquí se inunda, y la puntuación no lo cuenta: pregunta al organismo de cuenca.",
+      "Descarte automático por Pendiente: 32.7% (elev. 411.0 m) — muy elevada — inviable"
+    ],
+    "provisional": false,
+    "candidate": [],
+    "verification": {}
   },
   {
     "parcel": {
@@ -1416,7 +1667,9 @@
       "url": "",
       "source": "demo",
       "ref_catastral": "",
+      "point_kind": "",
       "coord_precision": "exacta",
+      "catastro_class": "",
       "size_ha": 16.0,
       "price_per_m2": 0.6
     },
@@ -1428,6 +1681,8 @@
         "unit": "ha",
         "detail": "16.0 ha → ~8.0 MW potenciales",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "",
         "meta": {
           "ha": 16.0,
@@ -1442,6 +1697,8 @@
         "unit": "%",
         "detail": "46.0% (elev. 454.0 m) — muy elevada — inviable",
         "hard_fail": true,
+        "needs_review": false,
+        "would_discard": false,
         "source": "Open-Meteo (modelo de elevación)",
         "meta": {
           "elevation_m": 454.0,
@@ -1455,6 +1712,8 @@
         "unit": "kWh/kWp",
         "detail": "1680 kWh/kWp/año (irrad. plano 2162 kWh/m²)",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "PVGIS (Comisión Europea)",
         "meta": {
           "plane_irradiation": 2162
@@ -1467,12 +1726,15 @@
         "unit": "km",
         "detail": "subestación «LOS MONTES» 220 kV a 6.1 km — supera el límite económico recomendado",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "Agencia Andaluza de la Energía (oficial)",
         "meta": {
           "substation_name": "LOS MONTES",
           "voltage": "220 kV",
           "owner": "Red Eléctrica, E-Distribución Redes Digitales",
-          "powerline_km": null
+          "powerline_km": null,
+          "near_line_km": null
         }
       },
       {
@@ -1482,6 +1744,8 @@
         "unit": "",
         "detail": "⛔ DENTRO de Red Natura: Montes de Málaga [ES6170038] — LIC/ZEC (Hábitats)",
         "hard_fail": true,
+        "needs_review": false,
+        "would_discard": false,
         "source": "EEA Red Natura 2000 (oficial)",
         "meta": {
           "name": "Montes de Málaga",
@@ -1497,6 +1761,8 @@
         "unit": "km",
         "detail": "Núcleo más cercano: Málaga a 9.0 km",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "OpenStreetMap",
         "meta": {
           "urban_name": "Málaga",
@@ -1505,24 +1771,30 @@
       },
       {
         "name": "Inundabilidad",
-        "score": 90.0,
-        "value": 304,
-        "unit": "m",
-        "detail": "Cauce a 304 m: riesgo bajo",
+        "score": null,
+        "value": null,
+        "unit": "",
+        "detail": "Sin estudiar en el mapa oficial: no puntúa",
         "hard_fail": false,
-        "source": "OSM/Open-Meteo (proxy) — confirmar en SNCZI (MITECO)",
+        "needs_review": false,
+        "would_discard": false,
+        "source": "SNCZI (MITECO), mapa oficial de peligrosidad por inundación",
         "meta": {
-          "river_m": 304
+          "status": "sin estudiar"
         }
       }
     ],
-    "overall_score": 52.1,
+    "overall_score": 47.9,
     "verdict": "DESCARTAR",
     "potential_mw": 8.0,
     "notes": [
+      "Nadie ha estudiado oficialmente si aquí se inunda, y la puntuación no lo cuenta: pregunta al organismo de cuenca.",
       "Descarte automático por Pendiente: 46.0% (elev. 454.0 m) — muy elevada — inviable",
       "Descarte automático por Espacios protegidos: ⛔ DENTRO de Red Natura: Montes de Málaga [ES6170038] — LIC/ZEC (Hábitats)"
-    ]
+    ],
+    "provisional": false,
+    "candidate": [],
+    "verification": {}
   },
   {
     "parcel": {
@@ -1536,7 +1808,9 @@
       "url": "",
       "source": "demo",
       "ref_catastral": "",
+      "point_kind": "",
       "coord_precision": "exacta",
+      "catastro_class": "",
       "size_ha": 9.0,
       "price_per_m2": 0.9
     },
@@ -1548,6 +1822,8 @@
         "unit": "ha",
         "detail": "9.0 ha → ~4.5 MW potenciales",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "",
         "meta": {
           "ha": 9.0,
@@ -1562,6 +1838,8 @@
         "unit": "%",
         "detail": "56.7% (elev. 322.0 m) — muy elevada — inviable",
         "hard_fail": true,
+        "needs_review": false,
+        "would_discard": false,
         "source": "Open-Meteo (modelo de elevación)",
         "meta": {
           "elevation_m": 322.0,
@@ -1575,6 +1853,8 @@
         "unit": "kWh/kWp",
         "detail": "1340 kWh/kWp/año (irrad. plano 1749 kWh/m²)",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "PVGIS (Comisión Europea)",
         "meta": {
           "plane_irradiation": 1749
@@ -1587,12 +1867,15 @@
         "unit": "km",
         "detail": "subestación «AXARQUIA» 66 kV a 8.9 km — supera el límite económico recomendado",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "Agencia Andaluza de la Energía (oficial)",
         "meta": {
           "substation_name": "AXARQUIA",
           "voltage": "66 kV",
           "owner": "E-Distribución Redes Digitales",
-          "powerline_km": null
+          "powerline_km": null,
+          "near_line_km": null
         }
       },
       {
@@ -1602,6 +1885,8 @@
         "unit": "",
         "detail": "Sin Red Natura/espacios protegidos en el radio de alerta",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "EEA Red Natura 2000 (oficial)",
         "meta": {
           "status": "limpio"
@@ -1614,6 +1899,8 @@
         "unit": "km",
         "detail": "Núcleo más cercano: Los Martínez a 4.5 km",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "OpenStreetMap",
         "meta": {
           "urban_name": "Los Martínez",
@@ -1622,23 +1909,29 @@
       },
       {
         "name": "Inundabilidad",
-        "score": 90.0,
-        "value": 521,
-        "unit": "m",
-        "detail": "Cauce a 521 m: riesgo bajo",
+        "score": null,
+        "value": null,
+        "unit": "",
+        "detail": "Sin estudiar en el mapa oficial: no puntúa",
         "hard_fail": false,
-        "source": "OSM/Open-Meteo (proxy) — confirmar en SNCZI (MITECO)",
+        "needs_review": false,
+        "would_discard": false,
+        "source": "SNCZI (MITECO), mapa oficial de peligrosidad por inundación",
         "meta": {
-          "river_m": 521
+          "status": "sin estudiar"
         }
       }
     ],
-    "overall_score": 51.3,
+    "overall_score": 47.0,
     "verdict": "DESCARTAR",
     "potential_mw": 4.5,
     "notes": [
+      "Nadie ha estudiado oficialmente si aquí se inunda, y la puntuación no lo cuenta: pregunta al organismo de cuenca.",
       "Descarte automático por Pendiente: 56.7% (elev. 322.0 m) — muy elevada — inviable"
-    ]
+    ],
+    "provisional": false,
+    "candidate": [],
+    "verification": {}
   },
   {
     "parcel": {
@@ -1652,7 +1945,9 @@
       "url": "",
       "source": "demo",
       "ref_catastral": "",
+      "point_kind": "",
       "coord_precision": "exacta",
+      "catastro_class": "",
       "size_ha": 25.0,
       "price_per_m2": 0.5
     },
@@ -1664,6 +1959,8 @@
         "unit": "ha",
         "detail": "25.0 ha → ~12.5 MW potenciales",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "",
         "meta": {
           "ha": 25.0,
@@ -1678,6 +1975,8 @@
         "unit": "%",
         "detail": "99.6% (elev. 1295.0 m) — muy elevada — inviable",
         "hard_fail": true,
+        "needs_review": false,
+        "would_discard": false,
         "source": "Open-Meteo (modelo de elevación)",
         "meta": {
           "elevation_m": 1295.0,
@@ -1691,6 +1990,8 @@
         "unit": "kWh/kWp",
         "detail": "1569 kWh/kWp/año (irrad. plano 2015 kWh/m²)",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "PVGIS (Comisión Europea)",
         "meta": {
           "plane_irradiation": 2015
@@ -1703,12 +2004,15 @@
         "unit": "km",
         "detail": "subestación «SAUGUSTO» 66 kV a 8.7 km — supera el límite económico recomendado",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "Agencia Andaluza de la Energía (oficial)",
         "meta": {
           "substation_name": "SAUGUSTO",
           "voltage": "66 kV",
           "owner": "E-Distribución Redes Digitales",
-          "powerline_km": null
+          "powerline_km": null,
+          "near_line_km": null
         }
       },
       {
@@ -1718,6 +2022,8 @@
         "unit": "",
         "detail": "⛔ DENTRO de Red Natura: Sierra de Las Nieves [ES6170006] — ZEPA + LIC/ZEC",
         "hard_fail": true,
+        "needs_review": false,
+        "would_discard": false,
         "source": "EEA Red Natura 2000 (oficial)",
         "meta": {
           "name": "Sierra de Las Nieves",
@@ -1733,6 +2039,8 @@
         "unit": "km",
         "detail": "Núcleo más cercano: Tolox a 6.7 km",
         "hard_fail": false,
+        "needs_review": false,
+        "would_discard": false,
         "source": "OpenStreetMap",
         "meta": {
           "urban_name": "Tolox",
@@ -1741,23 +2049,29 @@
       },
       {
         "name": "Inundabilidad",
-        "score": 90.0,
-        "value": 267,
-        "unit": "m",
-        "detail": "Cauce a 267 m: riesgo bajo",
+        "score": null,
+        "value": null,
+        "unit": "",
+        "detail": "Sin estudiar en el mapa oficial: no puntúa",
         "hard_fail": false,
-        "source": "OSM/Open-Meteo (proxy) — confirmar en SNCZI (MITECO)",
+        "needs_review": false,
+        "would_discard": false,
+        "source": "SNCZI (MITECO), mapa oficial de peligrosidad por inundación",
         "meta": {
-          "river_m": 267
+          "status": "sin estudiar"
         }
       }
     ],
-    "overall_score": 43.2,
+    "overall_score": 38.0,
     "verdict": "DESCARTAR",
     "potential_mw": 12.5,
     "notes": [
+      "Nadie ha estudiado oficialmente si aquí se inunda, y la puntuación no lo cuenta: pregunta al organismo de cuenca.",
       "Descarte automático por Pendiente: 99.6% (elev. 1295.0 m) — muy elevada — inviable",
       "Descarte automático por Espacios protegidos: ⛔ DENTRO de Red Natura: Sierra de Las Nieves [ES6170006] — ZEPA + LIC/ZEC"
-    ]
+    ],
+    "provisional": false,
+    "candidate": [],
+    "verification": {}
   }
 ]
