@@ -11,7 +11,7 @@ import logging
 
 from .geo.context import get_context
 from .geo.flood import get_flood
-from .geo.grid import get_grid
+from .geo.grid import OSM_RADIUS_KM, get_grid
 from .geo.irradiation import get_pv_yield
 from .geo.protected import get_protected
 from .geo.terrain import get_slope
@@ -150,32 +150,36 @@ def grid_criterion(res: dict, cfg: dict) -> CriterionScore:
     """Puntúa un resultado de :func:`get_grid` (sin red: la calibración lo
     reutiliza con distancias recalculadas sobre otro catálogo)."""
     th = cfg["thresholds"]["grid"]
+    outside = res.get("outside_andalusia", False)
+    meta = {"outside_andalusia": True} if outside else {}
+    no_catalogue = "fuera de Andalucía o en su límite, sin catálogo oficial completo"
+    ask = "pregunta a la distribuidora por un punto de conexión antes de avanzar."
     if not res.get("ok"):
+        why = f"No disponible ({res.get('error', '')[:40]})"
+        if outside:
+            why += f"; {no_catalogue}"
+            meta["review_note"] = f"La distancia a la red no se conoce ({no_catalogue}): {ask}"
         return CriterionScore(
-            "Conexión a red", 50.0, None, "km", f"No disponible ({res.get('error', '')[:40]})"
+            "Conexión a red", 50.0, None, "km", why, needs_review=outside, meta=meta
         )
     sub = res.get("substation_km")
     line = res.get("powerline_km")
     source = res.get("source", "")
-    if sub is None and line is None:
-        return CriterionScore(
-            "Conexión a red",
-            10.0,
-            None,
-            "km",
-            "Sin infraestructura eléctrica localizada",
-            source=source,
-        )
-    dist = sub if sub is not None else line
-    what = "subestación" if sub is not None else "línea eléctrica"
+    # Sin ninguna en el radio de búsqueda, la más cercana está más allá: se puntúa con ese mínimo.
+    dist = OSM_RADIUS_KM if sub is None else sub
+    how_far = f"a más de {dist:.0f} km" if sub is None else f"a {dist:.1f} km"
     score = _lerp_score(dist, th["excellent_km"], th["max_km"])
-    hard = dist > th["max_km"]
+    hard = sub is None or dist > th["max_km"]
     name = res.get("substation_name", "")
     volt = res.get("substation_voltage", "")
     tag = f" «{name}»" if name else ""
     tag += f" {volt}" if volt else ""
-    extra = f"; línea a {line:.1f} km" if (line is not None and sub is not None) else ""
-    detail = f"{what}{tag} a {dist:.1f} km{extra}"
+    if sub is None:
+        detail = f"ninguna subestación en {dist:.0f} km: la más cercana está {how_far}"
+    else:
+        detail = f"subestación{tag} {how_far}"
+    if line is not None:
+        detail += f"; línea a {line:.1f} km"
     detail += (
         " — dentro del límite económico (5 km)"
         if dist <= th["acceptable_km"]
@@ -190,14 +194,23 @@ def grid_criterion(res: dict, cfg: dict) -> CriterionScore:
             if near is not None
             else "; no se ha podido comprobar si hay una línea cerca"
         )
+    far_note = f"La subestación más cercana está {how_far} y lo normal sería descartarla"
+    review_note = f"{far_note}: {ask}" if spared else ""
+    if outside:
+        detail += f"; {no_catalogue}"
+        review_note = f"La distancia a la red no es firme ({no_catalogue}): {ask}"
+        if hard:
+            review_note = f"{far_note}, pero el dato no es firme ({no_catalogue}): {ask}"
+    if review_note:
+        meta["review_note"] = review_note
     return CriterionScore(
         "Conexión a red",
         round(score, 1),
         round(dist, 1),
         "km",
         detail,
-        hard_fail=hard and not spared,
-        needs_review=spared,
+        hard_fail=hard and not review_note,
+        needs_review=bool(review_note),
         source=source,
         meta={
             "substation_name": name,
@@ -205,6 +218,7 @@ def grid_criterion(res: dict, cfg: dict) -> CriterionScore:
             "owner": res.get("substation_owner", ""),
             "powerline_km": line,
             "near_line_km": near,
+            **meta,
         },
     )
 
@@ -420,12 +434,9 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
             "o alta tensión (RDPH, art. 9 bis)."
         )
 
-    # 5) Lejos de toda subestación, pero sin descartar por la línea cercana.
+    # 5) Lo que la red deja sin cerrar: lejos pero con una línea cerca, o sin catálogo oficial.
     if grid_c.needs_review:
-        result.notes.append(
-            f"La subestación más cercana está a {grid_c.value:.1f} km y lo normal sería "
-            "descartarla: pregunta a la distribuidora por un punto de conexión antes de avanzar."
-        )
+        result.notes.append(grid_c.meta["review_note"])
 
     # Aviso de completitud: criterios sin datos reales (puntuación neutral).
     missing = [c.name for c in result.criteria if c.detail.startswith("No disponible")]
@@ -476,8 +487,12 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
                 )
         else:
             result.verdict = "VIABLE"
-    elif result.overall_score >= v["review_min_score"] or result.provisional:
-        # Con ubicación aproximada, una puntuación baja tampoco descarta.
+    elif (
+        result.overall_score >= v["review_min_score"]
+        or result.provisional
+        or grid_c.meta.get("outside_andalusia")
+    ):
+        # Con ubicación aproximada, o sin catálogo de la red, una puntuación baja tampoco descarta.
         result.verdict = "REVISAR"
     else:
         result.verdict = "DESCARTAR"
