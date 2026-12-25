@@ -18,6 +18,7 @@ from pathlib import Path
 
 from .config import load_config
 from .dashboard import write_dashboard
+from .models import ViabilityResult
 from .report import print_report, write_csv, write_json
 from .scoring import evaluate_parcel
 from .sources.boe import PROVINCES, load_auctions
@@ -156,7 +157,7 @@ def main(argv=None) -> None:
     if not parcels:
         sys.exit("No hay parcelas que evaluar.")
 
-    results = []
+    results, failed = [], []
     t0 = time.time()
     for i, p in enumerate(parcels, 1):
         log.info("Evaluando [%d/%d] %s", i, len(parcels), p.title[:55])
@@ -164,11 +165,9 @@ def main(argv=None) -> None:
             results.append(evaluate_parcel(p, cfg))
         except Exception as e:  # noqa: BLE001
             log.error("Error evaluando %s: %s", p.id, e)
+            failed.append(ViabilityResult.not_analyzed(p, e))
         if i < len(parcels):
             time.sleep(args.pause)
-
-    if not results:
-        sys.exit("No se pudo evaluar ninguna parcela.")
 
     # Candidatos N1/N2: se busca su parcela real y se recalifican allí.
     results = verify_candidates(results, cfg, use_agent=args.verificar)
@@ -177,21 +176,31 @@ def main(argv=None) -> None:
     # consola falle (p.ej. consola sin UTF-8 pese a _force_utf8_io).
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    write_csv(results, out / "results.csv")
-    write_json(results, out / "results.json")
+    # Las que han fallado también salen: el total tiene que cuadrar con la entrada.
+    everything = results + failed
+    write_csv(everything, out / "results.csv")
+    write_json(everything, out / "results.json")
     log.info("Guardado: %s y %s", out / "results.csv", out / "results.json")
     if not args.no_dashboard:
         write_dashboard(results, cfg, out / "dashboard.html")
         log.info("Dashboard generado: %s", out / "dashboard.html")
     try:
-        print_report(results)
+        print_report(everything)
     except UnicodeEncodeError:
         log.warning(
             "La consola no soporta UTF-8; informe en pantalla omitido "
             "(resultados ya guardados en %s).",
             out,
         )
+    if failed:
+        log.warning(
+            "%d de %d parcelas sin analizar (salen como «SIN ANALIZAR», con el motivo)",
+            len(failed),
+            len(parcels),
+        )
     log.info("Completado en %.1f s", time.time() - t0)
+    if not results:
+        sys.exit("No se pudo evaluar ninguna parcela.")
 
 
 if __name__ == "__main__":

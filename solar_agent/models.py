@@ -54,11 +54,13 @@ POINT_INDEPENDENT = {"Superficie"}
 # Una parcela descartada por una regla dura (p. ej. dentro de Red Natura) puede
 # tener buena media ponderada, pero nunca debe aparecer por encima de una viable.
 VERDICT_ORDER = {"VIABLE": 0, "REVISAR": 1, "DESCARTAR": 2}
+# La que ha fallado al analizarse: no es un veredicto, va al final y sin nota.
+NOT_ANALYZED = "SIN ANALIZAR"
 
 
 def rank_key(result) -> tuple:
     """Clave de ordenación de ``ViabilityResult``: veredicto y luego puntuación."""
-    return (VERDICT_ORDER.get(result.verdict, 3), -result.overall_score)
+    return (VERDICT_ORDER.get(result.verdict, 3), -(result.overall_score or 0.0))
 
 
 def source_label(src: str) -> str:
@@ -155,8 +157,8 @@ class ViabilityResult:
 
     parcel: Parcel
     criteria: list[CriterionScore] = field(default_factory=list)
-    overall_score: float = 0.0
-    verdict: str = ""  # VIABLE / REVISAR / DESCARTAR
+    overall_score: float | None = 0.0  # None = sin analizar
+    verdict: str = ""  # VIABLE / REVISAR / DESCARTAR / NOT_ANALYZED
     potential_mw: float | None = None
     notes: list[str] = field(default_factory=list)
     # Veredicto provisional: la coordenada no es la de la parcela real, así
@@ -168,6 +170,20 @@ class ViabilityResult:
     # Resultado de la verificación (cascada determinista o agente): estado,
     # referencia catastral, evidencias, comprobaciones y consumo.
     verification: dict = field(default_factory=dict)
+    error: str = ""  # por qué no se pudo analizar
+
+    @classmethod
+    def not_analyzed(cls, parcel: Parcel, exc: Exception) -> ViabilityResult:
+        """La parcela cuyo análisis ha fallado: sale en los informes, con el motivo."""
+        message = " ".join(str(exc).split())
+        reason = f"{type(exc).__name__}: {message}" if message else type(exc).__name__
+        return cls(
+            parcel=parcel,
+            overall_score=None,
+            verdict=NOT_ANALYZED,
+            notes=[f"Sin analizar: {reason}"],
+            error=reason,
+        )
 
     def to_dict(self) -> dict:
         d = asdict(self)
