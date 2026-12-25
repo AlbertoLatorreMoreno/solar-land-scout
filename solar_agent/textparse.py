@@ -35,10 +35,12 @@ _WORDS_RE = rf"{_NUMWORD}(?:\s+(?:y\s+)?{_NUMWORD})*"
 _DIGITS_RE = r"\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?"
 
 
+def _unaccent(s: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c))
+
+
 def _deaccent(s: str) -> str:
-    return "".join(
-        c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c)
-    ).lower()
+    return _unaccent(s).lower()
 
 
 def words_to_number(words: str) -> int | None:
@@ -70,15 +72,47 @@ def _num(token: str) -> float | None:
 
 
 # Cantidad + unidad de superficie, sobre texto en minúsculas y sin tildes.
-# «ha» no cuenta si es el verbo («ha sido dictada»); «metros» a secas suele ser
+# «ha» no cuenta si es el verbo (ver ``_is_verb_ha``); «metros» a secas suele ser
 # una distancia, así que solo valen «metros cuadrados», «m2» y variantes.
 _UNIT_RE = (
-    r"(?P<u>her?ct?areas?|has?\b(?!\s+(?:sido|tenido|estado|quedado|resultado|de\s+ser))|ha\."
+    r"(?P<u>her?ct?areas?|has?\b(?!\s+de\s+ser\b)|ha\."
     r"|centiareas?|cas?\b|ca\.|areas?\b|as?\b|m2\b|m\.\s?2|mts?\.?\s?2|metros\s+cuadrados"
     # «19.787 metros con setenta decímetros cuadrados»
     rf"|metros(?=\s*,?\s*(?:(?:y|con)\s+)?(?:{_DIGITS_RE}|{_WORDS_RE})\s+dec\s?imetros\s+cuadrados))"
 )
 _QTY_RE = re.compile(rf"(?P<n>{_DIGITS_RE}|{_WORDS_RE})\s*{_UNIT_RE}")
+# «ha» es el verbo haber si detrás va un participio («ha cambiado»). Los que describen un
+# terreno («4 ha vallado») solo lo son tras un año o el número de algo («la parcela 5 ha
+# vallado su linde»).
+_PARTICIPLE = re.compile(
+    r"\s+([a-z]*(?:ado|ido)|hecho|dicho|visto|puesto|abierto|escrito|muerto|vuelto|roto)\b"
+)
+_OF_LAND = set(
+    "vallado cercado arbolado plantado poblado sembrado cultivado regado dedicado situado "
+    "ubicado urbanizado edificado segregado labrado alambrado adehesado abancalado aterrazado "
+    "soleado despejado nivelado rodeado delimitado dividido clasificado calificado escriturado "
+    "destinado catastrado localizado enclavado orientado comprendido separado repartido "
+    "distribuido bordeado arrendado abandonado prado lado partido".split()  # y tres sustantivos
+)
+_YEAR = re.compile(r"(?:19|20)\d\d")
+_NUMBER_OF = re.compile(
+    r"(?:\b(?:parcela|finca|lote|sector|poligono|registral)\s+|\b[a-z]{1,3}-"
+    r"|\b(?:numero|num\.?|n[o°]\.?)\s*)$"
+)
+
+
+def _is_verb_ha(t: str, m: re.Match) -> bool:
+    """Si el «ha» de ``m``, cantidad leída por ``_QTY_RE`` en ``t``, es el verbo haber."""
+    participle = _PARTICIPLE.match(t, m.end())
+    if m["u"] not in ("ha", "has") or not participle:
+        return False
+    return (
+        participle[1] not in _OF_LAND
+        or bool(_YEAR.fullmatch(m["n"]))
+        or bool(_NUMBER_OF.search(t[: m.start()]))
+    )
+
+
 _FACTOR = {"ha": 10_000.0, "a": 100.0, "ca": 1.0, "m2": 1.0}
 
 
@@ -121,7 +155,7 @@ def surface_m2_from_text(text: str) -> float | None:
     found = []  # (start, end, kind, value, abreviatura «a»)
     for m in _QTY_RE.finditer(t):
         val = _num(m.group("n"))
-        if val is None or val <= 0:
+        if val is None or val <= 0 or _is_verb_ha(t, m):
             continue
         u = m.group("u").replace(".", "").strip()
         found.append((m.start(), m.end(), _unit_kind(u), val, u in ("a", "as")))
@@ -260,15 +294,92 @@ _PARPOL = rf"{_PAR_RE}\s*{_NUM_RE}[^\d.;]{{0,25}}?{_POL_RE}\s*{_NUM_RE}"
 # Todas a la vez y de izquierda a derecha: en «parcela 5 del polígono 8 y parcela 3
 # del polígono 9», el 8 ya está usado y no se junta con la 3.
 _CITED_TXT = re.compile("|".join((_POLPARS, _PARSPOL, _POLPAR, _PARPOL)))
-# Una lista de parcelas que linda con la finca no es la finca.
-_BORDER_TXT = re.compile(
-    r"\b(?:lind(?:a|an|e|es|ando|eros?)|colind(?:a|an|ando))\b[^.]*$"
-    r"|\b(?:norte|sur|este|oeste|levante|poniente|saliente|mediodia)\s*[,:]?\s*(?:con\s+)?(?:las\s+)?$"
-)
 # «DEHESA 20 PARCELA 531»: paraje, polígono y parcela sin la palabra «polígono».
 _BARE_TXT = re.compile(
     rf"\b(?!parcela|numero|calle)[a-zñ]{{4,}}\s+(\d{{1,3}})\s+{_PAR_RE}\s+(\d{{1,5}})\b"
 )
+
+
+# Una parcela que linda con la finca no es la finca. Los linderos se quitan antes de buscar
+# citas: van desde un verbo o nombre de linde, o desde el principio de la frase si empieza
+# por un rumbo («Al sur, …»), hasta el final de la frase.
+_SIDE = (
+    r"(?:norte|sur|este|oeste|levante|poniente|saliente|naciente|mediodia|"
+    r"noreste|nordeste|noroeste|sureste|sudeste|suroeste|sudoeste)\b"
+)
+_AT = r"(?:(?:al|(?:por|en|hacia)\s+el)\s+)"
+# Este «este» es un rumbo, y no «este terreno».
+_EAST = (
+    r"este\b(?=\s*[^\w\s]|\s+(?:con|linda|la|las|el|los|queda|parcelas?|parc|fincas?)\b"
+    rf"|\s+pol(?:igono|ig)?\.?\s*\d|\s+[ye]\s+{_AT}?{_SIDE})"
+)
+_STARTS_WITH_SIDE = re.compile(
+    r"\W*(?:[ye]\s+)?(?:\d{1,2}\s*[oa]?\W+|[a-z][).]\W*)?"  # «1º Norte», «- Sur», «Y al este»
+    rf"(?:{_AT}{_SIDE}|(?!este\b){_SIDE}|{_EAST})"
+    rf"(?:\s*(?:,|\b[ye]\b)\s*{_AT}?{_SIDE})*+"
+    r"(?!\s+del?\b)"  # «al norte de Antequera»
+)
+_BORDER = re.compile(
+    r"\b(?:(?:co)?lind(?:an|ando|ante|es?|eros?)|colinda|lindantes|limitan?|limitando"
+    r"|confronta(?:n|ndo)?)\b"
+    # «Linda finca en venta» es un piropo, y «La Linda», un nombre.
+    r"|(?<!\bla )(?<!\bmuy )\blinda\b(?!\s+(?:finca|parcela|casa)\s+(?:rustica|en|con|de\s+\d))"
+    r"|\bcontigu[ao]s?\s+al?\b|\blimites(?:\s+son)?\s*:"
+    # «Dos parcelas colindantes» se venden juntas.
+    r"|\bcolindantes\s+(?:con|al?)\b"
+    r"|(?<!\bno )(?<!parcelas )(?<!fincas )(?<!rusticas )(?<!terrenos )(?<!lotes )\bcolindantes\b"
+    # «…, al sur con la parcela 12» a mitad de frase.
+    rf"|\b{_SIDE}\s*[,:]?\s+con\s+(?:las?\s+)?parcelas?\b"
+)
+# Puntos que no acaban la frase: ante minúscula, cifra o carretera («Ctra. N-340»), tras un
+# tratamiento y tras la inicial de una persona. «Parcela B.», «300 M.» y «S.L.» sí la acaban.
+_GOES_ON = re.compile(r"[.\s]*(?:[a-z0-9]|(?:[A-Z]{1,3}-?|N ?-? ?)\d{1,4}\b)")
+_TITLE = re.compile(
+    r"(?<![a-z0-9])(?:d|da|dna|dn|sr|sra|sres|srta|dr|dra|excm[oa]|ilm[oa]|hn[oa]s?|hros|hdros"
+    r"|vda|vdo)$"
+)
+# «La parcela D.» no es «finca D. Juan».
+_LETTER_D = re.compile(r"\b(?:la|el)\s+(?:parcela|finca|lote|zona|sector|poligono)\s+d$")
+_INITIAL = re.compile(r"(?<![A-Za-z0-9/-])[A-Z]$")
+_NOT_INITIAL = re.compile(
+    r"(?:\b(?:parcela|finca|lote|zona|sector|poligono)s?\s+(?:[a-z0-9]{1,3}(?:\s*,\s*|\s+[ye]\s+))*"
+    r"[a-z]|\d\s*[a-z]|\bs\.\s?(?:[al]|c(?:\.\s?[alp])?)(?:\.\s?[ulp])?|\bc\.\s?b)$"
+)
+
+
+def _ends_sentence(plain: str, dot: int) -> bool:
+    """Si el punto que está en ``dot`` acaba la frase. ``plain``, sin tildes y con mayúsculas."""
+    before = plain[max(0, dot - 40) : dot]
+    low = before.lower()
+    if _GOES_ON.match(plain, dot + 1) or (_TITLE.search(low) and not _LETTER_D.search(low)):
+        return False
+    return not _INITIAL.search(before) or bool(_NOT_INITIAL.search(low))
+
+
+def _one_space(m: re.Match) -> str:
+    """Un espacio; ``\\n`` si ahí acababa un renglón y ``\\f`` si había una línea en blanco."""
+    breaks = len(re.findall(r"\r\n?|[\n\v\f\x85\u2028\u2029]", m[0]))
+    return " " if not breaks else "\n" if breaks == 1 else "\f"
+
+
+def _without_borders(text: str) -> str:
+    """``text`` en minúsculas y sin tildes, con cada lindero cambiado por un «;»."""
+    plain = _unaccent(re.sub(r"\s+", _one_space, text.strip()))
+    t, out, start = plain.lower(), "", 0
+    in_list = after_label = False
+    for m in re.finditer(r"[.!?\n\f]|$", plain):
+        if m[0] == "." and not _ends_sentence(plain, m.start()):
+            continue
+        s, start = t[start : m.end()], m.end()
+        border = None if after_label else _STARTS_WITH_SIDE.match(s)
+        border = border or _BORDER.search(s)
+        colon = s.rstrip().endswith(":")
+        # «Orientación:» y, en el renglón siguiente, «Sur».
+        after_label = colon and not border
+        out += ";" if in_list else s[: border.start()] + ";" if border else s
+        # «Linda con:» y, debajo, un vecino por renglón hasta la línea en blanco.
+        in_list = (in_list or bool(border and colon)) and m[0] != "\f"
+    return out
 
 
 def polygon_parcel_from_text(text: str) -> list[tuple[str, str, bool]]:
@@ -278,16 +389,15 @@ def polygon_parcel_from_text(text: str) -> list[tuple[str, str, bool]]:
 
     ``explícito`` es False si falta la palabra «polígono»: es una pista, no una
     declaración. Los números de un plano de parcelación («parcela nº 13 del
-    plano») no cuentan, porque no van con un polígono numerado.
+    plano») no cuentan, porque no van con un polígono numerado. Las que se dan como
+    lindero, tampoco: son del vecino.
     """
-    t = _deaccent(" ".join((text or "").split()))
+    t = _without_borders(text or "")
     found: list[tuple[str, str, bool]] = []
     for m in _CITED_TXT.finditer(t):
         pol1, many1, many2, pol2, pol3, par3, par4, pol4 = m.groups()
         many = many1 or many2
         numbers = re.findall(r"\d+", many) if many else [par3 or par4]
-        if len(numbers) > 1 and _BORDER_TXT.search(t[: m.start()]):
-            continue
         found += [(pol1 or pol2 or pol3 or pol4, n, True) for n in numbers]
     found += [(*m.groups(), False) for m in _BARE_TXT.finditer(t)]
     out: list[tuple[str, str, bool]] = []
