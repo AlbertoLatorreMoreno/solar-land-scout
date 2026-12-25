@@ -305,7 +305,7 @@ _AT = r"(?:(?:al|(?:por|en|hacia)\s+el)\s+)"
 # Este «este» es un rumbo, y no «este terreno».
 _EAST = (
     r"este\b(?=\s*[^\w\s]|\s+(?:con|linda|la|las|el|los|queda|parcelas?|parc|fincas?)\b"
-    rf"|\s+pol(?:igono|ig)?\.?\s*\d|\s+[ye]\s+{_AT}?{_SIDE})"
+    rf"|\s+[ye]\s+{_AT}?{_SIDE})"
 )
 # Lo que numera un lindero: «1º», «1.º», «a)», «iv)», «Primero:».
 _NUMERAL = (
@@ -319,10 +319,13 @@ _STARTS_WITH_SIDE = re.compile(
     r"(?!\s+del?\b)"  # «al norte de Antequera»
 )
 _BORDER = re.compile(
-    r"\b(?:(?:co)?lind(?:an|aban?|ando|ante|es?|eros?)|colinda|lindantes|limitan?|limitando"
+    r"\b(?:(?:co)?lind(?:an|aban?|ando|ante)|colinda|colindes?|lindantes|limitan?|limitando"
     r"|confronta(?:n|ndo)?)\b"
-    # «Linda finca en venta» es un piropo, y «La Linda», un nombre.
-    r"|(?<!\bla )(?<!\bmuy )\blinda\b(?!\s+(?:finca|parcela|casa)\s+(?:rustica|en|con|de\s+\d))"
+    r"|(?<!\bsin )\blind(?:eros?|es?)\b(?!\s*:?\s*sin\s+defini)"
+    # «Linda finca en venta» es un piropo, y «La Linda», un nombre. «Linda finca 12» y «linda
+    # finca con…» sí son linderos.
+    r"|(?<!\bla )(?<!\bmuy )\blinda\b(?!\s+(?:vistas?|finca|parcela|casa|propiedad)\b"
+    rf"(?!\s+(?:con\b|{_NO_RE}(?:\d|{_WORDS_RE}\b))))"
     r"|\bcontigu[ao]s?\s+al?\b|\blimites(?:\s+son)?\s*:"
     # «Dos parcelas colindantes» se venden juntas.
     rf"|\bcolindantes(?:\s+(?:con|al?)\b|\s*:\s*{_AT}?{_SIDE})"
@@ -331,19 +334,38 @@ _BORDER = re.compile(
 # «…, al sur con las parcelas 12 y 13» a mitad de frase. Solo con listas: «orientado al sur
 # con parcela de 2 ha» habla de la finca, y «Orientación: Sur, con parcelas…», también.
 _SIDE_WITH_LIST = re.compile(rf"(?<!:)(?<!:\s)\b{_SIDE}\s*[,:]?\s*con\s+(?:las\s+)?$")
-# Puntos que no acaban la frase: ante minúscula, cifra o carretera («Ctra. N-340»), tras un
-# tratamiento y tras la inicial de una persona.
-_GOES_ON = re.compile(
-    r"[.\s)]*+(?:[a-z0-9]|(?:[A-Z]{1,3}-?|N ?-? ?|(?i:nacional|comarcal|provincial) )\d{1,4}\b)"
+# Las siglas de sociedad y los códigos de carretera se juntan en una palabra antes de cortar
+# el texto en frases. Los códigos quedan en minúsculas: así el punto de «Ctra. N-340» no corta.
+_DOT = r" ?\. ?"
+_COMPANY = re.compile(
+    rf"(?<![a-z0-9.])(?:s{_DOT}(?:r{_DOT}l|[alc](?:{_DOT}[alptu])?|coop(?:{_DOT}(?:and|ltda))?)"
+    rf"|c{_DOT}b)(?:(?P<end> ?\.)|(?![a-z0-9]))",
+    re.I,
 )
+# Tras el último punto de una sociedad, esto sigue la misma frase.
+_COMPANY_GOES_ON = re.compile(r"[\"'»”’]* ?(?:[,;()–—-]|[YE] )")
+_ROAD_KIND = r"(?i:nacional|comarcal|provincial|autonomica) "
+_ROAD = re.compile(
+    rf"(?<![A-Za-z0-9])(?:{_ROAD_KIND}(?:\d{{1,4}}|[IVX]{{1,4}})\b|(?:{_ROAD_KIND})?(?:"
+    r"[A-Z]{1,3} ?- ?(?:[A-Z]{1,2} ?- ?)?\d{1,4}(?:-?[A-Za-z])?\b"  # A-92, N-340a, CA-P-2011
+    r"|[A-Z]{1,3}\d{1,4}[A-Za-z]?\b"  # A92
+    r"|N ?-? ?[IVX]{1,4}\b"
+    r"|(?:N|AP|CA|CO|GR|HU?|JA?|JV|MA|SE)(?: [A-Z])? \d{1,4}[A-Za-z]?\b"
+    # «A 92» y «A 92 km 5», pero no «A 300 m del pueblo» ni «A 5 km».
+    r"|AL? (?:92M|\d{1,4}[A-LN-Z]?)\b(?![.,]\d| ?[%€]|(?i: (?:mt?s?|metros?|min|minutos?|horas?"
+    r"|pasos?|leguas?|euros?|por|(?:kms?|kilometros?)(?!\.? ?\d))\b))))"
+)
+# Puntos que no acaban la frase: ante minúscula o cifra, tras un tratamiento o un nombre
+# abreviado y tras la inicial de una persona.
+_GOES_ON = re.compile(r"[.\s)]*+[a-z0-9]")
 _TITLE = re.compile(
     r"(?<![a-z0-9])(?:d|da|dna|dn|sr|sra|sres|srta|dr|dra|excm[oa]|ilm[oa]|hn[oa]s?|hros|hdros"
-    r"|vda|vdo)$"
+    r"|vda|vdo|ma|fco)$"
 )
 _PLOT = r"\b(?:parcela|finca|lote|zona|sector|poligono)"
 # «La parcela D.» no es «finca D. Juan».
 _LETTER_D = re.compile(rf"\b(?:la|el)\s+{_PLOT}\s+d$")
-_INITIAL = re.compile(r"(?<![A-Za-z0-9/-])[A-Z]$")
+_INITIAL = re.compile(r"(?<![A-Za-z0-9_/-])[A-Z]$")
 # Letras sueltas que no son de una persona: «parcela B.», «parcelas A y B.» y «300 M.».
 _NOT_INITIAL = re.compile(
     rf"(?:{_PLOT}s?\s+[a-z]|{_PLOT}s\s+(?:[a-z](?:\s*,\s*|\s+[ye]\s+))+[a-z]|\d\s*m)$"
@@ -362,37 +384,30 @@ _NEW_SENTENCE = re.compile(
     r"|vendo|venta|superficie|cabida|situad[oa]|ubicad[oa]|sit[oa]|inscrit[oa]|referencia)\b)",
     re.I,
 )
-# «Olivares Ruiz, S.L.» es una sociedad; «con S. L. Gómez» y «parcela 11, S. L. Gómez»,
-# personas, salvo que detrás empiece otra frase («Finca 2000, S.L. Es la parcela 5»).
-_COMPANY = re.compile(
-    r"\s*(?<![a-z0-9])(?:s\.\s?(?:[al]|c(?:\.\s?[alp])?)(?:\.\s?[ulpt])?|c\.\s?b)$"
-)
-_BEFORE_PERSON = re.compile(
-    rf"(?:[:;(]|\b[a-z]\.|\b(?:{_SIDE}|con|del?|al?|y|e|don|dona|por|propiedad|titular)"
-    rf"|{_PLOT}s?\s+{_NO_RE}\d+)\s*,?$"
-)
-# «Aceites del Sur, S.A.»: el rumbo es parte del nombre, y no el lindero («al sur, S. A. Gómez»).
-_NAMED_SIDE = re.compile(
-    rf"(?:\b(?!(?:por|hacia|lado|viento|(?:co)?lind[a-z]*|limita[a-z]*)\b)[a-z]{{3,}} |\w-){_SIDE}\s*,?$"
-)
 
 
-def _ends_sentence(plain: str, dot: int) -> bool:
-    """Si el punto que está en ``dot`` acaba la frase. ``plain``, sin tildes y con mayúsculas."""
-    before = plain[max(0, dot - 40) : dot]
+def _joined(plain: str) -> str:
+    """``plain`` con cada sociedad y cada carretera en una palabra, sin cambiar el largo."""
+
+    def company(m: re.Match) -> str:
+        if not m["end"]:
+            return m[0] if " " in m[0] else m[0].replace(".", "_")
+        name = re.sub(r"[ .]", "_", m[0][: -len(m["end"])])
+        return name + ("_" * len(m["end"]) if _COMPANY_GOES_ON.match(plain, m.end()) else m["end"])
+
+    return _ROAD.sub(lambda m: re.sub(r"[ -]", "_", m[0]).lower(), _COMPANY.sub(company, plain))
+
+
+def _ends_sentence(joined: str, dot: int) -> bool:
+    """Si el punto que está en ``dot`` acaba la frase. ``joined``, sin tildes y con mayúsculas."""
+    before = joined[max(0, dot - 40) : dot]
     low = before.lower()
-    if _GOES_ON.match(plain, dot + 1) or (_TITLE.search(low) and not _LETTER_D.search(low)):
+    if _GOES_ON.match(joined, dot + 1) or (_TITLE.search(low) and not _LETTER_D.search(low)):
         return False
     if not _INITIAL.search(before):
         return True
-    opens = bool(_NEW_SENTENCE.match(plain, dot + 1))
-    if company := _COMPANY.search(low):
-        if re.match(r"\)?\s?[,;:]", plain[dot + 1 : dot + 4]):  # «Ruiz, S.L., parcela 12»
-            return False
-        name = low[: company.start()]
-        return opens or bool(_NAMED_SIDE.search(name)) or not _BEFORE_PERSON.search(name)
     if _UNSURE.search(low):
-        return opens or bool(_LAND_WORDS.match(plain[dot + 1 : dot + 60].lstrip()))
+        return bool(_NEW_SENTENCE.match(joined, dot + 1))
     return bool(_NOT_INITIAL.search(low))
 
 
@@ -405,10 +420,11 @@ def _one_space(m: re.Match) -> str:
 def _without_borders(text: str) -> str:
     """``text`` en minúsculas y sin tildes, con cada lindero cambiado por un «;»."""
     plain = _unaccent(re.sub(r"\s+", _one_space, text.strip()))
+    joined = _joined(plain)
     t, out, start = plain.lower(), "", 0
     in_list = after_label = False
-    for m in re.finditer(r"[.!?\n\f]|$", plain):
-        if m[0] == "." and not _ends_sentence(plain, m.start()):
+    for m in re.finditer(r"[.!?\n\f]|$", joined):
+        if m[0] == "." and not _ends_sentence(joined, m.start()):
             continue
         s, start = t[start : m.end()], m.end()
         border = None if after_label else _STARTS_WITH_SIDE.match(s)

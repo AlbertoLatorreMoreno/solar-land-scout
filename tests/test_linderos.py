@@ -124,8 +124,9 @@ def test_este_delante_de_un_sustantivo_senala_la_finca(text):
         "J. Ruiz", "J.M. Ruiz", "Juan R. Gil", "finca D. Juan Ruiz", "la Ctra. N-340", "la Ctra. N 340", "la ctra. A-92",
         "el Ayto. de Antequera", "la finca núm. 3 de Juan", "la Ctra. Nacional 340",
         "parcela 11, J. Ruiz", "parcela 11 A. Ruiz", "parcela 11 M. Ruiz", "finca 3, J. Ruiz",
-        "parcelas 11 y 13, J. Ruiz", "parcela 11 y J. Ruiz", "parcela A, J. Ruiz", "S. A. Gómez",
-        "camino y S. L. Gómez", "finca de C. B. Ruiz", "parcela nº 11, S. A. Gómez", "D. S. A. Gómez",
+        "parcelas 11 y 13, J. Ruiz", "parcela 11 y J. Ruiz", "parcela A, J. Ruiz", "J. B. Gómez",
+        "camino y M. L. Gómez", "finca de J. B. Ruiz", "parcela nº 11, M. A. Gómez", "D. M. A. Gómez",
+        "Mª. Ruiz", "Ana Mª. Ruiz", "Fco. Ruiz", "Juan Fco. Ruiz", "J.M.A. Huerta", "parcela 11 M. Huerta",
     ],
 )  # fmt: skip
 def test_estos_puntos_no_acaban_la_frase(neighbour):
@@ -157,7 +158,7 @@ def test_estos_puntos_si_acaban_la_frase(neighbour):
         "Aceites del Sur, S.A.", "Aceites del Sur S. A.", "Olivares del Norte, S. L.", "Inversiones Levante, S.L.",
         "Agraria del Poniente, S.C.A.", "Promociones Costa Este S.L.", "Grupo Costa-Sur, S.L.",
         "Rumbo al Sur, S.L.", "Campo y Sur, S.L.", "Finca 2000, S.L.", "la mercantil Finca 5, S.L.",
-        "Inmobiliaria Parcela 7, S.L.", "Juan Ruiz (S.L.)", "Agrícola J.R. S.L.", "Olivares Ruiz, S.R.L.",
+        "Inmobiliaria Parcela 7, S.L.", "Juan Ruiz (S.L.).", "Agrícola J.R. S.L.", "Olivares Ruiz, S.R.L.",
         "E.N.D.E.S.A.", "la C.H.G.", "R.E.N.F.E.", "la parcela 11 B.", "la finca 3 B.",
     ],
 )  # fmt: skip
@@ -200,7 +201,7 @@ def test_una_sigla_seguida_de_coma_no_acaba_la_frase(neighbour):
 @pytest.mark.parametrize(
     "side", ["; sur,", " y sur,", ". Sur:", "; al sur", "; a poniente,", "; lindero sur,", "\nSur,"]
 )
-@pytest.mark.parametrize("owner", ["S. A. Gómez", "S.L. Gómez", "C. B. Huerta", "J.M.A. Ruiz"])
+@pytest.mark.parametrize("owner", ["M. A. Gómez", "J.L. Gómez", "J. B. Huerta", "J.M.A. Ruiz"])
 def test_tras_el_rumbo_del_lindero_las_iniciales_son_de_una_persona(side, owner):
     text = f"Linda: norte, camino{side} {owner}, parcela 12 del polígono 4"
     assert _pairs(text) == []
@@ -209,7 +210,7 @@ def test_tras_el_rumbo_del_lindero_las_iniciales_son_de_una_persona(side, owner)
 
 @pytest.mark.parametrize(
     "owner",
-    ["parcela 11, J. Ruiz", "finca 3, J. Ruiz", "parcela 11 A. Ruiz", "C. B. Ruiz", "S. A. Gómez"],
+    ["parcela 11, J. Ruiz", "finca 3, J. Ruiz", "parcela 11 A. Ruiz", "J. B. Ruiz", "M. A. Gómez"],
 )
 def test_el_titular_con_iniciales_no_corta_la_lista_de_linderos(owner):
     text = f"Linda: Norte, {owner}; sur, parcela 12 del polígono 4"
@@ -277,3 +278,102 @@ def test_el_verbo_ha_no_es_superficie(text):
 )
 def test_las_hectareas_se_siguen_leyendo(text, ha):
     assert surface_m2_from_text(text) == pytest.approx(ha * 10_000)
+
+
+# ── Sociedades, carreteras y «linda» como adjetivo ───────────────────
+
+ROADS = [
+    "la Ctra. A 92", "la Ctra. A-92", "la Ctra. A92", "la Ctra. N-IV", "la Ctra. N IV", "la N IV",
+    "la Ctra. A-92N", "la Ctra. A-92M", "la Ctra. N-340a", "la Ctra. CA-P-2011", "la Ctra. MA-9001",
+    "la Ctra. MA 9001", "la Ctra. A 92, km 5", "la Ctra. A 92 Km. 5", "la Ctra. Nacional N-340",
+    "la Ctra. Nacional IV",
+]  # fmt: skip
+COMPANIES = [
+    "S.L.", "S.A.", "S.C.", "C.B.", "S.L.U.", "S.A.U.", "S.A.T.", "S.C.A.", "S.L.L.", "S.L.P.",
+    "S.R.L.", "S. Coop.", "S. Coop. And.", "S. L.", "S. L. U.", "S. A. T.",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("road", ROADS)
+def test_un_codigo_de_carretera_no_corta_el_lindero(road):
+    for text in (
+        f"Linda con {road}, parcela 12 del polígono 4",
+        f"Linda: norte, {road} y al sur con la parcela 12 del polígono 4",
+    ):
+        assert _pairs(text) == []
+        assert _pairs(text.upper()) == []
+    text = f"Linda con {road}. Olivar, polígono 4 parcela 5"
+    assert _pairs(text) == ["4/5"]
+    assert _pairs(text.upper()) == ["4/5"]
+
+
+@pytest.mark.parametrize(
+    "distance",
+    ["A 300 m del pueblo", "A 5 km de Ronda", "A 1,5 km", "A 1.500 metros", "A 10 minutos"],
+)
+def test_una_distancia_no_es_una_carretera(distance):
+    text = f"Linda con la carretera. {distance}, polígono 4 parcela 5"
+    assert _pairs(text) == ["4/5"]
+    assert _pairs(text.upper()) == ["4/5"]
+
+
+@pytest.mark.parametrize("company", COMPANIES)
+@pytest.mark.parametrize(
+    "rest", [" y al sur con la", ", la", "; sur,", " (", " - ", "), "]
+)  # fmt: skip
+def test_la_sigla_de_una_sociedad_no_corta_el_lindero(company, rest):
+    text = f"Linda al norte con Olivares Ruiz, {company}{rest} parcela 12 del polígono 4"
+    assert _pairs(text) == []
+    assert _pairs(text.upper()) == []
+
+
+@pytest.mark.parametrize("company", COMPANIES)
+def test_tras_una_sociedad_la_mayuscula_empieza_otra_frase(company):
+    for text in (
+        f"Linda con Olivares Ruiz, {company} Olivar, polígono 4 parcela 5",
+        f"Linda con Olivares Ruiz, {company}\nPolígono 4 parcela 5",
+    ):
+        assert _pairs(text) == ["4/5"]
+        assert _pairs(text.upper()) == ["4/5"]
+
+
+def test_un_tramo_en_mayusculas_no_es_una_carretera():
+    text = "Polígono 4 parcelas 94 a 97"
+    assert _pairs(text) == []
+    assert _pairs(text.upper()) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Finca con linda vista, polígono 4 parcela 5",
+        "Finca con lindas vistas, polígono 4 parcela 5",
+        "Linda parcela, polígono 4 parcela 5",
+        "Linda parcela de 3 ha, polígono 4 parcela 5",
+        "Linda casa en el campo, polígono 4 parcela 5",
+        "Linda propiedad, polígono 4 parcela 5",
+        "Olivar sin linderos, polígono 4 parcela 5",
+        "Olivar sin linderos definidos, polígono 4 parcela 5",
+        "Olivar sin lindes, polígono 4 parcela 5",
+        "Olivar con linderos sin definir, polígono 4 parcela 5",
+        "Este polígono 4 parcela 5 es de regadío",
+    ],
+)
+def test_no_todo_linda_es_un_lindero(text):
+    assert _pairs(text) == ["4/5"]
+    assert _pairs(text.upper()) == ["4/5"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Linda parcela 12 del polígono 4",
+        "Linda parcela nº 12 del polígono 4",
+        "Linda parcela doce del polígono cuatro",
+        "Linda finca con la parcela 12 del polígono 4",
+        "Finca con linda vista que linda con la parcela 12 del polígono 4",
+    ],
+)
+def test_linda_con_numero_o_con_con_si_es_un_lindero(text):
+    assert _pairs(text) == []
+    assert _pairs(text.upper()) == []
