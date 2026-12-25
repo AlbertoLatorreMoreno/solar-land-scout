@@ -24,7 +24,6 @@ import re
 import threading
 import time
 import zipfile
-import zlib
 from collections import defaultdict
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -34,8 +33,13 @@ import requests
 
 from . import get_session
 from .cache import get_json, put_json
-from .municipios import PROVINCIA, clave_municipio, municipios_oficiales
-from .nomenclator import bare, plain, settlement_municipalities
+from .municipios import (
+    PROVINCIA,
+    clave_municipio,
+    municipio_oficial,
+    municipios_oficiales,
+)
+from .nomenclator import plain, settlement_municipalities
 
 log = logging.getLogger(__name__)
 
@@ -394,6 +398,11 @@ def resolve_municipality(cfg: dict, province: str, municipality: str) -> tuple[s
     if not municipality:
         return None, municipality
     prov = province_code(province)
+    # «Ronda / Arriate», que es también como se devuelven las dudas, son dos municipios.
+    # «Ronda / Málaga» no: ahí «Málaga» es la provincia.
+    apart = {_whole(p) for p in municipality.split("/") if plain(p) not in PROVINCE_CODES}
+    if len(apart - {None}) > 1:
+        return _ambiguous(municipality, list(apart - {None}))
     # El nombre entero, como lo escribe el índice, gana siempre.
     found = _named_in_index(cfg, prov, municipality)
     if len(found) == 1:
@@ -403,11 +412,7 @@ def resolve_municipality(cfg: dict, province: str, municipality: str) -> tuple[s
     options = [m for m in listed if not prov or PROVINCE_CODES[PROVINCIA[m]] == prov]
     if len(options) > 1:
         return _ambiguous(municipality, options)
-    # ¿Es un nombre oficial entero? También escrito sin la ñ o sin tildes.
-    whole = len(listed) == 1 and (
-        clave_municipio(listed[0]) == clave_municipio(municipality)
-        or plain(listed[0]) == plain(municipality)
-    )
+    whole = _whole(municipality) is not None
     if options and (prov or whole):
         found = _named_in_index(cfg, prov, options[0])
         if len(found) == 1:
@@ -415,18 +420,30 @@ def resolve_municipality(cfg: dict, province: str, municipality: str) -> tuple[s
         return None, municipality
     if whole:  # de otra provincia: no es un núcleo de esta
         return None, municipality
-    homes = {bare(m): m for m in settlement_municipalities(cfg, municipality)}
-    if not homes:
-        return None, municipality
-    found = [
-        (code, homes[bare(m["nombre"])])
-        for p in ([prov] if prov else PROVINCE_CODES.values())
-        for code, m in atom_municipalities(cfg, p).items()
-        if bare(m["nombre"]) in homes
-    ]
-    if len(found) > 1:
-        return _ambiguous(municipality, [name for _, name in found])
-    return found[0] if found else (None, municipality)
+    # Cuentan los municipios que dice el nomenclátor, estén o no en el índice: el que falta
+    # (los de la gerencia de Jerez, un índice caído) sigue siendo una opción.
+    homes = {}  # municipio oficial → como lo escribe el nomenclátor
+    for said in sorted(settlement_municipalities(cfg, municipality) - {""}):
+        official = municipio_oficial(said) or said
+        if not prov or official not in PROVINCIA or PROVINCE_CODES[PROVINCIA[official]] == prov:
+            homes[official] = said
+    if len(homes) > 1:
+        return _ambiguous(municipality, list(homes.values()))
+    for official, said in homes.items():
+        found = _named_in_index(cfg, prov, official)
+        if len(found) == 1:
+            return found[0][0], said
+    return None, municipality
+
+
+def _whole(written: str) -> str | None:
+    """El municipio cuyo nombre oficial es ``written`` entero, también sin la ñ o sin tildes."""
+    listed = municipios_oficiales(written)
+    if len(listed) == 1 and (
+        clave_municipio(listed[0]) == clave_municipio(written) or plain(listed[0]) == plain(written)
+    ):
+        return listed[0]
+    return None
 
 
 def _named_in_index(cfg: dict, prov: str | None, name: str) -> list[tuple[str, str]]:
@@ -441,8 +458,13 @@ def _named_in_index(cfg: dict, prov: str | None, name: str) -> list[tuple[str, s
 
 
 def _spelled(written: str, official: str) -> str:
-    """El del anuncio si es el oficial salvo tildes o signos; si no, el oficial."""
-    return written if plain(written) == plain(official) else official
+    """El del anuncio si es el oficial salvo tildes o signos; si no, el oficial.
+
+    El nomenclátor se filtra por la palabra más larga del nombre: vale el que separa más
+    («Río-Tinto» sirve también para «Riotinto»), no el que junta («VelezMalaga»).
+    """
+    w, o = plain(written).split(), plain(official).split()
+    return written if "".join(w) == "".join(o) and len(w) >= len(o) else official
 
 
 def _ambiguous(written: str, options: list[str]) -> tuple[None, str]:
@@ -489,11 +511,16 @@ def download_municipality(cfg: dict, code: str) -> Path | None:
 
 @lru_cache(maxsize=4)
 def _load(path: str, code: str) -> Municipality:
-    with zipfile.ZipFile(path) as z:
-        name = next((n for n in z.namelist() if n.endswith("cadastralparcel.gml")), None)
-        if not name:
-            raise zipfile.BadZipFile("sin las parcelas")
-        zone, parcels = parse_gml(z.read(name).decode("utf-8", errors="replace"))
+    data = Path(path).read_bytes()  # si falla el disco, no es que el zip esté roto
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            name = next((n for n in z.namelist() if n.endswith("cadastralparcel.gml")), None)
+            if not name:
+                raise zipfile.BadZipFile("sin las parcelas")
+            text = z.read(name).decode("utf-8", errors="replace")
+    except Exception as e:  # noqa: BLE001 — un byte cambiado da también OSError o RuntimeError
+        raise zipfile.BadZipFile(str(e) or type(e).__name__) from e
+    zone, parcels = parse_gml(text)
     return Municipality(code, zone, parcels)
 
 
@@ -508,8 +535,7 @@ def municipality_parcels(cfg: dict, code: str) -> Municipality | None:
             return None
         try:
             return _load(str(path), code)
-        except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError,
-                UnicodeDecodeError) as e:  # fmt: skip
+        except zipfile.BadZipFile as e:
             log.warning("El zip del municipio %s está roto (%s): se borra", code, e)
             path.unlink(missing_ok=True)
     return None

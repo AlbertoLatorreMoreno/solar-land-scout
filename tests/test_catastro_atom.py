@@ -319,3 +319,130 @@ def test_un_nucleo_de_dos_municipios_los_dice(cfg, monkeypatch):
     _indice_oficial(monkeypatch)
     monkeypatch.setattr(atom, "settlement_municipalities", lambda *a: {"Ronda", "Mijas"})
     assert atom.resolve_municipality(cfg, "Málaga", "La Estación") == (None, "Mijas / Ronda")
+
+
+# Los de la gerencia de Jerez, que el ATOM de Cádiz no trae.
+GERENCIA_JEREZ = {
+    "ALGAR", "ARCOS DE LA FRONTERA", "BORNOS", "ESPERA", "JEREZ DE LA FRONTERA",
+    "PRADO DEL REY", "SAN JOSE DEL VALLE", "VILLAMARTIN",
+}  # fmt: skip
+
+
+def _indice_incompleto(monkeypatch, *, sin=(), caidas=()) -> dict[str, str]:
+    """El índice oficial sin los municipios ``sin`` ni las provincias ``caidas``."""
+    names = _indice_oficial(monkeypatch)
+    whole = atom.atom_municipalities
+    monkeypatch.setattr(
+        atom,
+        "atom_municipalities",
+        lambda cfg, p: (
+            {}
+            if p in caidas
+            else {c: m for c, m in whole(cfg, p).items() if m["nombre"] not in sin}
+        ),
+    )
+    return names
+
+
+@pytest.mark.parametrize("province", ["Cádiz", ""])
+def test_un_municipio_que_no_esta_en_el_indice_sigue_contando(cfg, monkeypatch, province):
+    _indice_incompleto(monkeypatch, sin=GERENCIA_JEREZ)
+    homes = {"Jerez de la Frontera", "Medina Sidonia"}
+    monkeypatch.setattr(atom, "settlement_municipalities", lambda *a: homes)
+    assert atom.resolve_municipality(cfg, province, "Los Olivillos") == (
+        None,
+        "Jerez de la Frontera / Medina Sidonia",
+    )
+
+
+def test_con_un_indice_caido_no_se_elige_el_municipio_que_queda(cfg, monkeypatch):
+    _indice_incompleto(monkeypatch, caidas=("29",))
+    monkeypatch.setattr(atom, "settlement_municipalities", lambda *a: {"Ronda", "Baena"})
+    assert atom.resolve_municipality(cfg, "", "Los Olivillos") == (None, "Baena / Ronda")
+
+
+def test_la_provincia_separa_dos_nucleos_iguales(cfg, monkeypatch):
+    names = _indice_incompleto(monkeypatch, sin=GERENCIA_JEREZ)
+    homes = {"Jerez de la Frontera", "Ronda"}
+    monkeypatch.setattr(atom, "settlement_municipalities", lambda *a: homes)
+    code, town = atom.resolve_municipality(cfg, "Málaga", "Los Olivillos")
+    assert (names[code], town) == ("RONDA", "Ronda")
+    assert atom.resolve_municipality(cfg, "Cádiz", "Los Olivillos") == (None, "Los Olivillos")
+
+
+def test_el_municipio_de_un_nucleo_se_busca_por_la_lista_oficial(cfg, monkeypatch):
+    names = _indice_oficial(monkeypatch)
+    monkeypatch.setattr(atom, "settlement_municipalities", lambda *a: {"Los Blázquez", ""})
+    code, town = atom.resolve_municipality(cfg, "Córdoba", "Los Olivillos")
+    assert (names[code], town) == ("BLAZQUEZ", "Los Blázquez")
+
+
+@pytest.mark.parametrize(
+    ("written", "options"),
+    [
+        ("Ronda / Arriate", "ARRIATE / RONDA"),
+        ("Alhaurín el Grande / Coín", "ALHAURIN EL GRANDE / COIN"),
+    ],
+)
+def test_dos_municipios_enteros_con_barra_no_se_eligen(cfg, monkeypatch, written, options):
+    _indice_oficial(monkeypatch)
+    assert atom.resolve_municipality(cfg, "Málaga", written) == (None, options)
+
+
+@pytest.mark.parametrize("written", ["Ronda / Málaga", "Málaga / Ronda", "El Chorro / Ronda"])
+def test_con_barra_la_provincia_y_el_paraje_no_son_otra_opcion(cfg, monkeypatch, written):
+    names = _indice_oficial(monkeypatch)
+    assert names[atom.find_municipality(cfg, "Málaga", written)] == "RONDA"
+
+
+@pytest.mark.parametrize(
+    ("province", "written", "town"),
+    [
+        # El nomenclátor se filtra por la palabra más larga: «RIOTINTO» no está en «Río-Tinto».
+        ("Huelva", "La Granada de Río-Tinto", "La Granada de Río-Tinto"),
+        ("Málaga", "VelezMalaga", "VELEZ MALAGA"),
+    ],
+)
+def test_el_nombre_devuelto_sirve_para_el_nomenclator(cfg, monkeypatch, province, written, town):
+    _indice_oficial(monkeypatch)
+    code, said = atom.resolve_municipality(cfg, province, written)
+    assert code and said == town
+
+
+def test_un_byte_cambiado_en_las_cabeceras_no_deja_el_municipio_roto(cfg, monkeypatch):
+    good = _zip(_parcel("41016A00400056", X, Y, X + 100, Y + 50))
+    _servidor(monkeypatch, good)
+    path = atom._zip_path(cfg, "41016")
+    failed = {}
+    # Las dos cabeceras y el directorio; a los datos ya los guarda el CRC.
+    for i in [*range(good.find(b"<")), *range(good.find(b"PK\x01\x02"), len(good))]:
+        for flip in (0x01, 0x80, 0xFF):
+            path.write_bytes(good[:i] + bytes([good[i] ^ flip]) + good[i + 1 :])
+            atom._load.cache_clear()
+            try:
+                if atom.municipality_parcels(cfg, "41016") is None:
+                    failed[(i, flip)] = "sin parcelas"
+            except Exception as e:  # noqa: BLE001
+                failed[(i, flip)] = type(e).__name__
+    assert not failed, f"{len(failed)} fallan, p. ej. {list(failed.items())[:5]}"
+
+
+def test_un_fallo_al_leer_el_disco_no_borra_el_zip(cfg, monkeypatch):
+    asked = _servidor(monkeypatch, _zip())
+    atom._zip_path(cfg, "41016").write_bytes(_zip())
+    atom._load.cache_clear()
+
+    def busy(self):
+        raise PermissionError("en uso")
+
+    monkeypatch.setattr(Path, "read_bytes", busy)
+    with pytest.raises(PermissionError):
+        atom.municipality_parcels(cfg, "41016")
+    assert asked == [] and _saved(cfg) == [NAME]
+
+
+def test_el_nucleo_de_el_pinar_no_duda_con_pinar_con_enye(cfg, monkeypatch):
+    names = _indice_oficial(monkeypatch)
+    monkeypatch.setattr(atom, "settlement_municipalities", lambda *a: {"El Pinar"})
+    code, town = atom.resolve_municipality(cfg, "Granada", "Pinos del Valle")
+    assert (names.get(code), town) == ("EL PINAR", "El Pinar")
