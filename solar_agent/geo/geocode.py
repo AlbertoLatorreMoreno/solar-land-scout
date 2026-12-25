@@ -369,15 +369,24 @@ def overpass_place(
 
 
 def geocode(
-    cfg: dict, title: str, muni: str, description: str = "", province: str = DEFAULT_PROVINCE
+    cfg: dict,
+    title: str,
+    muni: str,
+    description: str = "",
+    province: str = DEFAULT_PROVINCE,
+    places: list[str] | None = None,
 ) -> tuple[float | None, float | None, str]:
     """Coordenadas aproximadas de un anuncio: ``(lat, lon, nivel)``.
 
     ``nivel`` es ``"paraje"`` (se encontró el topónimo dentro del municipio),
     ``"municipio"`` (centro del municipio) o ``"?"`` (no se pudo geocodificar).
+
+    ``places`` son topónimos ya extraídos: si se dan, solo se consultan esos.
+    Es lo que hay que usar con textos registrales, donde cualquier otro grupo de
+    palabras puede ser el nombre de una persona.
     """
     anchor = nominatim_search(cfg, f"{muni}, {province}, España") if muni else None
-    candidates = topo_candidates(title, description, muni)
+    candidates = topo_candidates(title, description, muni) if places is None else places
 
     def plausible(pt: tuple[float, float] | None) -> bool:
         return bool(

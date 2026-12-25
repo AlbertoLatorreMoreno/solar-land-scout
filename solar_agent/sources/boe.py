@@ -6,7 +6,7 @@ terrenos (a menudo baratos) que trae algo que los portales casi nunca dan: la
 **referencia catastral**, con la que el agente localiza la parcela real.
 
 Flujo: búsqueda de inmuebles en subasta de una provincia → detalle de cada
-subasta que parezca suelo (pestañas «información general» y «bienes») →
+finca rústica o que parezca suelo (pestañas «información general» y «bienes») →
 geocodificación por localidad/paraje → :class:`~solar_agent.models.Parcel`.
 
 Uso responsable: volumen bajo (por defecto 12 fichas), pausas entre
@@ -25,7 +25,8 @@ from ..geo.cache import get_json, put_json
 from ..geo.geocode import geocode
 from ..geo.geolocate import cadastral_ref_details, cadastral_ref_to_coords, normalize_ref
 from ..models import PRECISION_APPROX, PRECISION_EXACT, Parcel
-from ..textparse import surface_m2_from_text
+from ..pii import redact
+from ..textparse import surface_m2_from_text, toponyms_from_text
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +44,9 @@ PROVINCES = {
     "sevilla": ("41", "Sevilla"),
 }
 
+# Subtipo «Finca rústica» del buscador del BOE.
+RUSTIC_SUBTYPE = "507"
+
 # Palabras que indican que el bien subastado es suelo. Ojo: «finca» sola NO
 # vale («FINCA REGISTRAL nº…» se usa también para pisos y locales).
 _LAND_RE = re.compile(
@@ -57,6 +61,8 @@ _BUILT_RE = re.compile(
     re.I,
 )
 _RUSTIC_RE = re.compile(r"\br[úu]stic", re.I)
+# «SUBASTA SUB-JA-2026-000001 (9 lotes)» en los resultados del buscador.
+_LOTS_RE = re.compile(r"\((\d+) lotes\)", re.I)
 
 
 # ── Parseo (funciones puras, testeables sin red) ────────────────────
@@ -130,40 +136,82 @@ def looks_like_land(text: str) -> bool:
     return bool(rustic) and rustic.start() < built.start()
 
 
-def parse_detail(html: str) -> dict:
-    """Extrae valor, localidad, descripción, RC y superficie de una ficha."""
+def _cell(s: str) -> str:
+    s = re.sub(r"<br\s*/?>", " ", s, flags=re.I)
+    return " ".join(htmllib.unescape(re.sub(r"<[^>]+>", " ", s)).split())
+
+
+def parse_goods(html: str) -> list[dict]:
+    """Bienes de la pestaña «Bienes»: categoría oficial y campos de su tabla.
+
+    Cada bien es un ``<h4>Bien 1 - Inmueble (Finca rústica)</h4>`` seguido de una
+    tabla ``<th>campo</th><td>valor</td>``.
+    """
+    out = []
+    for m in re.finditer(r"<h4>\s*(Bien\s+\d+\s*-\s*[^<]+)</h4>(.*?)</table>", html, re.S):
+        head = _cell(m.group(1))
+        cat = re.search(r"\(([^)]+)\)\s*$", head)
+        fields = {
+            _cell(k): _cell(v)
+            for k, v in re.findall(r"<th>(.*?)</th>\s*<td>(.*?)</td>", m.group(2), re.S)
+        }
+        out.append({"category": cat.group(1) if cat else head, "fields": fields})
+    return out
+
+
+def lot_field(fields: dict, name: str) -> str:
+    """Valor del primer campo cuyo nombre empieza por ``name`` («» si no hay)."""
+    return next((v for k, v in fields.items() if k.lower().startswith(name.lower())), "")
+
+
+def parse_value(html: str) -> int | None:
+    """Valor de la subasta (o, si falta, la tasación) de «Información general»."""
     plain = _plain(html)
-    d: dict = {}
-    m = re.search(r"Valor [Ss]ubasta\s*([\d.,]+)\s*€", plain) or re.search(
-        r"Valor de tasaci[óo]n\s*([\d.,]+)\s*€", plain, re.I
+    m = re.search(r"Valor subasta\s*([\d.,]+)\s*€", plain, re.I) or re.search(
+        r"(?:Valor de )?tasaci[óo]n\s*([\d.,]+)\s*€", plain, re.I
     )
-    if m:
-        d["valor"] = parse_eur(m.group(1))
-    m = re.search(r"Localidad\s+([A-ZÁÉÍÓÚÑa-záéíóúñ .'()-]+?)\s+Provincia", plain)
-    if not m:
-        m = re.search(r"\b\d{5}\s*-?\s*([A-ZÁÉÍÓÚÑ .'-]{3,40}?)\s*\(", plain)
-    if m:
-        d["localidad"] = m.group(1).strip().title()
-    m = re.search(r"Referencia catastral\s*([0-9A-Z]{14,20})", plain, re.I)
-    if m:
-        d["ref_catastral"] = m.group(1)
-    # La descripción útil es la del bien («Datos del bien subastado … Descripción
-    # …»); antes hay avisos legales que también contienen la palabra.
-    m = re.search(
-        r"Datos del bien subastado.*?Descripci[óo]n\s*(.{30,600}?)"
-        r"(?:IDUFIR|Referencia catastral|Direcci[óo]n|Localidad|Ver cartograf|$)",
-        plain,
-        re.I,
-    ) or re.search(
-        r"Descripci[óo]n\s*(.{30,600}?)(?:Direcci[óo]n|Localidad|Ver cartograf)", plain, re.I
+    return parse_eur(m.group(1)) if m else None
+
+
+def parse_detail(html: str) -> dict:
+    """Localidad, descripción, RC y superficie del bien que interesa.
+
+    Entre varios bienes elige el primero que el BOE clasifica como finca
+    rústica; si no hay ninguno, el primero cuyo texto describe suelo. ``tipo``
+    es «terreno» solo en esos dos casos. Sin tabla de bienes devuelve ``{}``.
+
+    La descripción sale ya **anonimizada**: el texto original no se guarda.
+    """
+    goods = parse_goods(html)
+    if not goods:
+        return {}
+    rustic = [g for g in goods if _RUSTIC_RE.search(g["category"])]
+    land = rustic or [g for g in goods if looks_like_land(lot_field(g["fields"], "Descripci"))]
+    fields = (land or goods)[0]["fields"]
+    raw = lot_field(fields, "Descripci")
+    ref = re.match(
+        r"[0-9A-Z]{14,20}", re.sub(r"[\s.\-/]+", "", lot_field(fields, "Referencia cat"))
     )
-    if m:
-        d["descripcion"] = m.group(1).strip()
-    if looks_like_land(d.get("descripcion") or plain[:4000]):
-        d["tipo"] = "terreno"
-    size = surface_m2_from_text(d.get("descripcion", "")) or surface_m2_from_text(plain[:4000])
-    d["size_m2"] = int(size) if size else None
-    return d
+    size = surface_m2_from_text(raw) or surface_m2_from_text(
+        lot_field(fields, "Información adicional")
+    )
+    return {
+        "tipo": "terreno" if land else "",
+        "rustica": bool(rustic),
+        "localidad": lot_field(fields, "Localidad").title(),
+        "ref_catastral": ref.group() if ref else "",
+        "descripcion": redact(raw),
+        "size_m2": int(size) if size else None,
+    }
+
+
+def place_names(description: str) -> list[str]:
+    """Lo único del texto registral que se consulta en servicios externos.
+
+    Solo lo que el texto presenta como lugar («paraje…», «al sitio de…»), y sin
+    marcas de anonimizado: el anonimizador no reconoce todos los nombres.
+    """
+    return [p for p in toponyms_from_text(description, limit=6) if "[" not in p and "]" not in p]
 
 
 # ── Descarga ────────────────────────────────────────────────────────
@@ -176,8 +224,30 @@ def _get(session, url: str, params: dict | None = None, pause: float = 1.2) -> s
     return r.text
 
 
+def _search(session, base: str, province_code: str, subtype: str = "") -> list[tuple[str, str]]:
+    """Subastas de inmuebles en curso de una provincia, de un subtipo o de todos."""
+    params = {
+        "campo[2]": "SUBASTA.ESTADO.CODIGO",
+        "dato[2]": "EJ",  # celebrándose
+        "campo[3]": "BIEN.TIPO",
+        "dato[3]": "I",  # inmuebles
+        "campo[8]": "BIEN.COD_PROVINCIA",
+        "dato[8]": province_code,
+        "page_hits": "500",
+        "accion": "Buscar",
+    }
+    if subtype:
+        params.update({"campo[4]": "BIEN.SUBTIPO", "dato[4]": subtype})
+    return parse_search(_get(session, base + "subastas_ava.php", params))
+
+
 def fetch_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) -> list[dict]:
     """Subastas de suelo en curso en una provincia andaluza (cacheado 1 día).
+
+    Entran las que el BOE clasifica como «Finca rústica» y las que lo parecen
+    por su texto: ninguna de las dos señales basta sola. Lo que se queda fuera
+    se dice en la consola, y una lista a la que le falta alguna ficha por un
+    fallo no se guarda.
 
     Devuelve dicts con las columnas del CSV del clasificador (sin coordenadas:
     se geocodifican después por localidad).
@@ -185,59 +255,77 @@ def fetch_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) -
     if province not in PROVINCES:
         raise ValueError(f"Provincia desconocida: {province!r}. Opciones: {', '.join(PROVINCES)}")
     code, name = PROVINCES[province]
-    key = f"boe_subastas:v1:{province}:{max_details}"
+    # v2: descripción anonimizada. La v1 la guardaba tal cual: no se reutiliza.
+    key = f"boe_subastas:v2:{province}:{max_details}"
     cached = get_json(cfg, key, ttl_days=1)
     if cached:  # una lista vacía no se da por buena
         return cached
 
     base = cfg["apis"].get("boe_subastas_base", DEFAULT_BASE)
     session = get_session(cfg)
-    params = {
-        "campo[2]": "SUBASTA.ESTADO.CODIGO",
-        "dato[2]": "EJ",  # celebrándose
-        "campo[3]": "BIEN.TIPO",
-        "dato[3]": "I",  # inmuebles
-        "campo[8]": "BIEN.COD_PROVINCIA",
-        "dato[8]": code,
-        "page_hits": "50",
-        "accion": "Buscar",
-    }
-    results = parse_search(_get(session, base + "subastas_ava.php", params, pause=0))
-    log.info("BOE: %d subastas de inmuebles en %s", len(results), name)
+    rustic = dict(_search(session, base, code, RUSTIC_SUBTYPE))
+    everything = {**rustic, **dict(_search(session, base, code))}
+    # Primero las rústicas oficiales, para que el tope de fichas no las deje fuera.
+    picks = list(rustic) + [
+        ref for ref, ctx in everything.items() if ref not in rustic and looks_like_land(ctx)
+    ]
+    log.info(
+        "BOE: %d subastas de inmuebles en %s: %d con finca rústica según el BOE, %d más que "
+        "parecen suelo por su texto y %d que no lo parecen y se omiten",
+        len(everything),
+        name,
+        len(rustic),
+        len(picks) - len(rustic),
+        len(everything) - len(picks),
+    )
 
     out: list[dict] = []
-    for ref, ctx in results:
+    failed = 0
+    for n, ref in enumerate(picks):
         if len(out) >= max_details:
+            log.warning(
+                "BOE: quedan %d subastas sin mirar por el tope de %d (--max-subastas)",
+                len(picks) - n,
+                max_details,
+            )
             break
-        if ctx and not looks_like_land(ctx):
-            continue
         url = f"{base}detalleSubasta.php?idSub={ref}"
         try:
-            # ver=1: información general; ver=3: bienes (localidad, RC, descripción)
-            det = parse_detail(_get(session, url + "&ver=1"))
-            for k, v in parse_detail(_get(session, url + "&ver=3")).items():
-                if v and not det.get(k):
-                    det[k] = v
+            # ver=1: información general (valor); ver=3: bienes (todo lo demás)
+            value = parse_value(_get(session, url + "&ver=1"))
+            det = parse_detail(_get(session, url + "&ver=3"))
         except Exception as e:  # noqa: BLE001
-            log.debug("BOE detalle %s: %s", ref, e)
+            log.warning("BOE: no se pudo leer la ficha %s (%s)", ref, e)
+            failed += 1
             continue
-        if det.get("tipo") != "terreno":
+        if not det:
+            log.warning("BOE: la ficha %s no trae la tabla de bienes; se omite: %s", ref, url)
+            failed += 1
             continue
-        loc = det.get("localidad", "")
+        if ref in rustic and not det["rustica"]:
+            # La finca rústica va en otro lote y la ficha solo enseña el primero.
+            log.warning("BOE: %s tiene una finca rústica en otro lote; mírala en %s", ref, url)
+        if det["tipo"] != "terreno":
+            log.info("BOE: la ficha de %s no describe suelo; se omite", ref)
+            continue
+        lots = _LOTS_RE.search(everything[ref])
+        if lots:
+            log.warning("BOE: %s tiene %s lotes y solo se evalúa uno: %s", ref, lots.group(1), url)
+        loc = det["localidad"]
         out.append(
             {
                 "id": f"boe-{ref}",
                 "title": f"Subasta de terreno en {loc or name} ({ref})",
-                "size_m2": det.get("size_m2"),
-                "price_eur": det.get("valor"),
+                "size_m2": det["size_m2"],
+                "price_eur": value,
                 "municipality": loc,
                 "url": url,
-                "descripcion": det.get("descripcion", ""),
-                "ref_catastral": det.get("ref_catastral", ""),
+                "descripcion": det["descripcion"],
+                "ref_catastral": det["ref_catastral"],
                 "source": "subastas-boe",
             }
         )
-    if out:
+    if out and not failed:
         put_json(cfg, key, out)
     return out
 
@@ -269,7 +357,11 @@ def load_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) ->
             size = det["surface_m2"] or size
         if lat is None:
             lat, lon, level = geocode(
-                cfg, row["title"], row["municipality"], row["descripcion"], province=name
+                cfg,
+                row["title"],
+                row["municipality"],
+                province=name,
+                places=place_names(row["descripcion"]),
             )
             if lat is None:
                 log.warning(

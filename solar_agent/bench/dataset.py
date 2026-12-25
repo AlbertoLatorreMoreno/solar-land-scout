@@ -19,7 +19,6 @@ Uso: ``solar-bench build --per-province 15 --other 6``.
 
 from __future__ import annotations
 
-import html as htmllib
 import json
 import logging
 import random
@@ -32,13 +31,12 @@ from ..agents import Listing
 from ..geo import get_session
 from ..geo.geolocate import cadastral_ref_details, cadastral_ref_to_coords, normalize_ref
 from ..pii import contains_pii, redact
-from ..sources.boe import PROVINCES, parse_search
+from ..sources.boe import PROVINCES, RUSTIC_SUBTYPE, lot_field, parse_goods, parse_search
 
 log = logging.getLogger(__name__)
 
 BOE = "https://subastas.boe.es/"
-# Subtipos de inmueble del buscador del BOE.
-RUSTIC = "507"
+# Otros subtipos de inmueble del buscador del BOE.
 OTHER_SUBTYPES = {"501": "Vivienda", "506": "Solar", "505": "Nave industrial", "502": "Local"}
 
 
@@ -74,31 +72,10 @@ def save_cases(path: str | Path, cases: list[Case]) -> None:
 # ── Parseo de la ficha de un lote (funciones puras) ──────────────────
 
 
-def _cell(s: str) -> str:
-    s = re.sub(r"<br\s*/?>", " ", s, flags=re.I)
-    return " ".join(htmllib.unescape(re.sub(r"<[^>]+>", " ", s)).split())
-
-
 def parse_lot(page: str) -> dict | None:
     """Primer lote de la pestaña «Bienes»: categoría y campos de la tabla."""
-    m = re.search(r"<h4>\s*(Bien\s+\d+\s*-\s*[^<]+)</h4>(.*?)</table>", page, re.S)
-    if not m:
-        return None
-    head = _cell(m.group(1))
-    cat = re.search(r"\(([^)]+)\)\s*$", head)
-    fields = {
-        _cell(k): _cell(v)
-        for k, v in re.findall(r"<th>(.*?)</th>\s*<td>(.*?)</td>", m.group(2), re.S)
-    }
-    return {"category": cat.group(1) if cat else head, "fields": fields}
-
-
-def _field(fields: dict, *names: str) -> str:
-    for want in names:
-        for k, v in fields.items():
-            if k.lower().startswith(want.lower()):
-                return v
-    return ""
+    goods = parse_goods(page)
+    return goods[0] if goods else None
 
 
 def _squash(s: str) -> str:
@@ -117,7 +94,7 @@ def polpar_in_text(text: str, pol: str, par: str) -> bool:
 
 def make_case(auction_id: str, lot: dict, province_name: str, cfg: dict) -> Case | None:
     fields = lot["fields"]
-    raw = _field(fields, "Descripci")
+    raw = lot_field(fields, "Descripci")
     if len(raw) < 30:
         return None
     text = redact(raw)
@@ -125,9 +102,9 @@ def make_case(auction_id: str, lot: dict, province_name: str, cfg: dict) -> Case
         log.warning("Caso %s descartado: quedan datos personales tras anonimizar", auction_id)
         return None
     category = lot["category"]
-    municipality = _field(fields, "Localidad")
-    province = _field(fields, "Provincia") or province_name
-    struct_rc = normalize_ref(_field(fields, "Referencia catastral"))
+    municipality = lot_field(fields, "Localidad")
+    province = lot_field(fields, "Provincia") or province_name
+    struct_rc = normalize_ref(lot_field(fields, "Referencia catastral"))
 
     gold: dict = {"is_rustic": None, "surface_m2": None, "ref_catastral": None}
     prov: dict = {}
@@ -226,7 +203,7 @@ def build_boe_dataset(
         code, name = PROVINCES[key]
         picks: list[str] = []
         try:
-            rustic_ids = [i for i in _search(session, code, RUSTIC, pause) if i not in seen]
+            rustic_ids = [i for i in _search(session, code, RUSTIC_SUBTYPE, pause) if i not in seen]
             picks += rng.sample(rustic_ids, min(per_province, len(rustic_ids)))
             pool: list[str] = []
             for sub in OTHER_SUBTYPES if other else ():

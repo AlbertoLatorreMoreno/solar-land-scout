@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+Three faults in `--source boe`, found in a review and checked against the live portal:
+
+- **Fixed: registry texts were cached with personal data in them.** The description now goes
+  through the redactor as soon as it is read, before the disk cache. The place-name lookups
+  (Nominatim, Overpass) used to get any run of words from it, neighbours' names included; now
+  they get only what the text introduces as a place ("paraje…", "al sitio de…"). The redactor
+  is still a heuristic, so some names may remain in the cached text. Lists cached by earlier
+  versions are not reused; delete `.cache/` to remove them.
+- **Fixed: about one rustic property in five was skipped without a word.** Land was recognised
+  by words such as "rústica" or "olivar", which many registry texts never use. The BOE's own
+  category now counts too: 176 of those 176 lots are kept, up from 144. The console says how
+  many auctions are left out and why, and warns about unread lots and about pages that fail
+  (an incomplete list is not cached).
+- **Fixed: long descriptions were lost or cut.** Fields are read from the page's table instead
+  of being guessed from its text: 14 of those 176 descriptions were lost and 8 cut, now none.
+
 ## 2.3.0 — December 2026 · criteria tested against real plants
 
 - **The scoring, tested against reality** ([docs/CALIBRATION.md](docs/CALIBRATION.md),
