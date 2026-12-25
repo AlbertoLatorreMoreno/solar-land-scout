@@ -6,9 +6,11 @@ from __future__ import annotations
 import logging
 import math
 import time
+from urllib.parse import urlsplit
 
 import requests
 from requests.adapters import HTTPAdapter
+from urllib3.exceptions import MaxRetryError, ResponseError
 
 try:  # urllib3 >= 1.26
     from urllib3.util.retry import Retry
@@ -37,9 +39,45 @@ _MIRROR_OK: set[str] = set()
 # la ejecución para no esperar ``overpass_timeout_s`` en cada consulta.
 _MIRROR_DEAD: set[str] = set()
 
+# Tope de lo que se espera, sumado, entre los reintentos de una misma petición.
+_MAX_WAIT_S = 30
+# Servidores de los que ya se ha avisado que pasaban el tope.
+_SLOW_HOSTS: set[str] = set()
+
 
 class OverpassError(RuntimeError):
     """Overpass devolvió un error (también los que llegan con HTTP 200)."""
+
+
+class _CappedRetry(Retry):
+    """``Retry`` con tope de espera: urllib3 obedece cualquier ``Retry-After`` (hasta 6 h).
+
+    La espera que no cabe en lo que queda ni se hace ni se reintenta: la petición acaba
+    como si se hubieran agotado los reintentos.
+    """
+
+    waited = 0.0
+
+    def increment(
+        self, method=None, url=None, response=None, error=None, _pool=None, _stacktrace=None
+    ):
+        following = super().increment(method, url, response, error, _pool, _stacktrace)
+        asked = following.get_retry_after(response) if response else None
+        wait = asked or following.get_backoff_time()  # lo que va a dormir ``sleep``
+        if self.waited + wait <= _MAX_WAIT_S:
+            following.waited = self.waited + wait
+            return following
+        host = urlsplit(url or "").hostname or getattr(_pool, "host", "")
+        if host not in _SLOW_HOSTS:
+            _SLOW_HOSTS.add(host)
+            log.warning(
+                "%s: entre reintentos no se esperan más de %d s en total y el siguiente pedía "
+                "%s: la petición se da por fallada.",
+                host,
+                _MAX_WAIT_S,
+                f"Retry-After: {response.headers['Retry-After']}" if asked else f"{wait:.0f} s",
+            )
+        raise MaxRetryError(_pool, url, error or ResponseError("espera por encima del tope"))
 
 
 def get_session(cfg: dict) -> requests.Session:
@@ -52,7 +90,7 @@ def get_session(cfg: dict) -> requests.Session:
     # Solo se reintentan los GET a nivel de transporte. Los POST son las
     # consultas Overpass, que ya rotan de espejo a nivel superior: reintentarlas
     # aquí duplicaba cada timeout (25 s → 50 s por intento).
-    retry = Retry(
+    retry = _CappedRetry(
         total=3,
         connect=3,
         read=1,
