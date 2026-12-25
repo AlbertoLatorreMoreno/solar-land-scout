@@ -5,6 +5,8 @@ from __future__ import annotations
 import csv
 import json
 import logging
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -21,6 +23,11 @@ uno,Finca inventada uno,37.10,-4.50,80000,90000,Antequera,exacta
 dos,Finca inventada dos,37.30,-4.70,150000,120000,Mollina,aproximada
 tres,Finca inventada tres,36.90,-4.90,40000,50000,Teba,exacta
 """
+
+
+# Fallos conocidos del mapa: se arreglan en webapp/, fuera de los ficheros de T10. No es
+# estricto para que quien lo arregle no tenga que tocar este fichero.
+_PENDIENTE = pytest.mark.xfail(reason="el mapa aún no distingue la parcela sin analizar")
 
 
 def _run(tmp_path, monkeypatch, broken: set, error: Exception | None = None) -> Path:
@@ -152,3 +159,36 @@ def test_el_csv_deja_como_estaban_los_numeros_negativos_y_los_textos_normales(tm
     title = "Finca a 3 km - regadío; 2 ha (ref=7)"
     row = _csv_of(tmp_path, title=title, lon=-4.5, lat=-0.5)
     assert (row["title"], row["lat"], row["lon"]) == (title, "-0.5", "-4.5")
+
+
+@_PENDIENTE
+def test_la_parcela_sin_analizar_no_tapa_un_analisis_bueno_anterior(
+    tmp_path, monkeypatch, fake_geo
+):
+    out = _run(tmp_path, monkeypatch, set())
+    good = _json(out)["dos"]
+    (out / "results.json").rename(out / "results_antes.json")
+    _run(tmp_path, monkeypatch, {"dos"})  # segunda pasada: «dos» falla
+    merged = build_data.load_results([str(out / "results*.json")])
+    dos = next(r for r in merged if r["parcel"]["id"] == "dos")
+    assert (dos["verdict"], dos["overall_score"]) == (good["verdict"], good["overall_score"])
+
+
+@_PENDIENTE
+@pytest.mark.skipif(not shutil.which("node"), reason="hace falta node")
+def test_la_cabecera_del_mapa_no_cuenta_la_parcela_sin_analizar_como_un_cero(tmp_path):
+    app = (Path(build_data.HERE) / "js" / "app.js").read_text(encoding="utf-8")
+    header = app.split("Cabecera: estadísticas ───────── */")[1].split("/* ───────── Mapa")[0]
+    props = [{"verdict": "VIABLE", "score": 96.5}, {"verdict": "SIN ANALIZAR", "score": None}]
+    script = tmp_path / "cabecera.js"
+    script.write_text(
+        "const el = {}; const document = { getElementById: () => el };\n"
+        "const fmtNum = (v) => String(Math.round(v));\n"
+        f"const PROPS = {json.dumps(props)};\n{header}\n"
+        "process.stdout.write(el.innerHTML);\n",
+        encoding="utf-8",
+    )
+    html = subprocess.run(
+        ["node", str(script)], capture_output=True, encoding="utf-8", check=True
+    ).stdout
+    assert "<b>97</b><span>score medio</span>" in html  # 96,5 redondeado, no la media con un 0
