@@ -19,9 +19,12 @@ from __future__ import annotations
 import io
 import logging
 import math
+import os
 import re
+import threading
 import time
 import zipfile
+import zlib
 from collections import defaultdict
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -31,6 +34,7 @@ import requests
 
 from . import get_session
 from .cache import get_json, put_json
+from .municipios import PROVINCIA, clave_municipio, municipios_oficiales
 from .nomenclator import bare, plain, settlement_municipalities
 
 log = logging.getLogger(__name__)
@@ -379,59 +383,72 @@ def find_municipality(cfg: dict, province: str, municipality: str) -> str | None
 def resolve_municipality(cfg: dict, province: str, municipality: str) -> tuple[str | None, str]:
     """``(código, nombre)`` del municipio de un anuncio.
 
+    El nombre que se devuelve es el oficial (o el del anuncio, si solo cambian tildes o
+    signos): con él se busca después en el nomenclátor. Deciden los nombres enteros y la
+    lista oficial, nunca el parecido de letras. Sin provincia, solo vale el nombre entero.
+
     Si lo que da el anuncio es un núcleo («Castell de Ferro»), los de su municipio
-    (Gualchos), siempre que en la provincia solo haya uno con ese núcleo. Si no se
-    encuentra, ``(None, el mismo nombre)``.
+    (Gualchos). Si puede ser varios municipios, no se elige: ``(None, "UNO / OTRO")``. Si
+    no se encuentra, ``(None, el mismo nombre)``.
     """
-    code = _code_by_name(cfg, province, municipality)
-    if code or not municipality:
-        return code, municipality
+    if not municipality:
+        return None, municipality
+    prov = province_code(province)
+    # El nombre entero, como lo escribe el índice, gana siempre.
+    found = _named_in_index(cfg, prov, municipality)
+    if len(found) == 1:
+        code, name = found[0]
+        return code, _spelled(municipality, name)
+    listed = municipios_oficiales(municipality)
+    options = [m for m in listed if not prov or PROVINCE_CODES[PROVINCIA[m]] == prov]
+    if len(options) > 1:
+        return _ambiguous(municipality, options)
+    # ¿Es un nombre oficial entero? También escrito sin la ñ o sin tildes.
+    whole = len(listed) == 1 and (
+        clave_municipio(listed[0]) == clave_municipio(municipality)
+        or plain(listed[0]) == plain(municipality)
+    )
+    if options and (prov or whole):
+        found = _named_in_index(cfg, prov, options[0])
+        if len(found) == 1:
+            return found[0][0], _spelled(municipality, options[0])
+        return None, municipality
+    if whole:  # de otra provincia: no es un núcleo de esta
+        return None, municipality
     homes = {bare(m): m for m in settlement_municipalities(cfg, municipality)}
     if not homes:
         return None, municipality
-    prov = province_code(province)
     found = [
         (code, homes[bare(m["nombre"])])
         for p in ([prov] if prov else PROVINCE_CODES.values())
         for code, m in atom_municipalities(cfg, p).items()
         if bare(m["nombre"]) in homes
     ]
-    return found[0] if len(found) == 1 else (None, municipality)
+    if len(found) > 1:
+        return _ambiguous(municipality, [name for _, name in found])
+    return found[0] if found else (None, municipality)
 
 
-def _code_by_name(cfg: dict, province: str, municipality: str) -> str | None:
-    """Código de un municipio por su nombre, tolerando variantes.
+def _named_in_index(cfg: dict, prov: str | None, name: str) -> list[tuple[str, str]]:
+    """``[(código, nombre)]`` de los municipios del índice que se llaman así, enteros."""
+    key = clave_municipio(name)
+    return [
+        (code, m["nombre"])
+        for p in ([prov] if prov else PROVINCE_CODES.values())
+        for code, m in atom_municipalities(cfg, p).items()
+        if clave_municipio(m["nombre"]) == key
+    ]
 
-    Sin provincia, solo vale el nombre exacto en una única provincia andaluza.
-    """
-    import difflib
 
-    prov = province_code(province)
-    if not municipality:
-        return None
-    if not prov:
-        exact = [
-            code
-            for p in PROVINCE_CODES.values()
-            for code, m in atom_municipalities(cfg, p).items()
-            if plain(m["nombre"]) == plain(municipality)
-        ]
-        return exact[0] if len(exact) == 1 else None
-    munis = atom_municipalities(cfg, prov)
-    target = plain(municipality)
-    tw = {w for w in target.split() if len(w) >= 4}
-    best, score = None, 0.0
-    for code, m in munis.items():
-        name = plain(m["nombre"])
-        nw = {w for w in name.split() if len(w) >= 4}
-        if name == target:
-            return code
-        s = difflib.SequenceMatcher(None, name, target).ratio()
-        if tw and nw and (tw <= nw or nw <= tw):
-            s = max(s, 0.9)
-        if s > score:
-            best, score = code, s
-    return best if score >= 0.85 else None
+def _spelled(written: str, official: str) -> str:
+    """El del anuncio si es el oficial salvo tildes o signos; si no, el oficial."""
+    return written if plain(written) == plain(official) else official
+
+
+def _ambiguous(written: str, options: list[str]) -> tuple[None, str]:
+    names = " / ".join(sorted(options))
+    log.warning("«%s» puede ser %s: no se elige ninguno", written, names)
+    return None, names
 
 
 def _zip_path(cfg: dict, code: str) -> Path:
@@ -451,25 +468,48 @@ def download_municipality(cfg: dict, code: str) -> Path | None:
         return None
     try:
         r = _fetch(url, cfg, max(120, cfg["apis"].get("request_timeout_s", 45)))
-        zipfile.ZipFile(io.BytesIO(r.content)).testzip()
+        with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+            if z.testzip() or not any(n.endswith("cadastralparcel.gml") for n in z.namelist()):
+                raise zipfile.BadZipFile("el zip llega dañado o sin las parcelas")
     except Exception as e:  # noqa: BLE001
         log.warning("Descarga ATOM del municipio %s fallida: %s", code, e)
         return None
-    path.write_bytes(r.content)
+    # A un temporal y se renombra: un corte a medias no deja un zip roto con su nombre.
+    tmp = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
+    try:
+        tmp.write_bytes(r.content)
+        os.replace(tmp, path)
+    except PermissionError:
+        if not path.exists():  # si está, otro lo ha bajado a la vez y lo está leyendo
+            raise
+    finally:
+        tmp.unlink(missing_ok=True)
     return path
 
 
 @lru_cache(maxsize=4)
-def _load(path: str, code: str) -> Municipality | None:
+def _load(path: str, code: str) -> Municipality:
     with zipfile.ZipFile(path) as z:
         name = next((n for n in z.namelist() if n.endswith("cadastralparcel.gml")), None)
         if not name:
-            return None
+            raise zipfile.BadZipFile("sin las parcelas")
         zone, parcels = parse_gml(z.read(name).decode("utf-8", errors="replace"))
     return Municipality(code, zone, parcels)
 
 
 def municipality_parcels(cfg: dict, code: str) -> Municipality | None:
-    """Parcelas del municipio ``code`` (descarga el zip la primera vez)."""
-    path = download_municipality(cfg, code)
-    return _load(str(path), code) if path else None
+    """Parcelas del municipio ``code`` (descarga el zip la primera vez).
+
+    Un zip roto en disco se borra y se vuelve a bajar, una sola vez.
+    """
+    for _ in range(2):
+        path = download_municipality(cfg, code)
+        if not path:
+            return None
+        try:
+            return _load(str(path), code)
+        except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError,
+                UnicodeDecodeError) as e:  # fmt: skip
+            log.warning("El zip del municipio %s está roto (%s): se borra", code, e)
+            path.unlink(missing_ok=True)
+    return None
