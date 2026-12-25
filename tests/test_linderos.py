@@ -81,6 +81,7 @@ def test_la_frase_que_empieza_por_rumbo_es_un_lindero(side):
         "¡Linda con el pueblo! Polígono 4 parcela 5",
         "Linda con el río... Polígono 4 parcela 5",
         "Linda con el camino.Polígono 4 parcela 5",
+        "Linda con la carretera, a 300 m., polígono 4 parcela 5",
         # Un rumbo que no es lindero.
         "Al norte de Antequera, polígono 4 parcela 5",
         "Al norte y al este del pueblo, polígono 4 parcela 5",
@@ -148,6 +149,62 @@ def test_estos_puntos_si_acaban_la_frase(neighbour):
     text = f"Linda con {neighbour} Olivar, polígono 4 parcela 5"
     assert _pairs(text) == ["4/5"]
     assert _pairs(text.upper()) == ["4/5"]
+
+
+@pytest.mark.parametrize(
+    "company",
+    [
+        "Aceites del Sur, S.A.", "Aceites del Sur S. A.", "Olivares del Norte, S. L.", "Inversiones Levante, S.L.",
+        "Agraria del Poniente, S.C.A.", "Promociones Costa Este S.L.", "Grupo Costa-Sur, S.L.",
+        "Rumbo al Sur, S.L.", "Campo y Sur, S.L.", "Finca 2000, S.L.", "la mercantil Finca 5, S.L.",
+        "Inmobiliaria Parcela 7, S.L.", "Juan Ruiz (S.L.)", "Agrícola J.R. S.L.", "Olivares Ruiz, S.R.L.",
+        "E.N.D.E.S.A.", "la C.H.G.", "R.E.N.F.E.", "la parcela 11 B.", "la finca 3 B.",
+    ],
+)  # fmt: skip
+@pytest.mark.parametrize(
+    "plot",
+    [
+        "Polígono 4 parcela 5", "Es la parcela 5 del polígono 4", "Se vende polígono 4 parcela 5",
+        "Este olivar está en el polígono 4 parcela 5", "Tiene pozo, polígono 4 parcela 5",
+        "La finca es la parcela 5 del polígono 4",
+    ],
+)  # fmt: skip
+def test_la_frase_que_sigue_a_una_sociedad_o_a_una_letra_es_de_la_finca(company, plot):
+    text = f"Linda: norte, camino; sur, {company} {plot}"
+    assert _pairs(text) == ["4/5"]
+    assert _pairs(text.upper()) == ["4/5"]
+
+
+@pytest.mark.parametrize(
+    "company", ["Aceites del Sur, S.A.", "Inversiones Levante, S.L.", "Promociones Costa Este S.L."]
+)
+def test_un_rumbo_dentro_del_nombre_de_la_sociedad_no_abre_un_lindero(company):
+    text = f"Linda con {company} Vallado y con buen acceso, polígono 4 parcela 5"
+    assert _pairs(text) == ["4/5"]
+    assert _pairs(text.upper()) == ["4/5"]
+
+
+@pytest.mark.parametrize(
+    "neighbour",
+    [
+        "Olivares Ruiz, S.L.,", "Aceites del Sur, S.A.,", "Olivares Ruiz, S.L.;", "un olivar (Olivares Ruiz, S.L.),",
+        "la C.H.G.,",
+    ],
+)  # fmt: skip
+def test_una_sigla_seguida_de_coma_no_acaba_la_frase(neighbour):
+    text = f"Linda con {neighbour} parcela 12 del polígono 4"
+    assert _pairs(text) == []
+    assert _pairs(text.upper()) == []
+
+
+@pytest.mark.parametrize(
+    "side", ["; sur,", " y sur,", ". Sur:", "; al sur", "; a poniente,", "; lindero sur,", "\nSur,"]
+)
+@pytest.mark.parametrize("owner", ["S. A. Gómez", "S.L. Gómez", "C. B. Huerta", "J.M.A. Ruiz"])
+def test_tras_el_rumbo_del_lindero_las_iniciales_son_de_una_persona(side, owner):
+    text = f"Linda: norte, camino{side} {owner}, parcela 12 del polígono 4"
+    assert _pairs(text) == []
+    assert _pairs(text.upper()) == []
 
 
 @pytest.mark.parametrize(

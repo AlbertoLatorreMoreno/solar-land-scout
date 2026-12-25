@@ -340,7 +340,7 @@ _SIDE_WITH_LIST = re.compile(rf"(?<!:)(?<!:\s)\b{_SIDE}\s*[,:]?\s*con\s+(?:las\s
 # Puntos que no acaban la frase: ante minúscula, cifra o carretera («Ctra. N-340»), tras un
 # tratamiento y tras la inicial de una persona.
 _GOES_ON = re.compile(
-    r"[.\s]*+(?:[a-z0-9]|(?:[A-Z]{1,3}-?|N ?-? ?|(?i:nacional|comarcal|provincial) )\d{1,4}\b)"
+    r"[.\s)]*+(?:[a-z0-9]|(?:[A-Z]{1,3}-?|N ?-? ?|(?i:nacional|comarcal|provincial) )\d{1,4}\b)"
 )
 _TITLE = re.compile(
     r"(?<![a-z0-9])(?:d|da|dna|dn|sr|sra|sres|srta|dr|dra|excm[oa]|ilm[oa]|hn[oa]s?|hros|hdros"
@@ -355,18 +355,31 @@ _NOT_INITIAL = re.compile(
     rf"(?:{_PLOT}s?\s+[a-z]|{_PLOT}s\s+(?:[a-z](?:\s*,\s*|\s+[ye]\s+))+[a-z]|\d\s*m)$"
 )
 # En estas decide lo que sigue: «parcela 11 B. Ruiz» es una persona; «parcela 11 B. Olivar», no.
+# También en las siglas de tres letras o más: «J.M.A. Ruiz» y «la C.H.G. Olivar».
 _UNSURE = re.compile(
     rf"(?:{_PLOT}s?\s+{_NO_RE}(?:\d+(?:\s*,\s*|\s+[ye]\s+))*\d+\s+[a-z]|\d\s+[a-ln-z]"
-    rf"|{_PLOT}\s+(?:[a-z](?:\s*,\s*|\s+[ye]\s+))+[a-z])$"
+    rf"|{_PLOT}\s+(?:[a-z](?:\s*,\s*|\s+[ye]\s+))+[a-z]"
+    r"|(?<![a-z0-9])(?:[a-z]\.){2,}[a-z])$"
 )
-_NEW_SENTENCE = re.compile(r"(?:pol(?:igono|\.)|parc(?:ela|\.)|finca|terreno)", re.I)
-# «Olivares Ruiz, S.L.» es una sociedad; «con S. L. Gómez» y «parcela 11, S. L. Gómez», personas.
+# Así empieza una frase, y no un apellido.
+_NEW_SENTENCE = re.compile(
+    r"[\s)]*(?:(?:(?:el|la|las|los|una?)\s+)?(?:pol(?:igono|\.)|parc(?:ela|\.)|finca|terreno|olivar\b)"
+    r"|(?:es|son|se|est[aeo]s?|estan|su|sus|en|con|tiene|cuenta|dispone|consta|posee|mide|ocupa"
+    r"|vendo|venta|superficie|cabida|situad[oa]|ubicad[oa]|sit[oa]|inscrit[oa]|referencia)\b)",
+    re.I,
+)
+# «Olivares Ruiz, S.L.» es una sociedad; «con S. L. Gómez» y «parcela 11, S. L. Gómez»,
+# personas, salvo que detrás empiece otra frase («Finca 2000, S.L. Es la parcela 5»).
 _COMPANY = re.compile(
     r"\s*(?<![a-z0-9])(?:s\.\s?(?:[al]|c(?:\.\s?[alp])?)(?:\.\s?[ulpt])?|c\.\s?b)$"
 )
 _BEFORE_PERSON = re.compile(
     rf"(?:[:;(]|\b[a-z]\.|\b(?:{_SIDE}|con|del?|al?|y|e|don|dona|por|propiedad|titular)"
     rf"|{_PLOT}s?\s+{_NO_RE}\d+)\s*,?$"
+)
+# «Aceites del Sur, S.A.»: el rumbo es parte del nombre, y no el lindero («al sur, S. A. Gómez»).
+_NAMED_SIDE = re.compile(
+    rf"(?:\b(?!(?:por|hacia|lado|viento|(?:co)?lind[a-z]*|limita[a-z]*)\b)[a-z]{{3,}} |\w-){_SIDE}\s*,?$"
 )
 
 
@@ -378,11 +391,14 @@ def _ends_sentence(plain: str, dot: int) -> bool:
         return False
     if not _INITIAL.search(before):
         return True
+    opens = bool(_NEW_SENTENCE.match(plain, dot + 1))
     if company := _COMPANY.search(low):
-        return not _BEFORE_PERSON.search(low[: company.start()])
+        if re.match(r"\)?\s?[,;:]", plain[dot + 1 : dot + 4]):  # «Ruiz, S.L., parcela 12»
+            return False
+        name = low[: company.start()]
+        return opens or bool(_NAMED_SIDE.search(name)) or not _BEFORE_PERSON.search(name)
     if _UNSURE.search(low):
-        after = plain[dot + 1 :].lstrip()
-        return bool(_NEW_SENTENCE.match(after) or _LAND_WORDS.match(after))
+        return opens or bool(_LAND_WORDS.match(plain[dot + 1 : dot + 60].lstrip()))
     return bool(_NOT_INITIAL.search(low))
 
 
