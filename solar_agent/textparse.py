@@ -313,37 +313,60 @@ _EAST = (
     r"este\b(?=\s*[^\w\s]|\s+(?:con|linda|la|las|el|los|queda|parcelas?|parc|fincas?)\b"
     rf"|\s+pol(?:igono|ig)?\.?\s*\d|\s+[ye]\s+{_AT}?{_SIDE})"
 )
+# Lo que numera un lindero: «1º», «1.º», «a)», «iv)», «Primero:».
+_NUMERAL = (
+    rf"(?:{_NO_RE}\d{{1,2}}[\s.]*(?:[oa]|er)?\W+|(?:[a-z]|[ivx]+|{_NUMWORD})\s*[).:-]\W*"
+    r"|(?:primer|segund|tercer|cuart|quint|sext)[oa]?\W+)"
+)
 _STARTS_WITH_SIDE = re.compile(
-    r"\W*(?:[ye]\s+)?(?:\d{1,2}\s*[oa]?\W+|[a-z][).]\W*)?"  # «1º Norte», «- Sur», «Y al este»
+    rf"\W*(?:[ye]\s+)?{_NUMERAL}?"  # «1º Norte», «- Sur», «Y al este»
     rf"(?:{_AT}{_SIDE}|(?!este\b){_SIDE}|{_EAST})"
     rf"(?:\s*(?:,|\b[ye]\b)\s*{_AT}?{_SIDE})*+"
     r"(?!\s+del?\b)"  # «al norte de Antequera»
 )
 _BORDER = re.compile(
-    r"\b(?:(?:co)?lind(?:an|ando|ante|es?|eros?)|colinda|lindantes|limitan?|limitando"
+    r"\b(?:(?:co)?lind(?:an|aban?|ando|ante|es?|eros?)|colinda|lindantes|limitan?|limitando"
     r"|confronta(?:n|ndo)?)\b"
     # «Linda finca en venta» es un piropo, y «La Linda», un nombre.
     r"|(?<!\bla )(?<!\bmuy )\blinda\b(?!\s+(?:finca|parcela|casa)\s+(?:rustica|en|con|de\s+\d))"
     r"|\bcontigu[ao]s?\s+al?\b|\blimites(?:\s+son)?\s*:"
     # «Dos parcelas colindantes» se venden juntas.
-    r"|\bcolindantes\s+(?:con|al?)\b"
+    rf"|\bcolindantes(?:\s+(?:con|al?)\b|\s*:\s*{_AT}?{_SIDE})"
     r"|(?<!\bno )(?<!parcelas )(?<!fincas )(?<!rusticas )(?<!terrenos )(?<!lotes )\bcolindantes\b"
-    # «…, al sur con la parcela 12» a mitad de frase.
-    rf"|\b{_SIDE}\s*[,:]?\s+con\s+(?:las?\s+)?parcelas?\b"
 )
+# «…, al sur con las parcelas 12 y 13» a mitad de frase. Solo con listas: «orientado al sur
+# con parcela de 2 ha» habla de la finca, y «Orientación: Sur, con parcelas…», también.
+_SIDE_WITH_LIST = re.compile(rf"(?<!:)(?<!:\s)\b{_SIDE}\s*[,:]?\s*con\s+(?:las\s+)?$")
 # Puntos que no acaban la frase: ante minúscula, cifra o carretera («Ctra. N-340»), tras un
-# tratamiento y tras la inicial de una persona. «Parcela B.», «300 M.» y «S.L.» sí la acaban.
-_GOES_ON = re.compile(r"[.\s]*(?:[a-z0-9]|(?:[A-Z]{1,3}-?|N ?-? ?)\d{1,4}\b)")
+# tratamiento y tras la inicial de una persona.
+_GOES_ON = re.compile(
+    r"[.\s]*+(?:[a-z0-9]|(?:[A-Z]{1,3}-?|N ?-? ?|(?i:nacional|comarcal|provincial) )\d{1,4}\b)"
+)
 _TITLE = re.compile(
     r"(?<![a-z0-9])(?:d|da|dna|dn|sr|sra|sres|srta|dr|dra|excm[oa]|ilm[oa]|hn[oa]s?|hros|hdros"
     r"|vda|vdo)$"
 )
+_PLOT = r"\b(?:parcela|finca|lote|zona|sector|poligono)"
 # «La parcela D.» no es «finca D. Juan».
-_LETTER_D = re.compile(r"\b(?:la|el)\s+(?:parcela|finca|lote|zona|sector|poligono)\s+d$")
+_LETTER_D = re.compile(rf"\b(?:la|el)\s+{_PLOT}\s+d$")
 _INITIAL = re.compile(r"(?<![A-Za-z0-9/-])[A-Z]$")
+# Letras sueltas que no son de una persona: «parcela B.», «parcelas A y B.» y «300 M.».
 _NOT_INITIAL = re.compile(
-    r"(?:\b(?:parcela|finca|lote|zona|sector|poligono)s?\s+(?:[a-z0-9]{1,3}(?:\s*,\s*|\s+[ye]\s+))*"
-    r"[a-z]|\d\s*[a-z]|\bs\.\s?(?:[al]|c(?:\.\s?[alp])?)(?:\.\s?[ulp])?|\bc\.\s?b)$"
+    rf"(?:{_PLOT}s?\s+[a-z]|{_PLOT}s\s+(?:[a-z](?:\s*,\s*|\s+[ye]\s+))+[a-z]|\d\s*m)$"
+)
+# En estas decide lo que sigue: «parcela 11 B. Ruiz» es una persona; «parcela 11 B. Olivar», no.
+_UNSURE = re.compile(
+    rf"(?:{_PLOT}s?\s+{_NO_RE}(?:\d+(?:\s*,\s*|\s+[ye]\s+))*\d+\s+[a-z]|\d\s+[a-ln-z]"
+    rf"|{_PLOT}\s+(?:[a-z](?:\s*,\s*|\s+[ye]\s+))+[a-z])$"
+)
+_NEW_SENTENCE = re.compile(r"(?:pol(?:igono|\.)|parc(?:ela|\.)|finca|terreno)", re.I)
+# «Olivares Ruiz, S.L.» es una sociedad; «con S. L. Gómez» y «parcela 11, S. L. Gómez», personas.
+_COMPANY = re.compile(
+    r"\s*(?<![a-z0-9])(?:s\.\s?(?:[al]|c(?:\.\s?[alp])?)(?:\.\s?[ulpt])?|c\.\s?b)$"
+)
+_BEFORE_PERSON = re.compile(
+    rf"(?:[:;(]|\b[a-z]\.|\b(?:{_SIDE}|con|del?|al?|y|e|don|dona|por|propiedad|titular)"
+    rf"|{_PLOT}s?\s+{_NO_RE}\d+)\s*,?$"
 )
 
 
@@ -353,7 +376,14 @@ def _ends_sentence(plain: str, dot: int) -> bool:
     low = before.lower()
     if _GOES_ON.match(plain, dot + 1) or (_TITLE.search(low) and not _LETTER_D.search(low)):
         return False
-    return not _INITIAL.search(before) or bool(_NOT_INITIAL.search(low))
+    if not _INITIAL.search(before):
+        return True
+    if company := _COMPANY.search(low):
+        return not _BEFORE_PERSON.search(low[: company.start()])
+    if _UNSURE.search(low):
+        after = plain[dot + 1 :].lstrip()
+        return bool(_NEW_SENTENCE.match(after) or _LAND_WORDS.match(after))
+    return bool(_NOT_INITIAL.search(low))
 
 
 def _one_space(m: re.Match) -> str:
@@ -398,6 +428,8 @@ def polygon_parcel_from_text(text: str) -> list[tuple[str, str, bool]]:
         pol1, many1, many2, pol2, pol3, par3, par4, pol4 = m.groups()
         many = many1 or many2
         numbers = re.findall(r"\d+", many) if many else [par3 or par4]
+        if len(numbers) > 1 and _SIDE_WITH_LIST.search(t[: m.start()]):
+            continue
         found += [(pol1 or pol2 or pol3 or pol4, n, True) for n in numbers]
     found += [(*m.groups(), False) for m in _BARE_TXT.finditer(t)]
     out: list[tuple[str, str, bool]] = []

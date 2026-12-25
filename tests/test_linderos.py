@@ -29,7 +29,10 @@ def _pairs(text: str) -> list[str]:
         "Confronta con la parcela 12 del polígono 4",
         "Olivar contiguo a la parcela 12 del polígono 4",
         "Olivar, al norte con camino y al sur con las parcelas 12 y 13 del polígono 4",
+        "Olivar, al norte con camino y al sur con parcelas 12 y 13 del polígono 4",
         "Linda con DEHESA 4 PARCELA 12",
+        "La finca lindaba con la parcela 12 del polígono 4",
+        "Fincas colindantes: Norte, parcela 12 del polígono 4",
         # El polígono va delante del lindero y la parcela, dentro.
         "Polígono 4, linda con la parcela 12",
         # Varias frases seguidas.
@@ -51,6 +54,8 @@ def test_una_parcela_dada_como_lindero_no_es_la_finca(text):
         "Al norte queda Juan Ruiz,", "Al este Juan Ruiz,",
         "Este,", "Este:", "ESTE", "Este con", "Este la", "Este queda la", "Este finca de Juan,",
         "Este [PERSONA],",
+        "1.º Norte,", "1.ª Norte:", "1.º- Al sur,", "Primero: Norte,", "SEGUNDO.- SUR,", "iv) Norte,",
+        "(ii) Al sur,", "IV. Norte,", "Dos) Oeste,", "Nº 1: Norte,",
     ],
 )  # fmt: skip
 def test_la_frase_que_empieza_por_rumbo_es_un_lindero(side):
@@ -82,6 +87,11 @@ def test_la_frase_que_empieza_por_rumbo_es_un_lindero(side):
         "Orientación: Sur, polígono 4 parcela 5",
         "Orientación:\nSur, polígono 4 parcela 5",
         "Olivar en Antequera, al norte, polígono 4 parcela 5",
+        "Almazara orientada al sur con parcela de 7 ha, polígono 4 parcela 5",
+        "Orientación: Sur, con parcela 5 del polígono 4",
+        "Casa con orientación sur, con parcela de 3.000 m2, polígono 4 parcela 5",
+        "Finca situada al norte con parcela 5 del polígono 4",
+        "Primera calidad, polígono 4 parcela 5",
         # «Linda» también es bonita.
         "Linda finca rústica en venta, polígono 4 parcela 5",
         "Finca La Linda, polígono 4 parcela 5",
@@ -111,7 +121,10 @@ def test_este_delante_de_un_sustantivo_senala_la_finca(text):
         "D. Juan Ruiz", "Dª. Ana Ruiz", "D.ª Ana Ruiz", "Dña. Ana Ruiz", "Dn. Juan Ruiz",
         "el Sr. Ruiz", "la Sra. Ruiz", "Hnos. Ruiz", "Hros. Ruiz", "Hdros. Ruiz", "Vda. Ruiz",
         "J. Ruiz", "J.M. Ruiz", "Juan R. Gil", "finca D. Juan Ruiz", "la Ctra. N-340", "la Ctra. N 340", "la ctra. A-92",
-        "el Ayto. de Antequera", "la finca núm. 3 de Juan",
+        "el Ayto. de Antequera", "la finca núm. 3 de Juan", "la Ctra. Nacional 340",
+        "parcela 11, J. Ruiz", "parcela 11 A. Ruiz", "parcela 11 M. Ruiz", "finca 3, J. Ruiz",
+        "parcelas 11 y 13, J. Ruiz", "parcela 11 y J. Ruiz", "parcela A, J. Ruiz", "S. A. Gómez",
+        "camino y S. L. Gómez", "finca de C. B. Ruiz", "parcela nº 11, S. A. Gómez", "D. S. A. Gómez",
     ],
 )  # fmt: skip
 def test_estos_puntos_no_acaban_la_frase(neighbour):
@@ -126,13 +139,26 @@ def test_estos_puntos_no_acaban_la_frase(neighbour):
     [
         "el Ayto.", "la parcela D.", "la finca C.", "el lote A.", "la zona B.", "el sector B.", "el BBVA.",
         "la carretera a 300 m.", "Olivares Ruiz S.L.", "Olivares Ruiz S.A.",
-        "Olivares Ruiz S.C.A.", "Hermanos Ruiz C.B.",
+        "Olivares Ruiz S.C.A.", "Hermanos Ruiz C.B.", "Olivares Ruiz, S. L.", "Agraria 2000, S.L.",
+        "Olivares Ruiz S.A.T.", "un camino, 300 m.", "la parcela 11 B.", "las fincas A, B y C.",
+        "la zona A, B y C.", "la calle Real 5 B.",
     ],
 )  # fmt: skip
 def test_estos_puntos_si_acaban_la_frase(neighbour):
     text = f"Linda con {neighbour} Olivar, polígono 4 parcela 5"
     assert _pairs(text) == ["4/5"]
     assert _pairs(text.upper()) == ["4/5"]
+
+
+@pytest.mark.parametrize(
+    "owner",
+    ["parcela 11, J. Ruiz", "finca 3, J. Ruiz", "parcela 11 A. Ruiz", "C. B. Ruiz", "S. A. Gómez"],
+)
+def test_el_titular_con_iniciales_no_corta_la_lista_de_linderos(owner):
+    text = f"Linda: Norte, {owner}; sur, parcela 12 del polígono 4"
+    assert _pairs(text) == []
+    assert _pairs(text.upper()) == []
+    assert _pairs(f"{text}. Es la parcela 5 del polígono 4") == ["4/5"]
 
 
 def test_los_dos_puntos_al_final_del_renglon_abren_una_lista_hasta_la_linea_en_blanco():
@@ -146,6 +172,7 @@ def test_varias_parcelas_en_venta_que_lindan_entre_si():
     for text in (
         "Dos parcelas colindantes, polígono 4 parcelas 5 y 6",
         "Olivares (no colindantes) en parcelas 5 y 6 del polígono 4",
+        "Orientación: Sur, con parcelas 5 y 6 del polígono 4",
     ):
         assert _pairs(text) == ["4/5", "4/6"]
 
