@@ -87,7 +87,9 @@ if (window.SOLAR_DATASET === "demo") {
 {
   const viables = PROPS.filter((p) => p.verdict === "VIABLE").length;
   const mw = PROPS.reduce((s, p) => s + (p.mw || 0), 0);
-  const avg = PROPS.length ? PROPS.reduce((s, p) => s + (p.score || 0), 0) / PROPS.length : 0;
+  // La que no se pudo analizar no tiene nota: no entra en la media como un cero.
+  const scored = PROPS.filter((p) => p.score != null);
+  const avg = scored.length ? scored.reduce((s, p) => s + p.score, 0) / scored.length : null;
   document.getElementById("stats").innerHTML = `
     <div class="stat"><b>${PROPS.length}</b><span>terrenos</span></div>
     <div class="stat viable"><b>${viables}</b><span>viables</span></div>

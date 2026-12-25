@@ -9,7 +9,8 @@ Uso (desde la raíz del proyecto)::
 Entradas:
   - Resultados del agente (JSON de ``solar-agent``). Por defecto, la demo
     versionada ``examples/demo_results.json``; con ``--results`` se fusionan
-    los archivos indicados, deduplicando por id de parcela (gana el primero).
+    los archivos indicados, deduplicando por id de parcela (gana el primero, pero
+    uno sin analizar nunca tapa un análisis).
   - ``webapp/data/lineas_raw.json`` y ``subestaciones_raw.json``: GeoJSON del
     WFS oficial de la Agencia Andaluza de la Energía (capas MIEA:LineasElect y
     MIEA:subestaciones). Se descargan con ``--download-grid``.
@@ -214,9 +215,14 @@ def load_results(patterns: list[str]) -> list[dict]:
             added = 0
             for r in results:
                 pid = str(r.get("parcel", {}).get("id", ""))
-                if pid and pid not in merged:
-                    merged[pid] = r
+                if not pid:
+                    continue
+                if pid not in merged:
                     added += 1
+                # Gana el primero, salvo que aquel fallara al analizarse y este no.
+                elif not merged[pid].get("error") or r.get("error"):
+                    continue
+                merged[pid] = r
             print(f"{os.path.relpath(path, ROOT)}: {len(results)} resultados, {added} nuevos")
     return list(merged.values())
 
@@ -418,6 +424,8 @@ def build_properties(patterns: list[str], out_path: str) -> list[dict]:
         f"{os.path.relpath(out_path, ROOT)}: {len(props)} propiedades {verdicts} "
         f"({os.path.getsize(out_path) / 1024:.0f} KB)"
     )
+    if pending := verdicts.get("SIN ANALIZAR"):
+        print(f"Sin analizar: {pending} de {len(props)} (el motivo va en las notas de cada una)")
     return props
 
 
