@@ -98,6 +98,8 @@ Three more in the location of the parcel:
   its place: the candidates are left for a person to choose.
 - Two new clues in the evidence card: the polygon, when the listing gives it without the parcel
   ("Polígono 37. Finca…"), and an area that matches the Catastro's to the square metre.
+- An area identical to the metre within 1 km of a portal's approximate point is now enough to accept
+  a parcel; on its own, without a place, it is not.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 

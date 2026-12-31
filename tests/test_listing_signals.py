@@ -226,15 +226,15 @@ def test_la_forma_no_basta_contra_la_superficie_y_el_punto(cfg, mundo, tmp_path)
 
 
 def test_el_punto_oculto_ordena_pero_no_acepta(cfg, mundo):
-    """Sale del mismo paraje que cita el texto: no puede ser lo que decida."""
+    """Sale del mismo paraje que cita el texto: no puede ser lo que decida, si la superficie no es idéntica."""
     kw = {"point": _at(20, 90), "point_kind": "oculto"}
-    alone = _locate(cfg, area_m2=7950)["ranking"][0]
-    both = _locate(cfg, area_m2=7950, **kw)["ranking"][0]
+    alone = _locate(cfg, area_m2=7960)["ranking"][0]
+    both = _locate(cfg, area_m2=7960, **kw)["ranking"][0]
     assert alone["ref"] == both["ref"] == GOLD and alone["p"] < both["p"]
     cfg["verifier"] = {**cfg.get("verifier", {}), "accept_p": (alone["p"] + both["p"]) / 2}
-    assert _locate(cfg, area_m2=7950, **kw)["status"] == "ambigua"  # solo llega con la zona
+    assert _locate(cfg, area_m2=7960, **kw)["status"] == "ambigua"  # solo llega con la zona
     cfg["verifier"]["accept_p"] = alone["p"] - 0.01
-    assert _locate(cfg, area_m2=7950, **kw)["status"] == "aceptada"  # llegaba sin ella
+    assert _locate(cfg, area_m2=7960, **kw)["status"] == "aceptada"  # llegaba sin ella
 
 
 def test_sin_punto_ni_planos_no_cambia_nada(cfg, mundo):

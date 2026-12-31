@@ -798,14 +798,17 @@ def cited_group(dossier: Dossier) -> list[Candidate]:
 
 
 def _without(dossier: Dossier, feature: str) -> Dossier:
-    """La misma ficha sin una de las pruebas de todo el municipio."""
+    """La misma ficha sin una de sus pruebas."""
+    candidates = [
+        replace(c, levels={f: lv for f, lv in c.levels.items() if f != feature})
+        for c in dossier.candidates
+    ]
+    if feature not in dossier.features:  # solo se mira en las candidatas
+        return replace(dossier, candidates=candidates)
     i = dossier.features.index(feature)
     return replace(
         dossier,
-        candidates=[
-            replace(c, levels={f: lv for f, lv in c.levels.items() if f != feature})
-            for c in dossier.candidates
-        ],
+        candidates=candidates,
         zone_counts={f: n for f, n in dossier.zone_counts.items() if f != feature},
         features=[f for f in dossier.features if f != feature],
         rest=[([*levels[:i], *levels[i + 1 :]], n) for levels, n in dossier.rest],
@@ -823,7 +826,9 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
     ``linderos`` (:func:`enclosed_by`; puede ser una sola).
 
     ``zona`` ordena, pero no basta para aceptar: el punto aproximado de un portal
-    suele salir del mismo paraje que nombra el texto y sería contarlo dos veces.
+    suele salir del mismo paraje que nombra el texto y sería contarlo dos veces. Sí
+    basta si además la superficie coincide al metro (:func:`_same_nearby`), que sola
+    tampoco basta: en un municipio grande hay otra igual por azar.
     Tampoco se acepta una parcela a la que nieguen a la vez la superficie y el
     punto del anuncio, ni una que el texto no cita si cita otras, existan o no: el punto del
     portal puede caer a más de un kilómetro. Ni una que solo señala una foto si no la
@@ -879,8 +884,9 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
     out = {"status": "ambigua", "ranking": ranking, "p_none": round(p_none / total, 4)}
     group = cited_group(dossier)
     sure = ranking[0]["p"] >= accept_p
-    if sure and "zona" in dossier.features:
-        alone = decide(_without(dossier, "zona"), w, accept_p)
+    top = ranking[0]["levels"]
+    if sure and not _same_nearby(top) and ("zona" in top or "identica" in top):
+        alone = decide(_without(_without(dossier, "zona"), "identica"), w, accept_p)
         sure = alone["ranking"][0]["ref"] == ranking[0]["ref"] and (
             alone["ranking"][0]["p"] >= accept_p
         )
@@ -915,6 +921,14 @@ def _measured(levels: dict[str, str]) -> bool:
     las dos cosas, una parcela que el anuncio no cita no se acepta sola.
     """
     return levels.get("superficie") in ("igual", "<=2%", "<=10%") or levels.get("punto") == "dentro"
+
+
+def _same_nearby(levels: dict[str, str]) -> bool:
+    """¿Mide lo mismo al metro y está a menos de 1 km del punto aproximado del portal?
+
+    Son dos pruebas independientes: aquí el punto no repite lo que ya dice el paraje.
+    """
+    return levels.get("identica") == "si" and levels.get("zona") == "<=1000"
 
 
 def _plans_agree(dossier: Dossier, single: str) -> bool:

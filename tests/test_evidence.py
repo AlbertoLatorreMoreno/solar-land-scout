@@ -305,6 +305,24 @@ def test_el_poligono_sin_la_parcela(text, expected):
     assert polygons_from_text(text) == expected
 
 
+def _identical(zone: str) -> str:
+    """Estado de una finca cuya superficie coincide al metro, según lo lejos que esté."""
+    top = ev.Candidate("41016A00400056", 59647.0, None)
+    top.levels = {"superficie": "igual", "zona": zone, "identica": "si"}
+    d = ev.Dossier("ok", [top], zone=5000, features=["superficie", "zona"], text_area=59647.0)
+    d.zone_counts = {
+        "superficie": Counter({"igual": 1, ">50%": 4999}),
+        "zona": Counter({zone: 50, ">5000": 4950}),
+    }
+    d.rest = [([">50%", ">5000"], 4999)]
+    return ev.decide(d)["status"]
+
+
+def test_la_superficie_identica_solo_basta_cerca_del_punto():
+    assert _identical("<=1000") == "aceptada"
+    assert _identical("<=2500") == "ambigua"
+
+
 def test_el_banco_de_pruebas_lee_las_mismas_pistas():
     from solar_agent.bench.evidence_eval import lot_clues
 
