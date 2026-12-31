@@ -21,6 +21,7 @@ def _result_to_dict(r: ViabilityResult) -> dict:
     return {
         "verdict": r.verdict,
         "score": r.overall_score,
+        "provisional": bool(r.provisional),
         "title": _esc(p.title),
         "municipality": _esc(p.municipality),
         "lat": p.lat,
@@ -158,6 +159,8 @@ const META = /*__META__*/null;
 
 const COLORS = {VIABLE:'#16a34a', REVISAR:'#f59e0b', DESCARTAR:'#dc2626', 'SIN ANALIZAR':'#64748b'};
 const ICONS = {VIABLE:'✅', REVISAR:'🟡', DESCARTAR:'❌', 'SIN ANALIZAR':'❔'};
+const label = d => d.verdict + (d.provisional ? ' (provisional)' : '');
+const score = d => d.score==null ? '—' : d.score;
 function barColor(s){ return s==null?'#94a3b8': s>=70?'#16a34a': s>=45?'#f59e0b':'#dc2626'; }
 function eur(n){ return n? n.toLocaleString('es-ES')+' €':'s/precio'; }
 
@@ -178,7 +181,7 @@ DATA.forEach(d => {
   m.bindPopup(
     `<div class="pop-title">#${d.rank} ${ICONS[d.verdict]} ${d.title}</div>
      <div>${d.municipality||''}</div>
-     <div class="pop-score" style="color:${COLORS[d.verdict]}">${d.verdict} · ${d.score??'—'}/100</div>
+     <div class="pop-score" style="color:${COLORS[d.verdict]}">${label(d)} · ${score(d)}/100</div>
      <div style="margin:4px 0">${d.size_ha?d.size_ha+' ha':''} ${d.potential_mw?'· ~'+d.potential_mw+' MW':''}<br>${eur(d.price_eur)}</div>
      <div style="margin-top:4px">${crit}</div>
      ${d.url?`<a href="${d.url}" target="_blank">Ver anuncio ↗</a>`:''}`);
@@ -217,8 +220,8 @@ function render(filter){
           <div class="muni">${d.municipality||''} · ${d.lat.toFixed(4)}, ${d.lon.toFixed(4)}</div>
         </div>
         <div style="text-align:right">
-          <span class="pill" style="background:${COLORS[d.verdict]}">${ICONS[d.verdict]} ${d.verdict}</span>
-          <div class="score" style="color:${COLORS[d.verdict]};margin-top:6px">${d.score??'—'}<small>/100</small></div>
+          <span class="pill" style="background:${COLORS[d.verdict]}">${ICONS[d.verdict]} ${label(d)}</span>
+          <div class="score" style="color:${COLORS[d.verdict]};margin-top:6px">${score(d)}<small>/100</small></div>
         </div>
       </div>
       <div class="facts">${facts}</div>
@@ -237,10 +240,11 @@ function selectCard(rank){
 
 // ── Cabecera y filtros ──
 document.getElementById('subtitle').textContent =
-  `Planta objetivo: ${META.plant} · ${META.counts.total} terrenos analizados · generado ${META.generated}`;
-const active = new Set(['VIABLE','REVISAR','DESCARTAR','SIN ANALIZAR']);
+  `Planta objetivo: ${META.plant} · ${META.counts.total - META.counts['SIN ANALIZAR']} terrenos analizados · generado ${META.generated}`;
+const active = new Set(Object.keys(COLORS));
 const statsEl = document.getElementById('stats');
-[['VIABLE','Viables'],['REVISAR','Revisar'],['DESCARTAR','Descartar'],['SIN ANALIZAR','Sin analizar']].forEach(([k,label])=>{
+[['VIABLE','Viables'],['REVISAR','Revisar'],['DESCARTAR','Descartar'],['SIN ANALIZAR','Sin analizar']]
+  .filter(([k])=>k!=='SIN ANALIZAR'||META.counts[k]).forEach(([k,label])=>{
   const chip = document.createElement('span');
   chip.className='chip';
   chip.innerHTML = `<span class="dot" style="background:${COLORS[k]}"></span>${label}: <b>${META.counts[k]}</b>`;

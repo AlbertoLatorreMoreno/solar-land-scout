@@ -190,10 +190,13 @@ def _load_overrides() -> dict:
     return {}
 
 
-def _save_override(pid: str, data: dict) -> None:
-    """Se llama con ``_LOCK`` cogido, como ``_write_local_props``."""
+def _save_override(pid: str, data: dict, ad: dict | None = None) -> None:
+    """Se llama con ``_LOCK`` cogido, como ``_write_local_props``.
+
+    ``ad`` dice de qué anuncio es: ``manual-1`` es la primera fila de cualquier CSV.
+    """
     ov = _load_overrides()
-    ov[pid] = data
+    ov[build_data.override_key(pid, ad, ov)] = data | ({"ad": ad} if ad else {})
     _write_atomic(OVERRIDES, json.dumps(ov, ensure_ascii=False, indent=1))
 
 
@@ -300,7 +303,7 @@ def geolocate_property(pid: str, *, ref: str = "", runner=None) -> dict:
         prop["precision"], prop["precision_label"] = precision
         # Solo se persiste sobre datos locales: la demo versionada no se toca.
         if _props_path() == build_data.LOCAL_OUT:
-            _save_override(pid, override)
+            _save_override(pid, override, prop.get("ad"))
             _write_local_props(props)  # sobrevive a un F5 sin regenerar nada
             log.info("Ubicación de %s guardada (geo_overrides.json)", pid)
     return {"ok": True, "prop": prop, "message": web["notes"][0].lstrip("📍 ") + unread}
@@ -449,7 +452,7 @@ def main(argv=None) -> int:
     ap.add_argument(
         "--sin-agente",
         action="store_true",
-        help="No lanzar el agente (Claude Code): solo la cascada determinista.",
+        help="No lanzar el agente (Claude Code): solo la ficha de pruebas y la cascada.",
     )
     args = ap.parse_args(argv)
     EXTRA_CSVS.extend(args.csv)

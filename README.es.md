@@ -14,49 +14,59 @@
 Buscar suelo para una planta solar obliga a comprobar, parcela a parcela, lo
 que un anuncio nunca cuenta: a qué distancia está la subestación más cercana,
 si cae dentro de un espacio protegido, qué pendiente tiene, cuánta energía
-produciría. Solar Land Scout hace ese primer filtro de forma automática. Para
-cada parcela consulta siete fuentes de datos oficiales y abiertas, puntúa siete
-criterios y devuelve una **puntuación de 0 a 100** con un veredicto
-(**VIABLE / REVISAR / DESCARTAR**) explicado criterio a criterio.
+produciría. Solar Land Scout hace ese primer filtro de forma automática: siete
+criterios con datos oficiales y abiertos, una **puntuación de 0 a 100** y un
+veredicto (**VIABLE / REVISAR / DESCARTAR**) explicado criterio a criterio.
+
+**Lo difícil es saber qué parcela es.** Los anuncios casi nunca lo dicen: su punto
+suele ser el centro del pueblo, y la pendiente o la distancia a la red serían las
+de otro terreno. El **verificador de ubicación** compara el anuncio con todas las
+parcelas catastrales del municipio y, si ninguna destaca, pide más pistas a un
+agente (Claude Code con un servidor MCP local). El agente propone; el código
+comprueba y decide. En la duda no elige: una parcela equivocada es peor que ninguna.
+
+| El mismo terreno, anunciado de cuatro formas | Qué hace el verificador |
+|---|---|
+| Cita su polígono y su parcela, y todo lo demás cuadra | ✔ La acepta |
+| No la cita, pero da la superficie al metro y el punto aproximado del portal está cerca | ✔ La acepta |
+| Ese mismo anuncio, citando una parcela que no existe | ✋ No decide: propone tres |
+| Solo dice el paraje y «unas 2 hectáreas» | ✋ No decide: propone tres |
+
+Es lo que responde el motor real en un municipio inventado. La
+[pestaña **Localizador** de la demo](https://albertolatorremoreno.github.io/solar-land-scout/?view=locator)
+enseña las pruebas de cada decisión; los [resultados reales](docs/BENCHMARK.md) se
+miden con subastas de terrenos.
+
+![Pestaña Localizador: un anuncio, lo que se lee en él y las tres parcelas más probables](docs/img/locator.jpg)
 
 ## Lo más destacado
 
-- **Datos oficiales, no suposiciones.** Subestaciones y líneas del WFS de la
-  Agencia Andaluza de la Energía, Red Natura 2000 de la Agencia Europea de
-  Medio Ambiente (o de la Junta, si no responde), zonas inundables del mapa del
-  Ministerio, producción solar de PVGIS (Comisión Europea) y parcelas del
-  Catastro.
-- **Un agente donde no llegan las reglas: el verificador de ubicación.** Los
-  anuncios casi nunca dicen qué parcela catastral venden. Para los mejores
-  candidatos, Claude Code —con la suscripción del usuario, sin API de pago—
-  relaciona los lugares del anuncio con los nombres oficiales del Catastro a
-  través de un servidor MCP local. Da pistas con su cita literal; el código las
-  comprueba, sopesa todas las pruebas y decide. La puntuación sigue siendo
-  determinista, a propósito ([diseño](docs/AGENTS.md), en inglés).
-- **Honesto con la incertidumbre.** Cada coordenada lleva su precisión. Con
-  ubicación aproximada, los criterios que dependen del punto puntúan y avisan
-  pero nunca descartan: el veredicto es *provisional* hasta encontrar la parcela
-  real. Una parcela solo puede ser VIABLE si han respondido todas las fuentes, y
-  lo que nadie ha estudiado (si se inunda, en la mayor parte del suelo) no
-  puntúa: un aviso lo dice.
-- **Medido, no prometido.** El verificador compite con la cascada determinista
-  gratuita en [subastas reales](docs/BENCHMARK.md) cuya referencia catastral
-  oficial es la respuesta oculta: parcelas acertadas, equivocadas, turnos,
-  tokens, tiempo y coste nocional. La puntuación se contrasta con las
+- **El agente hace un solo trabajo, el que las reglas no pueden terminar.** Relaciona
+  los lugares del anuncio con los nombres oficiales del Catastro, siempre con una cita
+  literal y sin ver las candidatas. Sin los ficheros masivos del Catastro, en cambio, busca
+  y propone una parcela. En los dos casos el código comprueba y decide. Funciona con la
+  suscripción de Claude del usuario, sin API de pago ([diseño](docs/AGENTS.md), en inglés).
+- **Medido, no prometido.** En 75 subastas reales de desarrollo, con la referencia
+  catastral oficial como respuesta oculta, 13 parcelas aceptadas y ninguna equivocada; 12
+  de las 13 venían citadas en el texto. Con esas subastas se diseñó, así que la cifra es
+  optimista: en 41 anuncios de portales con la cita tapada, sitúa bien 14 y mal 1
+  ([benchmark](docs/BENCHMARK.md)). La puntuación se contrasta con las
   [454 plantas solares ya construidas](docs/CALIBRATION.md) en Andalucía.
-- **Resistente a APIs públicas inestables.** Caché en disco, reintentos,
-  rotación de espejos de Overpass que relega a los que fallan (incluidos los que
-  responden HTTP 200 con una página de error) y respaldo de fuentes oficiales a
-  OpenStreetMap.
-- **Probado sin red.** 2689 tests con las APIs simuladas y un doble de Claude
-  Code, CI con Python 3.10–3.13, lint y formato con ruff.
-- **Privacidad desde el diseño.** Los nombres y NIF de los textos registrales
-  se eliminan con un anonimizador de reglas antes de guardar nada o enseñárselo
-  al agente (es una heurística, probada con los formatos de las subastas del BOE,
-  incluidos los linderos en mayúsculas sin puntuar: reduce mucho la exposición,
-  pero no garantiza el 100 %); el repositorio solo
-  incluye parcelas ficticias y resultados agregados del benchmark, y un test
-  falla si algún anuncio real llega a la demo publicada.
+- **Honesto con la incertidumbre.** Con ubicación aproximada, el veredicto es
+  *provisional* y nada que dependa del punto descarta. Solo hay VIABLE si han
+  respondido todas las fuentes, y lo que nadie ha estudiado (si se inunda, en la mayor
+  parte del suelo) no puntúa.
+- **Datos oficiales, no suposiciones.** Subestaciones y líneas de la Agencia Andaluza
+  de la Energía, Red Natura 2000, zonas inundables del Ministerio, producción solar de
+  PVGIS y Catastro.
+- **Resistente a APIs públicas inestables.** Caché en disco, reintentos, rotación de
+  espejos y fuentes de respaldo; si una falla, el resultado lo dice.
+- **Probado sin red.** Más de 2.700 tests con las APIs simuladas y un doble de Claude
+  Code, CI con Python 3.10–3.13, ruff.
+- **Privacidad desde el diseño.** Un anonimizador de reglas quita nombres y NIF de los
+  textos registrales antes de guardar nada o enseñárselo al agente (reduce la
+  exposición, no garantiza el 100 %). El repositorio solo incluye parcelas inventadas y
+  resultados agregados.
 
 ## Cómo funciona
 
@@ -69,10 +79,11 @@ flowchart LR
         PV["Producción solar<br/>PVGIS · JRC"]
         DEM["Elevación<br/>Open-Meteo"]
         OSM["Cauces, núcleos<br/>OpenStreetMap"]
+        FLOOD["Zonas inundables<br/>SNCZI · IGN"]
     end
-    AG --> GRID & NAT & PV & DEM & OSM
-    AG -. "ubicación aproximada" .-> CAT["Catastro<br/>parcela real"]
-    CAT -. "re-evaluar" .-> AG
+    AG --> GRID & NAT & PV & DEM & OSM & FLOOD
+    AG -. "mejores candidatas<br/>N1 ∪ N2" .-> VER["Verificador de ubicación<br/>ficha de pruebas → cascada → Claude Code + MCP"]
+    VER -. "parcela comprobada:<br/>volver a puntuar" .-> AG
     AG --> SC["7 criterios → score 0–100<br/>+ reglas de descarte → veredicto"]
     SC --> OUT["CSV · JSON · dashboard HTML"]
     SC --> WEB["Mapa web con la<br/>red eléctrica oficial"]
@@ -123,7 +134,8 @@ agente es solo para las candidatas.
    posibles, queda *ambigua*, con las tres mejores en el mapa para elegir a mano.
 
 Las mismas herramientas se pueden usar a mano: abre Claude Code en el
-repositorio y escribe `/verificar-ubicacion <anuncio>`. El servidor local del
+repositorio y escribe `/verificar-ubicacion <anuncio>` (en macOS o Linux, define antes
+`SOLAR_MCP=.venv/bin/solar-mcp`). El servidor local del
 mapa web lanza el verificador desde el botón **Verificar ubicación**.
 [Cómo está hecho](docs/AGENTS.md) · [benchmark](docs/BENCHMARK.md) (en inglés)
 
@@ -167,7 +179,7 @@ El ranking sale por consola y se guarda en `output/`: `results.csv`,
 ```text
 #1  ✅  VIABLE  —  PUNTUACIÓN: 77.3/100
     Parcela demo · Vega de Antequera  [Antequera]
-    18.0 ha · 162,000 € · ~9.0 MW  (37.0350, -4.6200)
+    18.0 ha · 162.000 € · ~9.0 MW  (37.0350, -4.6200)
       Superficie                 ██████████ 100.0/100  · 18.0 ha → ~9.0 MW potenciales
       Pendiente                  ███████░░░  69.6/100  · 15.1% (elev. 556.0 m) — elevada (construible con sobrecoste de explanación)
       Irradiación                ███████░░░  70.5/100  · 1595 kWh/kWp/año (irrad. plano 2063 kWh/m²)
@@ -211,8 +223,10 @@ mapa) y `provincia` (por si el pueblo se llama igual que otro de otra provincia)
 
 La [demo en vivo](https://albertolatorremoreno.github.io/solar-land-scout/) muestra
 toda la red eléctrica andaluza (líneas por tensión y unas 480 subestaciones)
-junto con las parcelas evaluadas. Tiene listado con filtros y exportación a
-CSV, ficha con los siete criterios, enlaces directos y ortofoto del PNOA.
+junto con las parcelas evaluadas; las que comparten punto se separan para que se
+vean todas. Tiene listado con filtros y exportación a CSV, ficha con los siete
+criterios, enlaces directos, ortofoto del PNOA y la pestaña **Localizador**, que explica
+el verificador de ubicación con un ejemplo inventado.
 
 ![Ficha de una parcela con sus siete criterios](docs/img/detail.jpg)
 
@@ -230,6 +244,10 @@ su referencia catastral, tiene un 27 % de pendiente y bajó a 70.
 solar_agent/            paquete Python (CLI: solar-agent)
 ├── cli.py              interfaz de línea de comandos
 ├── verification.py     candidatas → cascada / agente → comprobación → recalificación
+├── evidence.py         ficha de pruebas: el anuncio frente a todas las parcelas del municipio
+├── exact_area.py       parcelas señaladas por una superficie que coincide al metro
+├── listing_signals.py  pruebas del punto, los planos y las fotos del anuncio
+├── duplicates.py       la misma finca en varios anuncios
 ├── agents/             verificador de ubicación: claude -p, servidor MCP (solar-mcp) y herramientas
 ├── bench/              benchmark: dataset, ejecución e informe (CLI: solar-bench)
 ├── calibration.py      contraste de la puntuación con plantas reales (python -m solar_agent.calibration)
@@ -239,6 +257,7 @@ solar_agent/            paquete Python (CLI: solar-agent)
 ├── textparse.py        superficies, clase y referencias catastrales en español
 ├── scoring.py          los 7 criterios, descartes, veredicto y candidatas N1/N2
 ├── models.py           Parcel, CriterionScore, ViabilityResult
+├── config.py           carga config.yaml o la tuya
 ├── config.yaml         pesos, umbrales y endpoints de las APIs
 ├── report.py           informes por consola, CSV y JSON
 ├── dashboard.py        dashboard HTML autocontenido (Leaflet)
@@ -247,7 +266,7 @@ solar_agent/            paquete Python (CLI: solar-agent)
 webapp/                 mapa web estático + servidor local opcional
 examples/               CSV de ejemplo, de la demo y plantilla
 docs/                   metodología (EN/ES), calibración, agente, benchmark y visión de producto
-tests/                  2689 tests, sin red
+tests/                  más de 2.700 tests, sin red
 .mcp.json               el servidor MCP para Claude Code (modo manual)
 .claude/commands/       /verificar-ubicacion (modo manual)
 ```
@@ -281,44 +300,23 @@ dónde podría crecer: [docs/VISION.md](docs/VISION.md) (en inglés).
 
 ## Calibración de los pesos
 
-Los pesos de los criterios son criterio experto, así que se han contrastado con
-la mejor verdad pública disponible: las **454 plantas fotovoltaicas ya
-construidas** en Andalucía (OpenStreetMap; el 85 % confirmadas por el registro
-de la Agencia Andaluza de la Energía) frente a 454 puntos al azar en suelo
-rústico de las mismas provincias, todos puntuados con el motor real.
+Los pesos son criterio experto, así que se han contrastado con las 454 plantas
+solares ya construidas en Andalucía y 454 puntos rústicos al azar de las mismas
+provincias. El motor puntúa una planta real por encima de un punto al azar el 87 %
+de las veces (AUC 0,87), o el 81 % sin las subestaciones que pudieron construirse
+para esas plantas ni las líneas que llegan a ellas. En 108 plantas oficiales que no
+había visto nunca, el 82 %. Unos pesos ajustados con siete provincias no mejoran a
+los expertos en la octava, así que se quedan los expertos.
 
-- **El motor ordena bien:** una planta real puntúa por encima de un punto
-  rústico al azar el 87 % de las veces (AUC 0,87; intervalo 0,84–0,90). En 108
-  plantas oficiales que no había visto nunca, el 82 %.
-- **Parte es fuga de información:** 65 de las 485 subestaciones oficiales están
-  a menos de 1 km de una planta, y algunas pueden haberse construido por ella.
-  Sin esas subestaciones ni las líneas que llegan a ellas, la AUC baja a 0,81;
-  sin el criterio de red, a 0,80.
-- **Los pesos no cambian:** unos pesos ajustados con siete provincias y
-  probados en la octava no mejoran a los actuales (AUC 0,672 frente a 0,677),
-  así que no se cumple la regla de decisión fijada antes de ver los resultados.
-  Con pesos iguales sale 0,688: el orden apenas depende de los pesos exactos.
-- **Dos reglas fallaban y han cambiado:**
-  - la inundabilidad se deducía de los cauces cercanos y no distinguía nada (AUC
-    0,48). Ahora sale de los mapas oficiales: 4 de las 454 plantas y 7 de los 454
-    puntos al azar están en zona inundable. Cuatro de cada cinco están en suelo
-    que nadie ha estudiado, y ahí no puntúa;
-  - el descarte a más de 10 km de una subestación tumbaba 27 plantas y 186 puntos
-    al azar. Ahora lo evita una línea de 50–400 kV a 5 km o menos, y la parcela
-    queda como mucho en REVISAR: vuelven 16 plantas y 24 puntos. **Se confirma**
-    con 118 plantas oficiales reservadas para eso y comprobadas una sola vez:
-    vuelven 9 de las 12 que descartaba.
-- **Lo que también se desprende:**
-  - las reglas de pendiente y de Red Natura descartan alrededor del 1 % de las
-    plantas reales;
-  - los criterios no distinguen por sí solos el suelo urbano (el 65 % de los
-    puntos urbanos saldría VIABLE): lo descarta la clase catastral, cuando se
-    conoce.
+Dos reglas fallaban y han cambiado:
 
-Método, fugas y limitaciones en [docs/CALIBRATION.md](docs/CALIBRATION.md)
-(en inglés). Se reproduce con `python -m solar_agent.calibration build`,
-`prefetch`, `score` y `analyze`, y la elección de la regla de los 10 km con
-`python -m solar_agent.calibration_grid options`.
+- **La inundabilidad** se deducía de los cauces cercanos y no distinguía nada. Ahora
+  sale de los mapas oficiales, y el suelo que nadie ha estudiado no puntúa.
+- **El descarte a más de 10 km de una subestación** tumbaba 27 de las plantas reales.
+  Ahora lo evita una línea a 5 km o menos, y vuelven 16. Comprobado una sola vez con 118
+  plantas oficiales reservadas para eso, se confirma: vuelven 9 de las 12 que descartaba.
+
+Todo el detalle, en [docs/CALIBRATION.md](docs/CALIBRATION.md) (en inglés).
 
 ## Fuentes de datos y atribución
 

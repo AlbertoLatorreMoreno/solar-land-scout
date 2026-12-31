@@ -141,6 +141,32 @@ Three more in the location of the parcel:
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 
+The web map, the demo and the documentation:
+
+- **New Localizador tab.** The public demo never showed the location verifier. Now it
+  explains it with one plot advertised in four ways: two are accepted and two are not. The
+  town is invented; the decisions come from the real engine, and a test fails if they change
+  (`python webapp/build_locator_demo.py` regenerates it).
+- **Every parcel is on the map.** Those that could not be analysed were hidden from the map
+  and the list; now they are grey. Markers that share a point or overlap are spread out at
+  every zoom, with a line to their real point: with 25 listings on one town centre, 24 were
+  partly covered. Two exact parcels at the same point were drawn 660 m away from it.
+- **Fixed: two parcels with the same number were mixed up.** A CSV without an `id` column
+  numbers its rows, so `manual-1` exists in all of them. The second file's parcel was dropped,
+  and a location verified for one was applied to the other.
+- **Fixed: the filters changed what you typed.** Spaces disappeared from the search, and 0.85
+  became 850 in "€/m²".
+- **Fixed in the web map:** "Ver en mapa" failed after resizing the window from the list; a
+  verification that finished took over the panel you were reading and could be launched twice;
+  "Copiar enlace" copied but asked again; the verdict was cut off the list on laptops; the panels
+  ran off small screens; the address kept an old parcel; the markers ignored the keyboard; and
+  a property made of several parcels showed only one.
+- The header adds up the MW of the viable parcels, not of the discarded ones too. The list
+  shows and filters by how reliable the location is, and the CSV export includes it.
+- `dashboard.html` shows the parcels that could not be analysed, and marks provisional verdicts.
+- **READMEs:** the location verifier comes first, the Spanish diagram includes it, and 14
+  statements that no longer matched the code are corrected, methodology included.
+
 ## 2.3.0 — December 2026 · criteria tested against real plants
 
 - **The scoring, tested against reality** ([docs/CALIBRATION.md](docs/CALIBRATION.md),

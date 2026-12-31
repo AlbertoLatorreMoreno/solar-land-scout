@@ -4,6 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Solar Land Scout · Andalucía — viabilidad fotovoltaica</title>
+<meta name="description" content="Encuentra la parcela real que hay detrás de un anuncio de suelo y puntúa si sirve para una planta solar, con datos oficiales de Andalucía.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Solar Land Scout">
+<meta property="og:title" content="Solar Land Scout · terrenos para plantas solares en Andalucía">
+<meta property="og:description" content="Encuentra la parcela real que hay detrás de un anuncio y puntúa si sirve para una planta solar, con datos oficiales y abiertos.">
+<meta property="og:url" content="https://albertolatorremoreno.github.io/solar-land-scout/">
+<meta property="og:image" content="https://albertolatorremoreno.github.io/solar-land-scout/img/portada.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="es_ES">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://albertolatorremoreno.github.io/solar-land-scout/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='34' fill='%23f59e0b'/%3E%3Cpath d='M54 22 38 54h12l-6 24 22-36H52z' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -30,21 +42,25 @@
 
   <div class="stats" id="stats"></div>
 
-  <nav class="tabs" role="tablist">
-    <button class="tab active" id="tab-map" role="tab" aria-selected="true">
+  <div class="tabs" role="tablist" aria-label="Vistas">
+    <button class="tab active" id="tab-map" role="tab" aria-selected="true" aria-controls="view-map">
       <svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Zm0 2.2 6 2v9.6l-6-2V6.2Z"/></svg>
       Mapa
     </button>
-    <button class="tab" id="tab-list" role="tab" aria-selected="false">
+    <button class="tab" id="tab-list" role="tab" aria-selected="false" aria-controls="view-list">
       <svg viewBox="0 0 24 24"><path d="M4 6h2v2H4V6Zm4 0h12v2H8V6ZM4 11h2v2H4v-2Zm4 0h12v2H8v-2ZM4 16h2v2H4v-2Zm4 0h12v2H8v-2Z"/></svg>
       Listado
     </button>
-  </nav>
+    <button class="tab" id="tab-locator" role="tab" aria-selected="false" aria-controls="view-locator">
+      <svg viewBox="0 0 24 24"><path d="M11 2h2v3.1A7 7 0 0 1 18.9 11H22v2h-3.1A7 7 0 0 1 13 18.9V22h-2v-3.1A7 7 0 0 1 5.1 13H2v-2h3.1A7 7 0 0 1 11 5.1V2Zm1 5a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0 3a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"/></svg>
+      Localizador
+    </button>
+  </div>
 </header>
 
 <div class="demo-banner" id="demo-banner" role="note" hidden>
-  <span>🧪 <b>Demo:</b> parcelas ficticias evaluadas por el agente con datos oficiales reales
-  (red eléctrica, Red Natura 2000, PVGIS, pendiente, inundación). No son terrenos en venta.</span>
+  <span>🧪 <b>Demo:</b> parcelas ficticias, puntuadas por el motor real con datos oficiales. No están en venta.
+  <span class="long" lang="en">Fictitious plots scored by the real engine on official data · <a href="https://github.com/AlbertoLatorreMoreno/solar-land-scout#readme" target="_blank" rel="noopener">read about it in English</a></span></span>
 </div>
 
 <main class="content">
@@ -71,15 +87,16 @@
     </div>
 
     <div class="map-filter" id="map-filter">
-      <button class="map-filter-toggle" id="mf-toggle">
+      <button class="map-filter-toggle" id="mf-toggle" aria-expanded="false" aria-controls="mf-body">
         <svg viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8L3 5Z"/></svg>
         Filtros <span class="mf-count" id="mf-count"></span>
         <span class="mf-caret" id="mf-caret">▾</span>
       </button>
       <div class="map-filter-body" id="mf-body" hidden>
         <div class="verdict-chips" id="mf-verdicts"></div>
-        <select id="mf-muni"><option value="">Todos los municipios</option></select>
-        <select id="mf-source"><option value="">Todos los orígenes</option></select>
+        <select id="mf-muni" aria-label="Municipio"><option value="">Todos los municipios</option></select>
+        <select id="mf-place" aria-label="Ubicación"><option value="">Cualquier ubicación</option></select>
+        <select id="mf-source" aria-label="Origen"><option value="">Todos los orígenes</option></select>
         <label class="range-field">Score ≥
           <input type="range" id="mf-score" min="0" max="100" step="5" value="0">
           <output id="mf-score-out">0</output>
@@ -104,15 +121,17 @@
   <!-- ───────── Vista LISTADO ───────── -->
   <section id="view-list" class="view">
     <div class="list-wrap">
-      <div class="toolbar">
+      <div class="toolbar" id="toolbar">
+        <button class="chip-btn" id="btn-toolbar" aria-controls="toolbar" aria-expanded="false">Filtros y orden</button>
         <div class="toolbar-row">
           <div class="search-box">
             <svg viewBox="0 0 24 24"><path d="M10 4a6 6 0 1 1 0 12 6 6 0 0 1 0-12Zm0-2a8 8 0 1 0 4.9 14.3l4.4 4.4 1.4-1.4-4.4-4.4A8 8 0 0 0 10 2Z"/></svg>
-            <input type="search" id="f-search" placeholder="Buscar por título, municipio o id…" autocomplete="off">
+            <input type="search" id="f-search" aria-label="Buscar" placeholder="Buscar por título, municipio o id…" autocomplete="off">
           </div>
           <div class="verdict-chips" id="f-verdicts"></div>
-          <select id="f-muni"><option value="">Todos los municipios</option></select>
-          <select id="f-source"><option value="">Todos los orígenes</option></select>
+          <select id="f-muni" aria-label="Municipio"><option value="">Todos los municipios</option></select>
+          <select id="f-place" aria-label="Ubicación"><option value="">Cualquier ubicación</option></select>
+          <select id="f-source" aria-label="Origen"><option value="">Todos los orígenes</option></select>
           <label class="sort-field">Ordenar
             <select id="f-sort" title="Ordenar el listado">
               <option value="score:desc">Score ↓</option>
@@ -124,6 +143,7 @@
               <option value="mw:desc">MW ↓</option>
               <option value="grid_km:asc">Dist. red ↑</option>
               <option value="slope_pct:asc">Pendiente ↑</option>
+              <option value="" hidden>Por columna</option>
             </select>
           </label>
           <button class="chip-btn ghost" id="f-reset">Restablecer</button>
@@ -155,8 +175,10 @@
           <thead>
             <tr id="table-head">
               <th data-sort="score" class="sortable num">Score</th>
-              <th data-sort="title" class="sortable">Propiedad</th>
+              <th data-sort="verdict" class="sortable">Veredicto</th>
+              <th data-sort="title" class="sortable">Terreno</th>
               <th data-sort="municipality" class="sortable">Municipio</th>
+              <th data-sort="place" class="sortable">Ubicación</th>
               <th data-sort="price_eur" class="sortable num">Precio</th>
               <th data-sort="price_m2" class="sortable num">€/m²</th>
               <th data-sort="size_ha" class="sortable num">Superficie</th>
@@ -165,8 +187,7 @@
               <th data-sort="slope_pct" class="sortable num">Pend.</th>
               <th>Punto débil</th>
               <th data-sort="source" class="sortable">Origen</th>
-              <th data-sort="verdict" class="sortable">Veredicto</th>
-              <th></th>
+              <th aria-label="Acciones"></th>
             </tr>
           </thead>
           <tbody id="table-body"></tbody>
@@ -179,8 +200,49 @@
     </div>
   </section>
 
+  <!-- ───────── Vista LOCALIZADOR ───────── -->
+  <section id="view-locator" class="view">
+    <div class="loc-wrap">
+      <h2>¿Qué parcela vende este anuncio?</h2>
+      <p class="loc-lead">Los anuncios casi nunca lo dicen: su punto suele ser el centro del pueblo, y la pendiente
+      o la distancia a la red serían las de otro terreno. Antes de fiarse de una nota hay que encontrar la parcela
+      real. Y una equivocada es peor que ninguna: <b>en la duda, no se elige</b>.</p>
+      <p class="loc-en" lang="en">Listings rarely say which plot they sell. The locator compares the text with every
+      plot in the town and accepts one only if it clearly stands out. Below, the same plot advertised in four ways.</p>
+
+      <ol class="loc-steps">
+        <li><b>Leer</b><span>Reglas sacan del texto superficie, paraje, lindes y citas.</span></li>
+        <li><b>Comparar</b><span>Cada parcela del municipio suma o resta según sus pruebas.</span></li>
+        <li class="agent"><b>Agente</b><span>Si nada destaca, Claude Code busca más pistas en el texto y las fotos. Propone; el código comprueba y decide.</span></li>
+        <li><b>Decidir</b><span>Si una destaca, se vuelve a puntuar allí. Si no, eliges tú entre tres.</span></li>
+      </ol>
+
+      <h3>El mismo terreno, anunciado de cuatro formas</h3>
+      <div class="loc-cases" id="loc-cases" role="tablist" aria-label="Ejemplos"></div>
+      <div class="loc-stage" id="loc-stage" role="tabpanel" aria-live="polite">
+        <div class="loc-card">
+          <h4>El anuncio</h4>
+          <blockquote id="loc-text"></blockquote>
+          <h4>Lo que se lee en él</h4>
+          <ul class="loc-read" id="loc-read"></ul>
+          <div id="loc-verdict"></div>
+        </div>
+        <div class="loc-card">
+          <div class="loc-map" id="loc-map"></div>
+          <div class="loc-key" id="loc-key"></div>
+        </div>
+        <ol class="loc-cands" id="loc-cands"></ol>
+      </div>
+      <p class="loc-note">Municipio, parcelas y anuncios son <b>inventados</b>, porque los reales no se pueden republicar.
+      Las decisiones no: las toma <a href="https://github.com/AlbertoLatorreMoreno/solar-land-scout/blob/main/solar_agent/evidence.py" target="_blank" rel="noopener">el mismo código</a>
+      que se usa con anuncios de verdad; aquí basta con los pasos 1, 2 y 4, sin el agente.
+      <a href="https://github.com/AlbertoLatorreMoreno/solar-land-scout/blob/main/docs/AGENTS.md" target="_blank" rel="noopener">Cómo está hecho</a> ·
+      <a href="https://github.com/AlbertoLatorreMoreno/solar-land-scout/blob/main/docs/BENCHMARK.md" target="_blank" rel="noopener">Cuánto acierta con subastas reales</a></p>
+    </div>
+  </section>
+
   <!-- ───────── Panel de detalle (compartido) ───────── -->
-  <aside class="detail" id="detail" aria-hidden="true">
+  <aside class="detail" id="detail" aria-hidden="true" aria-label="Ficha del terreno">
     <button class="detail-close" id="detail-close" aria-label="Cerrar">✕</button>
     <div class="detail-body" id="detail-body"></div>
   </aside>
@@ -189,7 +251,7 @@
 
 <footer class="footer">
   <span>Generado por <a href="https://github.com/AlbertoLatorreMoreno/solar-land-scout" target="_blank" rel="noopener"><strong>Solar Land Scout</strong></a> · pre-cribado automático, no sustituye estudios técnicos.</span>
-  <span>Fuentes: <a href="https://www.agenciaandaluzadelaenergia.es/MapMiea/" target="_blank" rel="noopener">Agencia Andaluza de la Energía</a> · <a href="https://joint-research-centre.ec.europa.eu/pvgis-online-tool_en" target="_blank" rel="noopener">PVGIS (JRC)</a> · <a href="https://natura2000.eea.europa.eu/" target="_blank" rel="noopener">EEA Red Natura 2000</a> · <a href="https://www.miteco.gob.es/es/agua/temas/gestion-de-los-riesgos-de-inundacion/snczi.html" target="_blank" rel="noopener">Ministerio para la Transición Ecológica y el Reto Demográfico (SNCZI)</a> · <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> · <a href="https://www.scne.es/" target="_blank" rel="noopener">IGN</a></span>
+  <details id="sources" open><summary>Fuentes</summary><a href="https://www.agenciaandaluzadelaenergia.es/MapMiea/" target="_blank" rel="noopener">Agencia Andaluza de la Energía</a> · <a href="https://joint-research-centre.ec.europa.eu/pvgis-online-tool_en" target="_blank" rel="noopener">PVGIS (JRC)</a> · <a href="https://natura2000.eea.europa.eu/" target="_blank" rel="noopener">EEA Red Natura 2000</a> · <a href="https://www.miteco.gob.es/es/agua/temas/gestion-de-los-riesgos-de-inundacion/snczi.html" target="_blank" rel="noopener">Ministerio para la Transición Ecológica y el Reto Demográfico (SNCZI)</a> · <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> · <a href="https://www.scne.es/" target="_blank" rel="noopener">IGN</a></details>
 </footer>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
@@ -203,6 +265,8 @@
     document.write('<script src="data/properties.local.js"><\/script>');
   }
 </script>
+<script src="data/locator.js"></script>
 <script src="js/app.js"></script>
+<script src="js/locator.js"></script>
 </body>
 </html>

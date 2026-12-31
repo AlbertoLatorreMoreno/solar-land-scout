@@ -2,8 +2,8 @@
 
 Solar Land Scout is a **pre-screening** tool: it ranks candidate parcels for a
 ground-mounted photovoltaic plant (1–50 MW) so that only the promising ones go
-on to a real technical study. Every number below is defined in
-[`solar_agent/config.yaml`](../solar_agent/config.yaml) and implemented in
+on to a real technical study. The weights and thresholds are in
+[`solar_agent/config.yaml`](../solar_agent/config.yaml); the scoring curves, in
 [`solar_agent/scoring.py`](../solar_agent/scoring.py).
 
 > 🇪🇸 Versión en español: [METODOLOGIA.md](METODOLOGIA.md)
@@ -63,10 +63,12 @@ treated as approximate.
    - the point floods every 10 or 100 years (the preferential-flow zone, which lies
      inside, admits no new medium-voltage installations);
    - every substation is more than 10 km away and only a nearby power line spared it
-     the discard, or the grid data is not firm;
+     the discard, or the grid data is not firm (outside Andalusia, or the official catalogue does
+     not answer);
    - it measures 1 to 2 ha: it falls short of the minimum power (1 MW);
    - only OpenStreetMap answers for protected areas: it sees nearby edges, not
-     whether the point is inside.
+     whether the point is inside;
+   - an auction sells only a share or a right.
 6. **Urban land according to the Catastro** → `DESCARTAR`: the project only
    screens rustic land. If the coordinates are exact and nobody gave the class, the
    Catastro is asked about that point. If it does not answer, or the point falls on
@@ -107,7 +109,8 @@ states no surface there is nothing to compare, and that alone does not make it p
 
 Listing portals usually geocode a plot to the centre of its municipality, which
 makes the point-dependent criteria unreliable. Every parcel keeps its
-provisional verdict; the best candidates are verified:
+provisional verdict; the best candidates are verified, with the agent if asked. The other
+listings go through the free steps, until 500 Catastro requests are spent:
 
 1. **Candidates.** N1 = the best by the full provisional score; N2 = the best by
    the score without location criteria (the area; ties broken by the lowest
@@ -166,9 +169,10 @@ Rows marked `exacta` skip this step.
 - **Slope is scored in bands, not with a hard cut at 15 %.** Fixed-tilt
   structures accept up to ~15–17° (27–30 %) with extra cost; the original cut
   discarded parcels that were actually buildable.
-- **Graceful degradation.** If an official service fails, the pipeline falls back
-  to OpenStreetMap; if that fails too, the criterion gets a neutral score and
-  the result says so.
+- **Graceful degradation.** If the grid service fails, the pipeline uses
+  OpenStreetMap; if the EEA fails, the Junta's layer and then OpenStreetMap. Where
+  there is no fallback, or it fails too, the criterion gets a neutral score and the
+  result says so.
 
 ## Limitations
 
@@ -190,6 +194,7 @@ Rows marked `exacta` skip this step.
 - The elevation model is coarse (~90 m), so slope describes the surroundings of
   the point, not every corner of the parcel.
 - Official grid data covers **Andalusia** only; elsewhere the pipeline uses OSM
-  substations with lower confidence, and no power line spares the discard.
+  substations with lower confidence, so the distance never discards there and the
+  parcel is `REVISAR` at most.
 - **A nearby power line is not a connection.** The tool does not know whether it
   has capacity or accepts a new substation: ask the grid operator first.

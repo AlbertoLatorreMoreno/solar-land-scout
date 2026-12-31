@@ -10,8 +10,9 @@ const VERDICT = {
   VIABLE:    { color: "#10b981", label: "VIABLE" },
   REVISAR:   { color: "#f59e0b", label: "REVISAR" },
   DESCARTAR: { color: "#f43f5e", label: "DESCARTAR" },
-  "SIN ANALIZAR": { color: "#64748b", label: "SIN ANALIZAR" },
+  "SIN ANALIZAR": { color: "#64748b", label: "SIN ANALIZAR" }, // falló una fuente: hay que verla igual
 };
+const cap = (s) => s.charAt(0) + s.slice(1).toLowerCase();
 const VOLTAGE_STYLE = {
   "400 kV": { color: "#e11d48", weight: 2.6 },
   "220 kV": { color: "#f97316", weight: 2.2 },
@@ -42,17 +43,28 @@ const PREC = {
   aproximada: { icon: "≈",  color: "#f59e0b" },
 };
 const pinfo = (p) => PREC[p.precision] || PREC.aproximada;
+const isExact = (p) => ["exacta", "verificada"].includes(p.precision);
+
+/* Lo que se sabe de la ubicación, en una palabra (columna y filtro) */
+const PLACE = {
+  verificada: { icon: "✅", label: "Verificada", color: "#047857", title: "Parcela real del Catastro, comprobada" },
+  exacta:     { icon: "📍", label: "Exacta", color: "#047857", title: "La coordenada es la de la parcela" },
+  ambigua:    { icon: "❔", label: "Ambigua", color: "#7c3aed", title: "Hay varias parcelas posibles: elige tú" },
+  aproximada: { icon: "≈",  label: "Aproximada", color: "#b45309", title: "El punto no es el de la parcela: veredicto provisional" },
+};
+const placeOf = (p) => isExact(p) ? p.precision : (p.verification || {}).status === "ambigua" ? "ambigua" : "aproximada";
 
 const fmtEur = (v) => v == null ? "—" : new Intl.NumberFormat("es-ES", { maximumFractionDigits: 0 }).format(v) + " €";
 const fmtNum = (v, d = 1) => v == null ? "—" : new Intl.NumberFormat("es-ES", { maximumFractionDigits: d }).format(v);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtUnit = (v, unit, d = 1) => v == null ? "—" : fmtNum(v, d) + unit;
+const fmtScore = (v) => v == null ? "?" : String(Math.round(v));
+/* Los enlaces salen de anuncios: solo se abre http(s), nunca «javascript:». */
+const safeUrl = (u) => /^https?:\/\//i.test(u || "") ? u : "";
 const vinfo = (p) => VERDICT[p.verdict] || { color: "#64748b", label: p.verdict || "—" };
 
-/* ───────── Datos + separación de coordenadas duplicadas ─────────
-   Varias parcelas del mismo municipio comparten coordenada (el anuncio
-   se geocodifica al casco urbano): se reparten en un pequeño círculo
-   para que todas sean clicables, marcándolas como aproximadas. */
-const PROPS = (window.SOLAR_PROPERTIES || []).map((p) => ({ ...p }));
+/* ───────── Datos ───────── */
+const PROPS = (window.SOLAR_PROPERTIES || []).map((p) => ({ ...p, url: safeUrl(p.url), match_url: safeUrl(p.match_url) }));
 /* Punto débil: el criterio de menor puntuación (los que descartan, primero). */
 function worstOf(p) {
   const cs = (p.criteria || []).filter((c) => c.score != null);
@@ -60,23 +72,6 @@ function worstOf(p) {
     cs.reduce((a, c) => (a == null || c.score < a.score ? c : a), null);
 }
 for (const p of PROPS) p.worst = worstOf(p);
-{
-  const groups = new Map();
-  for (const p of PROPS) {
-    const k = p.lat.toFixed(6) + "," + p.lon.toFixed(6);
-    (groups.get(k) || groups.set(k, []).get(k)).push(p);
-  }
-  for (const g of groups.values()) {
-    if (g.length === 1) { g[0].dLat = g[0].lat; g[0].dLon = g[0].lon; continue; }
-    const R = 0.006;
-    g.forEach((p, i) => {
-      const a = (2 * Math.PI * i) / g.length - Math.PI / 2;
-      p.dLat = p.lat + R * Math.sin(a);
-      p.dLon = p.lon + (R * Math.cos(a)) / Math.cos((p.lat * Math.PI) / 180);
-      p.approx = !["exacta", "verificada"].includes(p.precision);
-    });
-  }
-}
 
 /* ───────── Aviso de datos de demostración ───────── */
 if (window.SOLAR_DATASET === "demo") {
@@ -85,16 +80,16 @@ if (window.SOLAR_DATASET === "demo") {
 }
 
 /* ───────── Cabecera: estadísticas ───────── */
-{
-  const viables = PROPS.filter((p) => p.verdict === "VIABLE").length;
-  const mw = PROPS.reduce((s, p) => s + (p.mw || 0), 0);
+function renderStats() {
+  const viables = PROPS.filter((p) => p.verdict === "VIABLE");
+  const mw = viables.reduce((s, p) => s + (p.mw || 0), 0);
   // La que no se pudo analizar no tiene nota: no entra en la media como un cero.
   const scored = PROPS.filter((p) => p.score != null);
   const avg = scored.length ? scored.reduce((s, p) => s + p.score, 0) / scored.length : null;
   document.getElementById("stats").innerHTML = `
     <div class="stat"><b>${PROPS.length}</b><span>terrenos</span></div>
-    <div class="stat viable"><b>${viables}</b><span>viables</span></div>
-    <div class="stat mw"><b>${fmtNum(mw, 0)}</b><span>MW potenc.</span></div>
+    <div class="stat viable"><b>${viables.length}</b><span>viables</span></div>
+    <div class="stat mw" title="Potencia que cabría en los terrenos viables"><b>${fmtNum(mw, 0)}</b><span>MW viables</span></div>
     <div class="stat"><b>${fmtNum(avg, 0)}</b><span>score medio</span></div>`;
 }
 
@@ -156,6 +151,14 @@ const subLayer = L.layerGroup(
   )
 ).addTo(map);
 
+/* De lejos, los puntos pequeños: si no, tapan las líneas y las parcelas */
+function sizeSubs() {
+  const z = map.getZoom(), radius = z <= 8 ? 1.8 : z <= 10 ? 3 : 4;
+  subLayer.eachLayer((m) => { m.setStyle({ weight: z <= 8 ? 0.9 : 1.4 }); m.setRadius(radius); });
+}
+sizeSubs();
+map.on("zoomend", sizeSubs);
+
 /* Conmutadores de capas */
 {
   const wrap = document.getElementById("layer-toggles");
@@ -176,41 +179,100 @@ const subLayer = L.layerGroup(
     e.target.checked ? map.addLayer(layer) : map.removeLayer(layer);
   });
 
-  document.getElementById("verdict-legend").innerHTML = Object.values(VERDICT)
-    .map((v) => {
-      const n = PROPS.filter((p) => p.verdict === v.label).length;
-      return `<div class="legend-row"><span class="legend-pin" style="background:${v.color}">${n}</span>
-        ${v.label.charAt(0) + v.label.slice(1).toLowerCase()}<span class="layer-count">${n} terreno${n === 1 ? "" : "s"}</span></div>`;
-    }).join("");
+}
+
+/* Leyenda: solo lo que hay en el mapa */
+function renderLegend() {
+  const rows = Object.values(VERDICT).flatMap((v) => {
+    const n = PROPS.filter((p) => p.verdict === v.label).length;
+    if (!n && v.label === "SIN ANALIZAR") return [];
+    return [`<div class="legend-row"><span class="legend-pin" style="background:${v.color}">${n}</span>
+      ${cap(v.label)}<span class="layer-count">${n} terreno${n === 1 ? "" : "s"}</span></div>`];
+  });
+  if (PROPS.some((p) => !isExact(p))) rows.push(
+    `<div class="legend-row small"><span class="legend-pin solid"></span>Relleno: parcela localizada</div>`,
+    `<div class="legend-row small"><span class="legend-pin hollow"></span>Hueco: ubicación aproximada, veredicto provisional</div>`);
+  if (PROPS.some((p) => (p.candidate || []).length)) rows.push(
+    `<div class="legend-row small"><span class="legend-tag">N1</span>De las mejores: se busca su parcela real</div>`);
+  document.getElementById("verdict-legend").innerHTML = rows.join("");
 }
 
 /* Marcadores de propiedades */
 const markers = new Map();
 /* Hueco = ubicación aproximada (veredicto provisional); relleno = parcela
    exacta o verificada. La marca N1/N2 señala los candidatos a verificación. */
-const isExact = (p) => ["exacta", "verificada"].includes(p.precision);
-const fmtScore = (p) => p.score == null ? "—" : Math.round(p.score);
 const candLabel = (p) => (p.candidate || []).join("·");
 const makeIcon = (p) => L.divIcon({
   className: "",
-  html: `<div class="prop-marker${isExact(p) ? "" : " hollow"}${p.precision === "verificada" ? " verified" : ""}" data-id="${esc(p.id)}" style="--vc:${vinfo(p).color}" title="${esc(p.precision_label || "")}${p.provisional ? " · veredicto provisional" : ""}">${fmtScore(p)}${candLabel(p) ? `<span class="cand">${esc(candLabel(p))}</span>` : ""}</div>`,
+  html: `<div class="prop-marker${isExact(p) ? "" : " hollow"}${p.precision === "verificada" ? " verified" : ""}" data-id="${esc(p.id)}" style="--vc:${vinfo(p).color}">${fmtScore(p.score)}${candLabel(p) ? `<span class="cand">${esc(candLabel(p))}</span>` : ""}</div>`,
   iconSize: [34, 34], iconAnchor: [17, 17],
 });
+const markerTitle = (p) => `${p.title} · ${cap(vinfo(p).label)}${p.provisional ? " (provisional)" : ""} · Ubicación: ${p.precision_label || "aproximada"}`;
 for (const p of PROPS) {
-  const m = L.marker([p.dLat, p.dLon], {
-    icon: makeIcon(p), title: p.title, zIndexOffset: 1000,
+  const m = L.marker([p.lat, p.lon], {
+    icon: makeIcon(p), title: markerTitle(p), alt: markerTitle(p), zIndexOffset: 1000,
   }).addTo(map);
   m.on("click", () => openDetail(p));
   markers.set(p.id, m);
 }
-const propBounds = L.latLngBounds(PROPS.map((p) => [p.dLat, p.dLon]));
+document.getElementById("map").addEventListener("keydown", (e) => {
+  const id = e.target.querySelector?.(":scope > .prop-marker")?.dataset.id;
+  if (id == null || !["Enter", " "].includes(e.key)) return;
+  e.preventDefault();
+  openDetail(PROPS.find((p) => p.id === id));
+});
+const propBounds = () => L.latLngBounds(PROPS.map((p) => [p.lat, p.lon]));
+
+/* Que se vean todos: muchos anuncios comparten punto (el centro del pueblo) y otros
+   se pisan de lejos. Cada marcador ocupa el hueco libre más cercano a su sitio, en
+   píxeles, y una línea lo une con su punto real. La coordenada no se toca nunca. */
+const legLayer = L.layerGroup().addTo(map);
+function spreadMarkers() {
+  legLayer.clearLayers();
+  const zoom = map.getZoom(), gap = zoom <= 8 ? 24 : 32;
+  map.getContainer().classList.toggle("far", zoom <= 8);
+  const cells = new Map(), cell = (v) => Math.floor(v / gap);
+  const free = (x, y) => {
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++)
+      for (const q of cells.get(`${cell(x) + i},${cell(y) + j}`) || [])
+        if (Math.hypot(q[0] - x, q[1] - y) < gap - 0.5) return false;
+    return true;
+  };
+  // Primero las exactas, y entre ellas las mejores: son las que se quedan en su sitio.
+  const shown = PROPS.filter((p) => map.hasLayer(markers.get(p.id)))
+    .sort((a, b) => isExact(b) - isExact(a) || (b.score ?? -1) - (a.score ?? -1));
+  for (const p of shown) {
+    const at = map.project([p.lat, p.lon], zoom);
+    let { x, y } = at;
+    for (let ring = 1; !free(x, y); ring++) {
+      const n = 6 * ring, far = (ring * gap) / 3;
+      for (let i = 0; i < n; i++) {
+        const a = (2 * Math.PI * i) / n - Math.PI / 2;
+        x = at.x + far * Math.cos(a);
+        y = at.y + far * Math.sin(a);
+        if (free(x, y)) break;
+      }
+    }
+    const k = `${cell(x)},${cell(y)}`;
+    (cells.get(k) || cells.set(k, []).get(k)).push([x, y]);
+    const moved = Math.hypot(x - at.x, y - at.y) > 1;
+    const to = moved ? map.unproject([x, y], zoom) : L.latLng(p.lat, p.lon);
+    markers.get(p.id).setLatLng(to);
+    if (moved) {
+      const color = vinfo(p).color;
+      L.polyline([[p.lat, p.lon], to], { renderer: canvas, color, weight: 1.5, opacity: 0.8, interactive: false }).addTo(legLayer);
+      L.circleMarker([p.lat, p.lon], { renderer: canvas, radius: 3, color: "#fff", weight: 1, fillColor: color, fillOpacity: 1, interactive: false }).addTo(legLayer);
+    }
+  }
+}
+map.on("zoomend", spreadMarkers);
 
 document.getElementById("btn-fit-andalucia").onclick = () => map.flyToBounds(ANDALUCIA_BOUNDS, { padding: [10, 10] });
 const layersPanel = document.getElementById("layers-panel");
 document.getElementById("btn-layers").onclick = (e) =>
   e.currentTarget.setAttribute("aria-expanded", layersPanel.classList.toggle("open"));
 document.getElementById("btn-fit-props").onclick = () => {
-  if (PROPS.length) map.flyToBounds(propBounds, { padding: [70, 70] });
+  if (PROPS.length) map.flyToBounds(propBounds(), { padding: [70, 70] });
 };
 
 function highlightMarker(id) {
@@ -219,27 +281,34 @@ function highlightMarker(id) {
 }
 
 /* ───────── Pestañas ───────── */
-const views = { map: document.getElementById("view-map"), list: document.getElementById("view-list") };
-const tabs = { map: document.getElementById("tab-map"), list: document.getElementById("tab-list") };
+const VIEWS = ["map", "list", "locator"];
+const views = Object.fromEntries(VIEWS.map((k) => [k, document.getElementById("view-" + k)]));
+const tabs = Object.fromEntries(VIEWS.map((k) => [k, document.getElementById("tab-" + k)]));
+let VIEW = "map";
+const inList = () => VIEW === "list";
 function showView(which) {
-  for (const k of ["map", "list"]) {
+  VIEW = which;
+  for (const k of VIEWS) {
     views[k].classList.toggle("active", k === which);
     tabs[k].classList.toggle("active", k === which);
     tabs[k].setAttribute("aria-selected", k === which);
   }
-  if (which === "map") setTimeout(() => map.invalidateSize(), 60);
+  // Enseguida, no al rato: con el mapa a tamaño cero, un flyTo da coordenadas NaN.
+  if (which === "map") map.invalidateSize({ animate: false });
+  syncURL();
 }
-tabs.map.onclick = () => showView("map");
-tabs.list.onclick = () => showView("list");
+for (const k of VIEWS) tabs[k].onclick = () => { if (k === "locator") closeDetail(); showView(k); };
 
 /* ───────── Agente geolocalizador (requiere webapp/server.py) ───────── */
-let AGENT_ON = false;
+let AGENT_ON = false;         // hay servidor local: se puede verificar
+let CLAUDE_ON = false;        // y además puede lanzar el agente (Claude Code)
 let CURRENT_DETAIL = null;   // {p, fromList} de la ficha abierta
 // El servidor del agente solo existe en local: en la web publicada no se busca.
 const IS_LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
 (IS_LOCAL ? fetch("/api/health") : Promise.reject(new Error("sin servidor local")))
   .then((r) => r.json()).then((d) => {
   AGENT_ON = !!d.ok;
+  CLAUDE_ON = !!d.agent;
   // si ya hay una ficha abierta (deep-link), re-pintarla con el botón
   if (AGENT_ON && CURRENT_DETAIL && detail.classList.contains("open")) {
     openDetail(CURRENT_DETAIL.p, { fromList: CURRENT_DETAIL.fromList });
@@ -251,6 +320,7 @@ function toast(msg, ms = 7000) {
   if (!t) {
     t = document.createElement("div");
     t.id = "toast";
+    t.setAttribute("role", "status");
     document.body.appendChild(t);
   }
   t.textContent = msg;
@@ -259,45 +329,59 @@ function toast(msg, ms = 7000) {
   t._h = setTimeout(() => t.classList.remove("show"), ms);
 }
 
-async function refineLocation(p, btn, ref = "") {
-  const label = btn.innerHTML;
-  btn.disabled = true;
-  btn.innerHTML = `<span class="spin"></span> ${ref ? "Recalificando…" : "Verificando (puede tardar unos minutos)…"}`;
+/* Una verificación tarda minutos y mientras se puede mirar otra ficha: al acabar
+   solo se repinta la suya si sigue abierta, y no se lanza dos veces la misma. */
+const RUNNING = new Set();
+async function refineLocation(p, ref = "") {
+  if (RUNNING.has(p.id)) return;
+  RUNNING.add(p.id);
+  const open = () => CURRENT_DETAIL?.p === p && detail.classList.contains("open");
+  const repaint = () => { if (open()) openDetail(p, { fromList: inList(), keepScroll: true }); };
+  repaint();
+  let d;
   try {
     const r = await fetch("/api/geolocate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(ref ? { id: p.id, ref } : { id: p.id }),
     });
-    const d = await r.json();
-    if (!d.ok) {
-      toast("🤷 " + d.message, 7000);
-      if (d.verification && !ref) { p.verification = d.verification; openDetail(p, { fromList: views.list.classList.contains("active") }); return; }
-      btn.disabled = false;
-      btn.innerHTML = label;
-      return;
-    }
-    // actualizar la propiedad en memoria
-    Object.assign(p, d.prop, { dLat: d.prop.lat, dLon: d.prop.lon, approx: false });
-    p.worst = worstOf(p);
-    // mover y repintar el marcador
-    const m = markers.get(p.id);
-    if (m) { m.setLatLng([p.dLat, p.dLon]); m.setIcon(makeIcon(p)); }
-    renderList();
-    openDetail(p, { fromList: views.list.classList.contains("active") });
-    map.flyTo([p.dLat, p.dLon], Math.max(map.getZoom(), 13), { duration: 0.8 });
-    toast("✅ " + d.message);
+    d = await r.json();
   } catch {
     toast("⚠ No se pudo contactar con el verificador. Arranca la web con: python webapp/server.py");
-    btn.disabled = false;
-    btn.innerHTML = label;
+    return;
+  } finally {
+    RUNNING.delete(p.id);
+    if (!d) repaint();
   }
+  const name = open() ? "" : `${p.title}: `;
+  if (!d.ok) {
+    if (d.verification && !ref) p.verification = d.verification;
+    toast(`🤷 ${name}${d.message}`);
+  } else {
+    Object.assign(p, d.prop, { url: safeUrl(d.prop.url) });
+    p.worst = worstOf(p);
+    if (candOf === p) clearCandidates();
+    toast(`✅ ${name}${d.message}`);
+  }
+  const m = markers.get(p.id);
+  if (m) { m.setIcon(makeIcon(p)); m.options.title = markerTitle(p); if (m.getElement()) m.getElement().title = markerTitle(p); }
+  renderStats();
+  renderLegend();
+  renderList();
+  repaint();
+  if (d.ok && open() && VIEW === "map") map.flyTo([p.lat, p.lon], Math.max(map.getZoom(), 13), { duration: 0.8 });
 }
 
 /* Candidatas de una ubicación ambigua, para compararlas en el mapa */
 const candLayer = L.layerGroup().addTo(map);
-function showCandidates(p, focus) {
+let candOf = null; // de qué parcela son las chinchetas que se ven
+function clearCandidates() {
   candLayer.clearLayers();
+  candOf = null;
+}
+function showCandidates(p, focus) {
+  clearCandidates();
+  candOf = p;
   const pts = [];
   ((p.verification || {}).candidates || []).forEach((c, i) => {
     if (c.lat == null) return;
@@ -338,7 +422,7 @@ function verificationBlock(p) {
       ${(c.evidence || []).length ? `<small>${c.evidence.map((e) => esc(e.replace(/ \(×[\d.]+\)$/, ""))).join(" · ")}</small>` : ""}
       <div class="cand-act">
         ${c.lat != null ? `<button type="button" class="btn small" data-see="${i}">Ver en el mapa</button>` : ""}
-        ${AGENT_ON ? `<button type="button" class="btn small" data-pick="${esc(c.ref)}">Es esta</button>` : ""}
+        ${AGENT_ON ? `<button type="button" class="btn small" data-pick="${esc(c.ref)}"${RUNNING.has(p.id) ? " disabled" : ""}>Es esta</button>` : ""}
       </div></li>`).join("");
   const u = v.usage || {};
   const usage = u.turns ? `${u.turns} turnos · ${fmtNum((u.input_tokens || 0) / 1000, 1)}k tokens de entrada · ${fmtNum(u.agent_time_s, 0)} s` : "";
@@ -365,7 +449,13 @@ function critColor(score) {
   return score >= 70 ? VERDICT.VIABLE.color : score >= 45 ? VERDICT.REVISAR.color : VERDICT.DESCARTAR.color;
 }
 
-function openDetail(p, { fromList = false } = {}) {
+let backTo = null; // lo que tenía el foco antes de abrir la ficha
+function openDetail(p, { fromList = false, keepScroll = false } = {}) {
+  const body = document.getElementById("detail-body");
+  const scroll = keepScroll ? body.scrollTop : 0;
+  if (!detail.classList.contains("open")) backTo = document.activeElement;
+  const hadFocus = keepScroll && body.contains(document.activeElement);
+  if (candOf && candOf !== p) clearCandidates();
   CURRENT_DETAIL = { p, fromList };
   const v = vinfo(p);
   const C = 2 * Math.PI * 40;
@@ -379,12 +469,10 @@ function openDetail(p, { fromList = false } = {}) {
       <small>${esc(c.detail)}${c.source ? " · <em>" + esc(c.source) + "</em>" : ""}</small>
     </div>`).join("");
 
-  const notes = [
-    ...(p.approx ? ["📍 Ubicación aproximada: el marcador se ha separado ligeramente de otros del mismo punto."] : []),
-    ...(p.notes || []),
-  ];
+  const notes = p.notes || [];
+  const busy = RUNNING.has(p.id);
 
-  document.getElementById("detail-body").innerHTML = `
+  body.innerHTML = `
     <div class="detail-hero">
       <span class="verdict-pill" style="--c:${v.color}">${esc(v.label)}</span>
       ${p.provisional ? `<span class="tag-chip warn" title="${isExact(p) ? "La parcela del Catastro no cuadra con el anuncio" : "Ubicación aproximada: lo que depende del punto no descarta"}">Provisional</span>` : ""}
@@ -400,8 +488,8 @@ function openDetail(p, { fromList = false } = {}) {
       </div>
       ${verificationBlock(p)}
       ${(!isExact(p) && AGENT_ON)
-        ? `<button class="btn geo-btn" id="btn-geo">🛰 Verificar ubicación</button>
-           <p class="geo-status hint">La coordenada no es la de la parcela: el verificador buscará la parcela real (Catastro, topónimos y fotos del anuncio), la validará y recalificará el terreno allí.</p>`
+        ? `<button class="btn geo-btn" id="btn-geo"${busy ? " disabled" : ""}>${busy ? '<span class="spin"></span> Verificando (puede tardar unos minutos)…' : "🛰 Verificar ubicación"}</button>
+           <p class="geo-status hint">La coordenada no es la de la parcela. Se compara el anuncio con todas las parcelas del municipio${CLAUDE_ON ? " y, si no basta, un agente (Claude Code) busca más pistas" : ""}; si una destaca, el terreno se vuelve a puntuar allí.</p>`
         : ""}
       <div class="hero-grid">
         <div class="score-donut">
@@ -410,14 +498,14 @@ function openDetail(p, { fromList = false } = {}) {
             <circle cx="46" cy="46" r="40" fill="none" stroke="${v.color}" stroke-width="9"
               stroke-linecap="round" stroke-dasharray="${(C * (p.score || 0)) / 100} ${C}"/>
           </svg>
-          <div class="val">${fmtNum(p.score, 1)}<small>score</small></div>
+          <div class="val"><span>${fmtNum(p.score, 1)}</span><small>score</small></div>
         </div>
         <div class="kpis">
           <div class="kpi"><b>${fmtEur(p.price_eur)}</b><span>precio</span></div>
-          <div class="kpi"><b>${fmtNum(p.size_ha)} ha</b><span>superficie</span></div>
+          <div class="kpi"><b>${fmtUnit(p.size_ha, " ha")}</b><span>superficie</span></div>
           <div class="kpi"><b>${p.price_m2 != null ? fmtNum(p.price_m2, 2) + " €/m²" : "—"}</b><span>€ / m²</span></div>
-          <div class="kpi"><b>~${fmtNum(p.mw)} MW</b><span>potencia</span></div>
-          <div class="kpi"><b>${fmtNum(p.grid_km)} km</b><span>a subestación</span></div>
+          <div class="kpi"><b>${p.mw == null ? "—" : `~${fmtNum(p.mw)} MW`}</b><span>potencia</span></div>
+          <div class="kpi"><b>${fmtUnit(p.grid_km, " km")}</b><span>a subestación</span></div>
           <div class="kpi"><b>${esc(p.grid_sub || "—")}${p.grid_kv ? " · " + esc(p.grid_kv) : ""}</b><span>punto de red</span></div>
         </div>
       </div>
@@ -439,19 +527,20 @@ function openDetail(p, { fromList = false } = {}) {
   document.getElementById("btn-goto-map").onclick = () => {
     closeDetail();
     showView("map");
-    map.flyTo([p.dLat, p.dLon], Math.max(map.getZoom(), 13), { duration: 0.9 });
+    map.flyTo([p.lat, p.lon], Math.max(map.getZoom(), 13), { duration: 0.9 });
   };
 
   const geoBtn = document.getElementById("btn-geo");
-  if (geoBtn) geoBtn.onclick = () => refineLocation(p, geoBtn);
+  if (geoBtn) geoBtn.onclick = () => refineLocation(p);
   document.querySelectorAll("#detail-body [data-see]").forEach((b) => { b.onclick = () => showCandidates(p, +b.dataset.see); });
-  document.querySelectorAll("#detail-body [data-pick]").forEach((b) => { b.onclick = () => { candLayer.clearLayers(); refineLocation(p, b, b.dataset.pick); }; });
+  document.querySelectorAll("#detail-body [data-pick]").forEach((b) => { b.onclick = () => refineLocation(p, b.dataset.pick); });
 
   document.getElementById("btn-share").onclick = async (e) => {
-    const url = location.origin + location.pathname + "?sel=" + encodeURIComponent(p.id);
+    const btn = e.currentTarget; // tras el await ya es null
+    const url = location.href.split(/[?#]/)[0] + "?sel=" + encodeURIComponent(p.id);
     try {
       await navigator.clipboard.writeText(url);
-      e.currentTarget.innerHTML = "✓ Copiado";
+      btn.innerHTML = "✓ Copiado";
     } catch {
       prompt("Copia el enlace:", url);
     }
@@ -459,22 +548,35 @@ function openDetail(p, { fromList = false } = {}) {
 
   detail.classList.add("open");
   detail.setAttribute("aria-hidden", "false");
-  if (fromList) backdrop.classList.add("show");
+  backdrop.classList.toggle("show", fromList);
   highlightMarker(p.id);
-  document.querySelector(".detail-body").scrollTop = 0;
+  body.scrollTop = scroll;
+  if (!keepScroll || hadFocus) document.getElementById("detail-close").focus({ preventScroll: true });
+  if (VIEW === "map") uncover(p);
+  syncURL();
+}
+/* Que la ficha no tape el marcador que se acaba de pulsar */
+function uncover(p) {
+  const m = markers.get(p.id), room = map.getSize().x - detail.offsetWidth;
+  if (!m || !map.hasLayer(m) || room < 200) return;
+  const { x } = map.latLngToContainerPoint(m.getLatLng());
+  if (x > room - 30 && x <= map.getSize().x) map.panBy([x - room / 2, 0]);
 }
 function closeDetail() {
+  if (!detail.classList.contains("open")) return;
+  if (detail.contains(document.activeElement) && backTo?.isConnected) backTo.focus({ preventScroll: true });
   detail.classList.remove("open");
   detail.setAttribute("aria-hidden", "true");
   backdrop.classList.remove("show");
   document.querySelectorAll(".prop-marker.selected").forEach((el) => el.classList.remove("selected"));
+  syncURL();
 }
 document.getElementById("detail-close").onclick = closeDetail;
 backdrop.onclick = closeDetail;
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDetail(); });
 
 /* ───────── Listado: filtros + ordenación ───────── */
-const F = { search: "", verdicts: new Set(Object.keys(VERDICT)), muni: "", source: "", scoreMin: 0, priceMax: null, pricem2Max: null, haMin: null, gridMax: null };
+const F = { search: "", verdicts: new Set(Object.keys(VERDICT)), muni: "", source: "", place: "", scoreMin: 0, priceMax: null, pricem2Max: null, haMin: null, gridMax: null };
 let SORT = { key: "score", dir: -1 };
 
 /* Campos numéricos: id en listado, id en mapa, clave en F y parámetro de URL */
@@ -492,11 +594,14 @@ function syncURL() {
   setOrDel("q", F.search);
   setOrDel("muni", F.muni);
   setOrDel("src", F.source);
+  setOrDel("ubi", F.place);
   setOrDel("smin", F.scoreMin ? String(F.scoreMin) : "");
   for (const { key, q: qk } of NUM_FIELDS)
     setOrDel(qk, F[key] != null ? String(F[key]) : "");
-  setOrDel("verd", F.verdicts.size === Object.keys(VERDICT).length ? "" : [...F.verdicts].join(","));
+  setOrDel("verd", F.verdicts.size === Object.keys(VERDICT).length ? "" : [...F.verdicts].join(",") || "ninguno");
   setOrDel("sort", SORT.key === "score" && SORT.dir === -1 ? "" : `${SORT.key}:${SORT.dir === 1 ? "asc" : "desc"}`);
+  setOrDel("view", VIEW, "map");
+  setOrDel("sel", detail.classList.contains("open") ? CURRENT_DETAIL?.p.id : "");
   history.replaceState(null, "", location.pathname + (q.toString() ? "?" + q : "") + location.hash);
 }
 
@@ -504,9 +609,10 @@ function syncURL() {
 for (const boxId of ["f-verdicts", "mf-verdicts"]) {
   const box = document.getElementById(boxId);
   if (!box) continue;
-  box.innerHTML = Object.values(VERDICT).map((v) =>
+  box.innerHTML = Object.values(VERDICT)
+    .filter((v) => v.label !== "SIN ANALIZAR" || PROPS.some((p) => p.verdict === v.label)).map((v) =>
     `<button class="v-chip on" data-v="${v.label}" style="--c:${v.color}">
-      <span class="dotc"></span>${v.label.charAt(0) + v.label.slice(1).toLowerCase()}</button>`).join("");
+      <span class="dotc"></span>${cap(v.label)}</button>`).join("");
   box.addEventListener("click", (e) => {
     const b = e.target.closest(".v-chip");
     if (!b) return;
@@ -533,6 +639,12 @@ fillSelect(["f-source", "mf-source"],
     .sort((a, b) => sinfo({ source: a }).label.localeCompare(sinfo({ source: b }).label, "es")),
   (s) => SOURCE_META[s]?.label || s);
 
+{
+  const kinds = Object.keys(PLACE).filter((k) => PROPS.some((p) => placeOf(p) === k));
+  fillSelect(["f-place", "mf-place"], kinds, (k) => PLACE[k].label);
+}
+for (const id of ["f-place", "mf-place"])
+  document.getElementById(id).onchange = (e) => { F.place = e.target.value; renderList(); };
 for (const id of ["f-muni", "mf-muni"])
   document.getElementById(id).onchange = (e) => { F.muni = e.target.value; renderList(); };
 for (const id of ["f-source", "mf-source"])
@@ -540,7 +652,7 @@ for (const id of ["f-source", "mf-source"])
 for (const id of ["f-score", "mf-score"])
   document.getElementById(id).addEventListener("input", (e) => { F.scoreMin = +e.target.value; renderList(); });
 
-document.getElementById("f-search").addEventListener("input", (e) => { F.search = e.target.value.trim().toLowerCase(); renderList(); });
+document.getElementById("f-search").addEventListener("input", (e) => { F.search = e.target.value; renderList(); });
 
 /* campos numéricos: listado y mapa comparten estado (priceMax, €/m², ha, red) */
 for (const { ids, key } of NUM_FIELDS)
@@ -561,21 +673,25 @@ document.getElementById("f-sort").addEventListener("change", (e) => {
 
 /* refleja F/SORT en TODOS los controles (mantiene listado y mapa sincronizados) */
 function reflectFilters() {
-  const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+  // El campo en el que se escribe no se toca: se comería los espacios y los decimales.
+  const setVal = (id, val) => { const el = document.getElementById(id); if (el && el !== document.activeElement) el.value = val; };
   setVal("f-search", F.search);
   for (const id of ["f-muni", "mf-muni"]) setVal(id, F.muni);
   for (const id of ["f-source", "mf-source"]) setVal(id, F.source);
+  for (const id of ["f-place", "mf-place"]) setVal(id, F.place);
   for (const id of ["f-score", "mf-score"]) setVal(id, F.scoreMin);
   document.getElementById("f-score-out").textContent = String(F.scoreMin);
   const mso = document.getElementById("mf-score-out"); if (mso) mso.textContent = String(F.scoreMin);
   for (const { ids, key } of NUM_FIELDS)
     for (const id of ids) setVal(id, F[key] ?? "");
-  setVal("f-sort", `${SORT.key}:${SORT.dir === 1 ? "asc" : "desc"}`);
+  const sort = document.getElementById("f-sort");
+  sort.value = `${SORT.key}:${SORT.dir === 1 ? "asc" : "desc"}`;
+  if (sort.selectedIndex < 0) sort.value = ""; // ordenado por una columna que no está en la lista
   document.querySelectorAll(".v-chip").forEach((b) => b.classList.toggle("on", F.verdicts.has(b.dataset.v)));
 }
 
 function resetFilters() {
-  F.search = ""; F.muni = ""; F.source = ""; F.scoreMin = 0;
+  F.search = ""; F.muni = ""; F.source = ""; F.place = ""; F.scoreMin = 0;
   F.priceMax = F.pricem2Max = F.haMin = F.gridMax = null;
   F.verdicts = new Set(Object.keys(VERDICT));
   renderList();
@@ -588,17 +704,26 @@ for (const id of ["f-reset", "empty-reset", "mf-reset"])
   const body = document.getElementById("mf-body");
   document.getElementById("mf-toggle").onclick = () => {
     body.hidden = !body.hidden;
+    document.getElementById("mf-toggle").setAttribute("aria-expanded", !body.hidden);
     document.getElementById("mf-caret").textContent = body.hidden ? "▾" : "▴";
   };
 }
 
-/* cabeceras ordenables */
+/* en el móvil, los filtros del listado y las fuentes empiezan plegados */
+document.getElementById("btn-toolbar").onclick = (e) =>
+  e.currentTarget.setAttribute("aria-expanded", document.getElementById("toolbar").classList.toggle("open"));
+if (matchMedia("(max-width: 600px)").matches) document.getElementById("sources").open = false;
+
+/* cabeceras ordenables, también con el teclado */
+document.querySelectorAll("#table-head th.sortable").forEach((th) => {
+  th.innerHTML = `<button type="button">${th.innerHTML}</button>`;
+});
 document.getElementById("table-head").addEventListener("click", (e) => {
   const th = e.target.closest("th.sortable");
   if (!th) return;
   const key = th.dataset.sort;
   if (SORT.key === key) SORT.dir = -SORT.dir;
-  else SORT = { key, dir: ["title", "municipality", "verdict"].includes(key) ? 1 : -1 };
+  else SORT = { key, dir: ["title", "municipality", "verdict", "place", "source"].includes(key) ? 1 : -1 };
   renderList();
 });
 
@@ -609,12 +734,15 @@ function syncMarkers(visibleIds) {
     if (on && !map.hasLayer(m)) m.addTo(map);
     else if (!on && map.hasLayer(m)) map.removeLayer(m);
   }
+  spreadMarkers();
 }
 
 function filtered() {
+  const text = F.search.trim().toLowerCase();
   return PROPS.filter((p) =>
     F.verdicts.has(p.verdict) &&
-    (!F.search || (p.title + " " + p.municipality + " " + p.id).toLowerCase().includes(F.search)) &&
+    (!text || [p.title, p.municipality, p.id].join(" ").toLowerCase().includes(text)) &&
+    (!F.place || placeOf(p) === F.place) &&
     (!F.muni || p.municipality === F.muni) &&
     (!F.source || p.source === F.source) &&
     (p.score || 0) >= F.scoreMin &&
@@ -627,8 +755,9 @@ function filtered() {
 
 function renderList() {
   const fset = filtered();
+  const by = (p) => SORT.key === "place" ? PLACE[placeOf(p)].label : p[SORT.key];
   const rows = fset.slice().sort((a, b) => {
-    const x = a[SORT.key], y = b[SORT.key];
+    const x = by(a), y = by(b);
     if (x == null && y == null) return 0;
     if (x == null) return 1;
     if (y == null) return -1;
@@ -639,6 +768,8 @@ function renderList() {
   document.querySelectorAll("#table-head th").forEach((th) => {
     th.classList.toggle("sorted", th.dataset.sort === SORT.key);
     th.classList.toggle("desc", th.dataset.sort === SORT.key && SORT.dir === -1);
+    if (th.dataset.sort === SORT.key) th.setAttribute("aria-sort", SORT.dir === 1 ? "ascending" : "descending");
+    else th.removeAttribute("aria-sort");
   });
 
   document.getElementById("result-count").textContent = `Mostrando ${rows.length} de ${PROPS.length} terrenos`;
@@ -655,24 +786,26 @@ function renderList() {
     const v = vinfo(p);
     const s = sinfo(p);
     const w = p.worst;
+    const pl = PLACE[placeOf(p)];
     return `<tr data-id="${esc(p.id)}">
-      <td class="num"><span class="score-pill" style="--c:${v.color};--p:${p.score || 0}"><i>${fmtScore(p)}</i></span></td>
-      <td class="cell-title"><b title="${esc(p.title)}">${esc(p.title)}</b><small>id ${esc(p.id)}${p.provisional ? " · provisional" : ""}${candLabel(p) ? " · " + esc(candLabel(p)) : ""}</small></td>
-      <td>${esc(p.municipality)}</td>
+      <td class="num"><span class="score-pill" style="--c:${v.color};--p:${p.score || 0}"><i>${fmtScore(p.score)}</i></span></td>
+      <td><span class="verdict-pill" style="--c:${v.color}">${esc(v.label)}</span>${p.provisional ? '<small class="prov">provisional</small>' : ""}</td>
+      <td class="cell-title"><button type="button" class="row-open" title="${esc(p.title)}">${esc(p.title)}</button><small>id ${esc(p.id)}${candLabel(p) ? " · " + esc(candLabel(p)) : ""}</small></td>
+      <td>${esc(p.municipality || "—")}</td>
+      <td><span class="place" style="--c:${pl.color}" title="${esc(pl.title)}">${pl.icon} ${pl.label}</span></td>
       <td class="num">${fmtEur(p.price_eur)}</td>
-      <td class="num">${p.price_m2 != null ? fmtNum(p.price_m2, 2) : "—"}</td>
-      <td class="num">${fmtNum(p.size_ha)} ha</td>
+      <td class="num">${fmtNum(p.price_m2, 2)}</td>
+      <td class="num">${fmtUnit(p.size_ha, " ha")}</td>
       <td class="num">${fmtNum(p.mw)}</td>
-      <td class="num">${fmtNum(p.grid_km)} km</td>
-      <td class="num">${fmtNum(p.slope_pct)}%</td>
+      <td class="num">${fmtUnit(p.grid_km, " km")}</td>
+      <td class="num">${fmtUnit(p.slope_pct, " %")}</td>
       <td>${w ? `<span class="worst${w.hard_fail ? " hf" : ""}" title="${esc(w.detail)}">${w.hard_fail ? "⛔" : "⚠"} ${esc(w.name)} <i>${fmtNum(w.score, 0)}</i></span>` : "—"}</td>
       <td><span class="src-chip" style="--c:${s.color}"><i></i>${esc(s.label)}</span></td>
-      <td><span class="verdict-pill" style="--c:${v.color}">${esc(v.label)}</span></td>
       <td><div class="row-actions">
-        <button class="icon-btn act-map" title="Ver en mapa">
+        <button class="icon-btn act-map" title="Ver en mapa" aria-label="Ver en mapa">
           <svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 1 7 7c0 5.2-7 13-7 13S5 14.2 5 9a7 7 0 0 1 7-7Zm0 9.5A2.5 2.5 0 1 0 12 6.5a2.5 2.5 0 0 0 0 5Z"/></svg>
         </button>
-        ${p.url ? `<a class="icon-btn" href="${esc(p.url)}" target="_blank" rel="noopener" title="Ver anuncio">
+        ${p.url ? `<a class="icon-btn" href="${esc(p.url)}" target="_blank" rel="noopener" title="Ver anuncio" aria-label="Ver anuncio">
           <svg viewBox="0 0 24 24"><path d="M14 3h7v7h-2V6.4l-9.3 9.3-1.4-1.4L17.6 5H14V3ZM5 5h6v2H7v10h10v-4h2v6H5V5Z"/></svg></a>` : ""}
       </div></td>
     </tr>`;
@@ -687,8 +820,8 @@ document.getElementById("table-body").addEventListener("click", (e) => {
   if (e.target.closest("a")) return;            // enlace externo: no abrir panel
   if (e.target.closest(".act-map")) {           // botón "ver en mapa"
     showView("map");
-    map.flyTo([p.dLat, p.dLon], 13, { duration: 0.9 });
-    setTimeout(() => openDetail(p), 350);
+    openDetail(p);
+    map.flyTo([p.lat, p.lon], 13, { duration: 0.9 });
     return;
   }
   openDetail(p, { fromList: true });
@@ -698,12 +831,18 @@ document.getElementById("table-body").addEventListener("click", (e) => {
 document.getElementById("btn-export").onclick = () => {
   const cols = ["id", "title", "municipality", "source", "verdict", "score",
                 "price_eur", "price_m2", "size_ha", "mw", "grid_km", "grid_sub",
-                "slope_pct", "irr_kwh", "lat", "lon", "url"];
-  const cell = (v) => v == null ? "" :
-    /[";\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
+                "slope_pct", "irr_kwh", "lat", "lon", "precision_label", "provisional", "ref_catastral", "url"];
+  // Un título que empiece por «=» no debe ejecutarse como fórmula en Excel.
+  const cell = (v) => {
+    if (v == null) return "";
+    if (typeof v === "boolean") return v ? "sí" : "no";
+    if (typeof v === "number") return String(v).replace(".", ",");
+    const t = /^[=+\-@\t\r]/.test(v) ? "'" + v : String(v);
+    return /[";\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+  };
   const lines = [cols.join(";")];
   for (const p of filtered().sort((a, b) => (b.score || 0) - (a.score || 0))) {
-    lines.push(cols.map((c) => cell(typeof p[c] === "number" ? String(p[c]).replace(".", ",") : p[c])).join(";"));
+    lines.push(cols.map((c) => cell(p[c])).join(";"));
   }
   const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
   const a = Object.assign(document.createElement("a"), {
@@ -720,26 +859,29 @@ document.getElementById("btn-export").onclick = () => {
   F.search = q.get("q") || "";
   F.muni = q.get("muni") || "";
   F.source = q.get("src") || "";
-  F.scoreMin = +q.get("smin") || 0;
-  for (const { key, q: qk } of NUM_FIELDS) F[key] = q.get(qk) ? +q.get(qk) : null;
+  F.place = PLACE[q.get("ubi")] ? q.get("ubi") : "";
+  F.scoreMin = Math.min(100, Math.max(0, +q.get("smin") || 0));
+  for (const { key, q: qk } of NUM_FIELDS) {
+    const n = q.get(qk) ? Number(q.get(qk)) : NaN;
+    F[key] = Number.isFinite(n) ? n : null;
+  }
   if (q.get("verd")) {
     const vs = q.get("verd").split(",").filter((v) => VERDICT[v]);
-    if (vs.length) F.verdicts = new Set(vs);
+    if (vs.length || q.get("verd") === "ninguno") F.verdicts = new Set(vs);
   }
   if (q.get("sort")) {
     const [k, d] = q.get("sort").split(":");
-    if (k) SORT = { key: k, dir: d === "asc" ? 1 : -1 };
+    if (document.querySelector(`#table-head [data-sort="${CSS.escape(k)}"]`)) SORT = { key: k, dir: d === "asc" ? 1 : -1 };
   }
   // renderList() llama a reflectFilters(), que vuelca F en TODOS los controles
   renderList();
 
-  if (q.get("view") === "list") showView("list");
-  const sel = q.get("sel");
-  if (sel) {
-    const p = PROPS.find((x) => x.id === sel);
-    if (p) {
-      if (q.get("view") !== "list") map.setView([p.dLat, p.dLon], 13);
-      openDetail(p, { fromList: q.get("view") === "list" });
-    }
+  renderStats();
+  renderLegend();
+  if (VIEWS.includes(q.get("view"))) showView(q.get("view"));
+  const p = VIEW !== "locator" && PROPS.find((x) => x.id === q.get("sel"));
+  if (p) {
+    if (VIEW === "map") map.setView([p.lat, p.lon], 13);
+    openDetail(p, { fromList: inList() });
   }
 }

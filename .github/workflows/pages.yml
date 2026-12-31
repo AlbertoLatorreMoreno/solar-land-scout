@@ -11,6 +11,8 @@ on:
       - "webapp/js/**"
       - "webapp/data/grid.js"
       - "webapp/data/properties.js"
+      - "webapp/data/locator.js"
+      - "webapp/img/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -35,8 +37,8 @@ jobs:
       - name: Preparar el sitio (solo archivos estáticos de la demo)
         run: |
           mkdir -p _site/data
-          cp -r webapp/index.html webapp/css webapp/js _site/
-          cp webapp/data/grid.js webapp/data/properties.js _site/data/
+          cp -r webapp/index.html webapp/css webapp/js webapp/img _site/
+          cp webapp/data/grid.js webapp/data/properties.js webapp/data/locator.js _site/data/
 
       - uses: actions/configure-pages@v5
 

@@ -2,9 +2,9 @@
 
 Solar Land Scout es una herramienta de **pre-cribado**: ordena parcelas
 candidatas para una planta fotovoltaica en suelo (1–50 MW) para que solo las
-prometedoras pasen a un estudio técnico real. Todos los valores están en
-[`solar_agent/config.yaml`](../solar_agent/config.yaml) y se aplican en
-[`solar_agent/scoring.py`](../solar_agent/scoring.py).
+prometedoras pasen a un estudio técnico real. Los pesos y umbrales
+están en [`solar_agent/config.yaml`](../solar_agent/config.yaml), y las curvas de
+puntuación, en [`solar_agent/scoring.py`](../solar_agent/scoring.py).
 
 > 🇬🇧 English version: [METHODOLOGY.md](METHODOLOGY.md)
 
@@ -62,10 +62,12 @@ como aproximada.
    - el punto se inunda cada 10 o 100 años (la zona de flujo preferente, que está
      dentro, no admite instalaciones nuevas de media tensión);
    - todas las subestaciones están a más de 10 km y solo una línea cercana le ha
-     evitado el descarte, o el dato de la red no es firme;
+     evitado el descarte, o el dato de la red no es firme (fuera de Andalucía, o si no
+     contesta el catálogo oficial);
    - mide entre 1 y 2 ha: no llega a la potencia mínima (1 MW);
    - de los espacios protegidos solo responde OpenStreetMap, que ve los bordes
-     cercanos pero no si el punto está dentro.
+     cercanos pero no si el punto está dentro;
+   - una subasta vende solo una parte o un derecho.
 6. **Suelo urbano según el Catastro** → `DESCARTAR`: el proyecto solo criba
    suelo rústico. Si la coordenada es exacta y nadie ha dicho la clase, se le
    pregunta al Catastro por ese punto. Si no contesta, o el punto cae en un
@@ -106,7 +108,8 @@ subasta no da superficie no hay nada que comparar, y eso solo no la hace provisi
 
 Los portales suelen geocodificar el terreno al centro del municipio, así que los
 criterios que dependen del punto no son fiables. Todas las parcelas conservan su
-veredicto provisional y se verifican las mejores candidatas:
+veredicto provisional y se verifican las mejores candidatas, con el agente si se pide.
+Los demás anuncios pasan por los pasos gratuitos, hasta gastar 500 peticiones al Catastro:
 
 1. **Candidatas.** N1 = las mejores por la puntuación provisional completa;
    N2 = las mejores por la puntuación sin criterios de ubicación (la superficie;
@@ -165,9 +168,10 @@ Las filas marcadas como `exacta` se saltan este paso.
 - **La pendiente puntúa por tramos, sin corte duro en el 15 %.** La estructura
   fija admite hasta ~15–17° (27–30 %) con sobrecoste; el corte original
   descartaba parcelas construibles.
-- **Degradación elegante.** Si falla un servicio oficial, el flujo usa
-  OpenStreetMap; si también falla, el criterio recibe una puntuación neutral y
-  el resultado lo dice.
+- **Degradación elegante.** Si falla el servicio de la red, el flujo usa
+  OpenStreetMap; si falla la EEA, la capa de la Junta y después OpenStreetMap. Donde
+  no hay respaldo, o también falla, el criterio recibe una puntuación neutral y el
+  resultado lo dice.
 
 ## Limitaciones
 
@@ -188,7 +192,8 @@ Las filas marcadas como `exacta` se saltan este paso.
 - El modelo de elevación es grueso (~90 m): la pendiente describe el entorno
   del punto, no cada rincón de la parcela.
 - Los datos oficiales de red cubren solo **Andalucía**; fuera, el flujo usa
-  subestaciones de OSM con menos confianza, y ninguna línea evita el descarte.
+  subestaciones de OSM con menos confianza: allí la distancia no descarta y la
+  parcela queda como mucho en `REVISAR`.
 - **Una línea cercana no es una conexión.** La herramienta no sabe si tiene
   capacidad ni si admite una subestación nueva: hay que preguntar antes a la
   distribuidora.
