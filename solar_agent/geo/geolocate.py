@@ -107,6 +107,16 @@ def find_refs(up: str) -> list[tuple[str, int]]:
     return found + [(m.group(1) + m.group(2), m.end()) for m in _RC_SPLIT_RE.finditer(up)]
 
 
+def sealed_refs(up: str, found: list[tuple[str, int]]) -> set[str]:
+    """Las que el texto escribe con sus 20 caracteres y letras de control que cuadran."""
+    return {
+        rc
+        for rc, end in found
+        if (tail := _RC_TAIL.match(up, end))
+        and not wrong_control(rc + "".join(filter(None, tail.groups())))
+    }
+
+
 def check_refs(up: str, found: list[tuple[str, int]]) -> tuple[list[str], list[str]]:
     """``(buenas, mal copiadas)``, sin repetir, de las halladas en un texto en mayúsculas.
 
