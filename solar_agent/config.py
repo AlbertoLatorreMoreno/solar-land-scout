@@ -7,7 +7,7 @@ Orden de prioridad de la configuración:
 3. ``solar_agent/config.yaml``, incluida en el paquete.
 
 Al cargarla también se lee un ``.env`` (si existe, buscado desde el directorio
-de trabajo): es donde va la clave opcional ``ANTHROPIC_API_KEY``.
+de trabajo), con las rutas opcionales de ``.env.example``.
 """
 
 from __future__ import annotations

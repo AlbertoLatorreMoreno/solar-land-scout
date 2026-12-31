@@ -446,3 +446,20 @@ def test_el_nucleo_de_el_pinar_no_duda_con_pinar_con_enye(cfg, monkeypatch):
     monkeypatch.setattr(atom, "settlement_municipalities", lambda *a: {"El Pinar"})
     code, town = atom.resolve_municipality(cfg, "Granada", "Pinos del Valle")
     assert (names.get(code), town) == ("EL PINAR", "El Pinar")
+
+
+def test_los_municipios_de_la_gerencia_de_jerez(cfg, monkeypatch):
+    """Ocho municipios de Cádiz están en otro índice, con códigos que empiezan por 53."""
+    index = {
+        "11": {"11014": {"nombre": "CONIL DE LA FRONTERA", "url": ""}},
+        "53": {"53006": {"nombre": "ARCOS DE LA FRONTERA", "url": ""}},
+    }
+    asked = []
+    monkeypatch.setattr(
+        atom, "atom_municipalities", lambda cfg, p: asked.append(p) or index.get(p, {})
+    )
+    assert atom.find_municipality(cfg, "Cádiz", "Conil de la Frontera") == "11014"
+    assert asked == ["11"]  # el segundo índice, solo si hace falta
+    assert atom.find_municipality(cfg, "Cádiz", "Arcos de la Frontera") == "53006"
+    assert atom.find_municipality(cfg, "", "Arcos de la Frontera") == "53006"
+    assert atom.find_municipality(cfg, "Málaga", "Arcos de la Frontera") is None

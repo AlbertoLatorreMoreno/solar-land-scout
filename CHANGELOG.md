@@ -38,6 +38,12 @@ Three more in the location of the parcel:
 - **Fixed: some surfaces were read from the middle of a number or a word** ("cuarenta ycinco
   metros" gave 5 m²). Three of the 236 development auction texts change, none for the worse.
 
+- **Fixed: no parcel was found in eight towns of Cádiz** (Arcos, Jerez, Villamartín, Algar,
+  Bornos, Espera, Prado del Rey and San José del Valle). The Catastro lists them in a separate
+  index, with codes starting with 53.
+- **Fixed: with an API key in the environment, the agent was billed to it** instead of using
+  the subscription. Paid credentials are no longer passed to it.
+
 ## 2.3.0 — December 2026 · criteria tested against real plants
 
 - **The scoring, tested against reality** ([docs/CALIBRATION.md](docs/CALIBRATION.md),

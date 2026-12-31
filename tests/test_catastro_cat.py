@@ -94,3 +94,12 @@ def test_al_llegar_al_limite_deja_de_preguntar(cfg, monkeypatch, caplog):
     monkeypatch.setattr(gl, "_limit_until", [0.0])
     monkeypatch.setattr(gl, "http_get", lambda *a, **k: (_ for _ in ()).throw(AssertionError))
     assert gl.cadastral_ref_details(REF, cfg) is None  # el fallo no se guardó como «no existe»
+
+
+def test_la_descarga_mas_reciente_y_la_de_jerez(tmp_path):
+    """El nombre lleva día, mes y año: el orden alfabético daría la de diciembre de 2025."""
+    for date in ("31122025", "14082026"):
+        (tmp_path / f"11_R_{date}_CAT.zip").touch()
+    cat._province_zip.cache_clear()
+    for prov in ("11", "53"):  # los códigos 53 vienen dentro de la de Cádiz
+        assert cat._province_zip(str(tmp_path), prov).endswith("11_R_14082026_CAT.zip")

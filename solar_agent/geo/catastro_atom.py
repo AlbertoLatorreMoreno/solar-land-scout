@@ -50,6 +50,9 @@ PROVINCE_CODES = {
     "ALMERIA": "04", "CADIZ": "11", "CORDOBA": "14", "GRANADA": "18",
     "HUELVA": "21", "JAEN": "23", "MALAGA": "29", "SEVILLA": "41",
 }  # fmt: skip
+# La gerencia de Jerez lleva ocho municipios de Cádiz (Arcos, Jerez, Villamartín…) en un
+# índice aparte y con códigos propios.
+SECOND_INDEX = {"11": "53"}
 _LINK = re.compile(r'href="([^"]*/(\d{5})-([^/"]+)/A\.ES\.SDGC\.CP\.\d{5}\.zip)"')
 _MEMBER = re.compile(
     r'<cp:CadastralParcel gml:id="ES\.SDGC\.CP\.([0-9A-Z]{14})">(.*?)</cp:CadastralParcel>', re.S
@@ -457,12 +460,18 @@ def _whole(written: str) -> str | None:
 def _named_in_index(cfg: dict, prov: str | None, name: str) -> list[tuple[str, str]]:
     """``[(código, nombre)]`` de los municipios del índice que se llaman así, enteros."""
     key = clave_municipio(name)
-    return [
-        (code, m["nombre"])
-        for p in ([prov] if prov else PROVINCE_CODES.values())
-        for code, m in atom_municipalities(cfg, p).items()
-        if clave_municipio(m["nombre"]) == key
-    ]
+
+    def search(codes) -> list[tuple[str, str]]:
+        return [
+            (code, m["nombre"])
+            for p in codes
+            for code, m in atom_municipalities(cfg, p).items()
+            if clave_municipio(m["nombre"]) == key
+        ]
+
+    provs = [prov] if prov else list(PROVINCE_CODES.values())
+    # El segundo índice, solo si hace falta: casi nadie busca un municipio de Jerez.
+    return search(provs) or search(SECOND_INDEX[p] for p in provs if p in SECOND_INDEX)
 
 
 def _spelled(written: str, official: str) -> str:

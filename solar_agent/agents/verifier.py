@@ -226,11 +226,24 @@ def build_command(
     return cmd
 
 
+PAID_ENV = (
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+)
+
+
 def subprocess_runner(cmd: list[str], prompt: str, *, cwd: Path, timeout: float):
     """Ejecuta ``claude -p`` y devuelve ``(returncode, stdout, stderr)``."""
     env = dict(os.environ)
     # Permite lanzar el agente aunque el pipeline corra dentro de Claude Code.
     env.pop("CLAUDECODE", None)
+    # Con una clave en el entorno (o en ``.env``), Claude Code factura por la API en vez de
+    # usar la suscripción. El agente no gasta nunca de pago.
+    for name in PAID_ENV:
+        env.pop(name, None)
     # Con -p, los servidores de --mcp-config arrancan en segundo plano y el
     # primer turno podría empezar sin herramientas: que espere a conectarlos.
     env["MCP_CONNECTION_NONBLOCKING"] = "false"

@@ -23,7 +23,7 @@ import zipfile
 from functools import lru_cache
 from pathlib import Path
 
-from .catastro_atom import is_public_domain
+from .catastro_atom import SECOND_INDEX, is_public_domain
 from .nomenclator import plain
 
 log = logging.getLogger(__name__)
@@ -31,9 +31,16 @@ log = logging.getLogger(__name__)
 
 @lru_cache(maxsize=8)
 def _province_zip(folder: str, prov: str) -> str | None:
+    """La descarga más reciente de la provincia. Los municipios de Jerez van en la de Cádiz."""
+    prov = next((p for p, second in SECOND_INDEX.items() if second == prov), prov)
     root = Path(folder)
-    found = sorted(root.glob(f"**/{prov}_R_*_CAT.zip")) if root.is_dir() else []
-    return str(found[-1]) if found else None
+    found = list(root.glob(f"**/{prov}_R_*_CAT.zip")) if root.is_dir() else []
+
+    def date(path: Path) -> str:  # «11_R_14082026_CAT.zip»: día, mes y año
+        d = path.name.split("_")[2]
+        return d[4:] + d[2:4] + d[:2]
+
+    return str(max(found, key=date)) if found else None
 
 
 def parse_cat(text: str) -> dict[str, dict]:

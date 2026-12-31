@@ -317,9 +317,11 @@ def test_el_agente_espera_a_que_conecte_el_servidor_mcp(monkeypatch, tmp_path):
         return type("P", (), {"returncode": 0, "stdout": "{}", "stderr": ""})()
 
     monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "clave")  # con ella se facturaría por la API
     monkeypatch.setattr(vf.subprocess, "run", fake_run)
     vf.subprocess_runner(["claude"], "hola", cwd=tmp_path, timeout=5)
     assert seen["MCP_CONNECTION_NONBLOCKING"] == "false" and "CLAUDECODE" not in seen
+    assert not set(vf.PAID_ENV) & set(seen)
 
 
 def test_busqueda_por_superficie_apagada_por_defecto_en_modo_automatico(cfg):
