@@ -133,9 +133,7 @@ def line_km(lat: float, lon: float, lines: list[Line], within_km: float) -> floa
     best = math.inf
     for paths, box in lines:
         if shapes.near_box(lon, lat, box, within_km * 1000):
-            # Ida y vuelta, como un anillo: así no une los extremos en recto.
-            rings = [p + p[-2::-1] for p in paths]
-            best = min(best, shapes.boundary_distance_m(lon, lat, rings) / 1000)
+            best = min(best, shapes.path_distance_m(lon, lat, paths) / 1000)
     return best if best <= within_km else None
 
 

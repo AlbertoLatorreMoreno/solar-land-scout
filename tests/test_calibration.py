@@ -471,7 +471,7 @@ def test_precarga_guarda_lo_mismo_que_get_context(cfg, monkeypatch):
     from solar_agent import geo
     from solar_agent.geo import context
 
-    river = {"type": "way", "id": 7, "center": {"lat": 37.1005, "lon": -5.2}}
+    river = {"type": "way", "id": 7, "geometry": [{"lat": 37.1005, "lon": -5.2}]}
     town = {"type": "node", "id": 8, "lat": 37.12, "lon": -5.2, "tags": {"place": "village"}}
     river["tags"] = {"waterway": "stream"}
 

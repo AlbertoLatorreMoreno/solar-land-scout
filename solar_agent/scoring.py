@@ -300,8 +300,8 @@ def score_access(parcel: Parcel, cfg: dict, context: dict) -> CriterionScore:
         score = _lerp_score(urban_km, min_km + 1.0, th["max_useful_km"])
         detail = f"Núcleo más cercano: {name} a {urban_km:.1f} km"
     if river_km is not None and river_km < 0.2:
+        # Solo avisa: como tope de la puntuación no distinguía nada (docs/CALIBRATION.md).
         detail += f"; ⚠ cauce a {river_km * 1000:.0f} m"
-        score = min(score, 75.0)
     return CriterionScore(
         "Acceso / núcleos",
         round(score, 1),

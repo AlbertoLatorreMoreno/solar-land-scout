@@ -126,6 +126,15 @@ def test_un_cauce_cerca_en_llano_avisa_pero_no_puntua(cfg, fake_geo):
     assert not any("cauce" in n for n in far.notes)
 
 
+def test_un_cauce_a_menos_de_200_m_avisa_en_el_acceso_y_no_puntua(cfg, fake_geo):
+    far = evaluate_parcel(_parcel(), cfg)
+    fake_geo.context["river_km"] = 0.05
+    near = evaluate_parcel(_parcel(), cfg)
+    access = [next(c for c in r.criteria if c.name == "Acceso / núcleos") for r in (far, near)]
+    assert access[0].score == access[1].score and near.overall_score == far.overall_score
+    assert "cauce a 50 m" in access[1].detail and "cauce" not in access[0].detail
+
+
 def test_una_configuracion_propia_anterior_tambien_avisa_del_cauce(cfg, fake_geo):
     cfg["thresholds"]["flood"] = {"river_high_m": 250, "river_med_m": 700, "flat_slope_pct": 4}
     fake_geo.flood["studied"] = False
