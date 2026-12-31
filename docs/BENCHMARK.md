@@ -140,6 +140,41 @@ These lots were used to design the system, so the figures are optimistic. The
 `test` split has not been run.
 <!-- CARD:END -->
 
+## What it accepts when it should not
+
+Counting right answers does not say how often the locator is wrong when the right answer is out
+of reach. `solar-bench esfuerzo` ([`stress.py`](../solar_agent/bench/stress.py)) spoils one fact
+of each lot and counts how often **another** parcel is still accepted, by the same rules and the
+same final check as `--verificar` without the agent:
+
+* **No right parcel:** it is removed from the map of its town.
+* **Another town:** the text is looked up in the towns of five other lots.
+* **Another area:** the listing states a false area, between 12 % larger and double, or the
+  reverse, five times per lot. The right parcel stays on the map; accepting it is not a mistake.
+
+| Development auctions | Text cites its parcel | Lots | Trials | Wrong parcel accepted | Rate per lot (95 % CI) |
+|---|---|---|---|---|---|
+| No right parcel | yes | 15 | 15 | 0 | 0 % (0–20 %) |
+| | no | 56 | 56 | 0 | 0 % (0–6 %) |
+| Another town | yes | 15 | 73 | 4 | 5.3 % (0.8–28 %) |
+| | no | 60 | 295 | 2 | 0.7 % (0.1–7 %) |
+| Another area | yes | 14 | 70 | 0 | 0 % (0–21 %) |
+| | no | 41 | 205 | 2 | 1.0 % (0.1–10 %) |
+
+The trials of one lot are alike, so the interval counts lots, not trials (Wilson, as if each lot
+were a single trial). It is wide on purpose.
+
+Limits:
+
+* These are rates **given** that something is wrong, not the error rate of the locator. That also
+  depends on how often it happens: in 23 of the 50 development auctions whose area can be compared
+  with the map, it is more than 10 % off.
+* The same lots were used to design the rules, so the figures are optimistic.
+* A false area is drawn at random; a real one is often that of a neighbouring or parent property.
+* The run was offline, so the parcels without a CAT record were compared on fewer clues.
+* Portal listings, with a map point and areas copied from the Catastro, behave differently, and
+  this data set has none.
+
 ## The task
 
 Input — what a user has: the anonymised free text of a lot, its municipality
@@ -223,6 +258,7 @@ solar-bench report bench_data/runs/<run_id> --publish   # table above
 solar-bench etapas --split dev                     # stage metrics (free, no agent)
 solar-bench pruebas                                # evidence card, cross-validated on dev
 solar-bench pruebas --desde <run_dir> --guardar    # complete a run and save the weights
+solar-bench esfuerzo                               # wrong parcels accepted when a fact is spoiled
 solar-bench pistas --fichas <run_dir>              # clue agent on the lots the rules leave open
 ```
 

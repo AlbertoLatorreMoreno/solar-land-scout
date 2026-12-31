@@ -153,6 +153,9 @@ Three more in the location of the parcel:
 - The benchmark no longer takes a reference with wrong control letters as the right answer.
 - A parcel the listing does not cite is no longer accepted because it contains the listing's exact
   point when its area is over 10 % off.
+- **`solar-bench esfuerzo`** counts the wrong parcels accepted when a fact is spoiled: no right
+  parcel on the map, another town or another area. On development auctions that do not cite their
+  parcel: 0 of 56, 2 of 295 and 2 of 205 trials ([docs/BENCHMARK.md](docs/BENCHMARK.md)).
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 
