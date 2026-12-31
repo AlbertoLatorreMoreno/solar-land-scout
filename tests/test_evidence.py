@@ -224,6 +224,17 @@ def test_nivel_del_nombre():
     assert ev.name_level(["NC"], words) == "sin_nombre"
 
 
+def test_un_cultivo_no_es_un_paraje():
+    for text, level in (
+        ("Terreno de olivar de 3 ha en Baena", "parte"),
+        ("Rústica al sitio de El Olivar, de 3 ha", "todo"),
+    ):
+        clues = ev.read_clues(text)
+        assert ev.name_level(["EL OLIVAR"], clues.words, clues.said) == level
+    clues = ev.read_clues("Olivar en Los Pozuelos")
+    assert ev.name_level(["OLIVAR POZUELOS"], clues.words, clues.said) == "todo"
+
+
 def test_nivel_del_cultivo():
     vina = ev.read_clues("PEDAZO DE TIERRA PLANTADO DE VIÑA").crops
     assert vina == {"vina"}

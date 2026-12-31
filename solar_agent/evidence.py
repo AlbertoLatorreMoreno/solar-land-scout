@@ -142,6 +142,17 @@ _COMMON = {
     "CASAS", "LLANO", "LLANOS", "ALTO", "BAJO", "NORTE", "ESTE", "OESTE", "PERSONA",
     "ESPAÑA", "ANDALUCIA",  # hay parajes que se llaman así, y casi todo anuncio las nombra
 }  # fmt: skip
+# Cultivos y usos que también son nombre de paraje («EL OLIVAR»): véase ``name_level``.
+_LAND_USE = {
+    "OLIVAR", "OLIVARES", "OLIVO", "OLIVOS", "SECANO", "REGADIO", "LABOR", "ALMENDRAL",
+    "ALMENDROS", "VIÑA", "VIÑAS", "VIÑEDO", "PINAR", "PINARES", "ENCINAR", "ENCINAS", "MONTE",
+    "PASTOS", "ERIAL", "NARANJOS", "NARANJAL", "FRUTALES", "MATORRAL", "CAMPO", "RUSTICA",
+}  # fmt: skip
+# «paraje El Olivar», «sitio de la Viña»: la palabra que sigue es un lugar, no un cultivo.
+_SAID_PLACE = re.compile(
+    r"\b(?:PARAJE|SITIO|PAGO|PARTIDO|PARTIDA|LUGAR|(?:LLAMAD|DENOMINAD|CONOCID|NOMBRAD)[OA])S?"
+    r"(?:\s+\w{1,4}){0,3}\s+(\w{4,})"
+)
 # Lo que no distingue un camino o arroyo de otro (ni su tipo ni «sin nombre»).
 _WAY_COMMON = {
     "BARRANCO", "RAMBLA", "ACEQUIA", "CANAL", "VEREDA", "CORDEL", "COLADA", "PADRON", "REALENGA",
@@ -183,6 +194,7 @@ class Clues:
     built: bool
     hints: Hints = field(default_factory=Hints)
     signals: signals.Signals = field(default_factory=signals.Signals)  # punto y planos
+    said: set[str] = field(default_factory=set)  # palabras que el texto da como lugar
 
 
 def read_clues(text: str, municipality: str = "", area_m2: float | None = None) -> Clues:
@@ -198,6 +210,7 @@ def read_clues(text: str, municipality: str = "", area_m2: float | None = None) 
         borders_public=any(x["tipo"] in PUBLIC_TYPES for x in linderos_from_text(text)),
         crops={k for k, (rx, _) in _CROPS.items() if re.search(rx, _enye(up))},
         built=bool(_BUILT.search(up)),
+        said=set(_SAID_PLACE.findall(up)),
     )
 
 
@@ -275,8 +288,12 @@ def _same_word(a: str, b: str) -> bool:
     return difflib.SequenceMatcher(None, a, b).ratio() >= 0.88
 
 
-def name_level(names: list[str], words: set[str]) -> str:
-    """¿Está en el texto alguno de los nombres que el Catastro da a la parcela?"""
+def name_level(names: list[str], words: set[str], said: set[str] = frozenset()) -> str:
+    """¿Está en el texto alguno de los nombres que el Catastro da a la parcela?
+
+    «Terreno de olivar» no nombra el paraje EL OLIVAR: un nombre hecho solo de cultivos
+    no pasa de «parte» si el texto no lo da como lugar (``said``).
+    """
     best = "sin_nombre"
     order = ("sin_nombre", "nada", "parte", "todo")
     for name in names:
@@ -287,7 +304,7 @@ def name_level(names: list[str], words: set[str]) -> str:
             continue
         hits = sum(any(_same_word(t, w) for w in words) for t in toks)
         level = "todo" if hits == len(toks) else "parte" if hits else "nada"
-        if not strong and level == "todo":
+        if level == "todo" and (not strong or _LAND_USE.issuperset(toks) and not said & set(toks)):
             level = "parte"  # «CAMINO» a secas no identifica nada
         if order.index(level) > order.index(best):
             best = level
@@ -627,7 +644,7 @@ def shortlist(clues: Clues, muni: Municipality, anchors: dict[str, list], *,
 def _detail_levels(det: dict, clues: Clues) -> dict[str, str]:
     """Pruebas de la ficha de una parcela: nombre, cultivo y construcciones."""
     names = list(det.get("names") or [det.get("paraje", "")])
-    out = {"nombre": name_level(names, clues.words)}
+    out = {"nombre": name_level(names, clues.words, clues.said)}
     if clues.hints.places & {plain(n) for n in names}:
         out["nombre"] = "todo"
     crop = crop_level(det.get("crops") or [], clues.crops)

@@ -78,6 +78,8 @@ Three more in the location of the parcel:
 - **Fixed: photos given as relative paths never reached the agent**, which starts in another folder.
 - Ambiguous locations show their three candidates in order, without percentages: on development
   auctions the first one averaged 27 % and was right 14 % of the time.
+- **Fixed: "terreno de olivar" no longer counts as the place name EL OLIVAR** unless the text gives
+  it as a place.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 
