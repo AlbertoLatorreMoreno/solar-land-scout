@@ -295,3 +295,10 @@ def test_parse_eur(raw, expected):
 )
 def test_surface_from_text(text, expected):
     assert surface_from_text(text) == expected
+
+
+def test_un_piso_en_una_parcela_de_un_poligono_no_es_suelo():
+    assert not boe.looks_like_land(
+        "POLIGONO EL SALADILLO PARCELA IX-4 1º B Torre 4 hoy calle Lorca 13"
+    )
+    assert boe.looks_like_land("Parcela de secano al sitio de La Torre, 1º lote")

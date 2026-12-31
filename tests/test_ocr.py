@@ -261,8 +261,12 @@ def test_lo_que_solo_dice_una_foto_necesita_el_apoyo_del_anuncio():
     assert status("impresa", superficie="<=25%") == "aceptada"
     assert status("impresa", superficie=">50%", punto="dentro") == "aceptada"  # una de varias
     assert status("impresa") == "ambigua"  # el anuncio no da ni superficie ni punto
+    # Un paraje con pocas parcelas tampoco basta si la finca mide otra cosa o no se sabe.
+    assert status("", rare=5, **far) == status("impresa", rare=5, **far) == "ambigua"
+    assert status("", rare=5) == status("", rare=5, superficie="<=50%") == "ambigua"
     # Lo que ya se aceptaba sin la foto se sigue aceptando con ella.
-    assert status("", rare=5, **far) == status("impresa", rare=5, **far) == "aceptada"
+    same = {"superficie": "<=10%"}
+    assert status("", rare=5, **same) == status("impresa", rare=5, **same) == "aceptada"
 
 
 def test_la_de_otro_municipio_no_cuenta(cfg, seen):

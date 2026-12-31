@@ -64,7 +64,8 @@ _LAND_RE = re.compile(
 # Bienes edificados o urbanos: se descartan salvo que se diga «rústica».
 _BUILT_RE = re.compile(
     r"\b(vivienda|apartamento|piso|local|garaje|aparcamiento|trastero|nave|"
-    r"edificaci[óo]n|urbana)\b",
+    r"edificaci[óo]n|urbana|escalera|portal|torre\s+\d+)\b"
+    r"|\b\d{1,2}\s*[ºª]\s*-?\s*[A-Z]\b",  # «1º B»: un piso, aunque esté en la «parcela IX-4»
     re.I,
 )
 _RUSTIC_RE = re.compile(r"\br[úu]stic", re.I)

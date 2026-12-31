@@ -307,13 +307,17 @@ def _accepted(dossier: dict | None, method: str, source: str, extra=()) -> dict 
     if group:
         total = sum(r["area_m2"] for r in dossier["ranking"] if r["ref"] in group)
         shown = _dots(total)
-        says = "los planos señalan" if dossier.get("group_from") == "planos" else "el texto cita"
+        says = {
+            "planos": "los planos señalan",
+            "linderos": "las parcelas vecinas que cita el texto rodean",
+        }.get(dossier.get("group_from"), "el texto cita")
+        several = f"{len(group)} parcelas que suman" if len(group) > 1 else "una parcela que mide"
         found.update(
             confidence="alta",
             parcels=group,
             parcels_m2=total,
             evidence=[
-                f"{says} {len(group)} parcelas que suman {shown} m², como el anuncio",
+                f"{says} {several} {shown} m², como el anuncio",
                 *extra,
             ],
         )

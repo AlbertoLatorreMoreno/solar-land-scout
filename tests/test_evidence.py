@@ -16,7 +16,11 @@ from solar_agent.bench.report import write_report
 from solar_agent.bench.runner import run_benchmark
 from solar_agent.geo import catastro_atom as atom
 from solar_agent.geo.geolocate import _names_and_buildings
-from solar_agent.textparse import polygon_parcel_from_text, surface_m2_from_text
+from solar_agent.textparse import (
+    neighbours_from_text,
+    polygon_parcel_from_text,
+    surface_m2_from_text,
+)
 
 X, Y = atom.to_utm(37.0, -5.0, 30)
 GOLD = "41016A00400056"
@@ -244,6 +248,49 @@ def test_nivel_del_nombre():
 )
 def test_citas_como_las_escriben_los_portales(text, expected):
     assert polygon_parcel_from_text(text) == expected
+
+
+def _ringed(*mine) -> atom.Municipality:
+    """Las parcelas ``mine`` (número, x0, x1) en fila, con la 21, 22, 23 y 24 alrededor."""
+    end = max(x1 for _, _, x1 in mine)
+    parts = [_parcel(f"41016A004{n:05d}", X + x0, Y, X + x1, Y + 50) for n, x0, x1 in mine]
+    parts += [
+        _parcel("41016A00400021", X, Y + 50, X + end, Y + 90),
+        _parcel("41016A00400022", X, Y - 40, X + end, Y),
+        _parcel("41016A00400023", X - 30, Y, X, Y + 50),
+        _parcel("41016A00400024", X + end, Y, X + end + 30, Y + 50),
+    ]
+    zone, parcels = atom.parse_gml("<F>" + "".join(parts) + "</F>")
+    return atom.Municipality("41016", zone, parcels)
+
+
+RING = (
+    "Linda: norte, parcela 21 del polígono 4; sur, parcela 22 del polígono 4; "
+    "este, parcela 24 del polígono 4; oeste, parcela 23 del polígono 4."
+)
+
+
+def test_la_finca_que_rodean_las_vecinas_citadas(cfg, mundo):
+    mundo["muni"] = _ringed((7, 0, 100))
+    res = _locate("Tierra calma. " + RING, cfg, area_m2=5100)
+    assert res["status"] == "aceptada" and res["group"] == ["41016A00400007"]
+    assert res["group_from"] == "linderos"
+    # Con otra superficie, o con dos vecinas, no basta.
+    assert "group" not in _locate("Tierra calma. " + RING, cfg, area_m2=9000)
+    two = "Linda: norte, parcela 21 del polígono 4; sur, parcela 22 del polígono 4."
+    assert "group" not in _locate("Tierra calma. " + two, cfg, area_m2=5100)
+
+
+def test_las_vecinas_pueden_rodear_dos_parcelas(cfg, mundo):
+    mundo["muni"] = _ringed((7, 0, 60), (8, 60, 100))
+    res = _locate("Tierra calma. " + RING, cfg, area_m2=5000)
+    assert res["group"] == ["41016A00400007", "41016A00400008"]
+
+
+def test_una_vecina_sin_su_poligono_no_cuenta():
+    assert neighbours_from_text("Linda: norte, parcela 13 del plano; sur, parcela 12.") == []
+    assert neighbours_from_text(RING)[0] == ("4", "21") and len(neighbours_from_text(RING)) == 4
+    assert neighbours_from_text("Es la parcela 5 del polígono 4.") == []
 
 
 def test_un_cultivo_no_es_un_paraje():

@@ -56,6 +56,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
+from itertools import combinations
 from pathlib import Path
 
 from . import listing_signals as signals
@@ -76,6 +77,7 @@ from .geo.plan_context import Scenes
 from .geo.plan_shape import captures, read_plans
 from .textparse import (
     linderos_from_text,
+    neighbours_from_text,
     polygon_parcel_from_text,
     refs_from_text,
     surface_m2_from_text,
@@ -195,6 +197,7 @@ class Clues:
     hints: Hints = field(default_factory=Hints)
     signals: signals.Signals = field(default_factory=signals.Signals)  # punto y planos
     said: set[str] = field(default_factory=set)  # palabras que el texto da como lugar
+    beside: list[tuple[str, str]] = field(default_factory=list)  # (polígono, parcela) linderas
 
 
 def read_clues(text: str, municipality: str = "", area_m2: float | None = None) -> Clues:
@@ -211,6 +214,7 @@ def read_clues(text: str, municipality: str = "", area_m2: float | None = None) 
         crops={k for k, (rx, _) in _CROPS.items() if re.search(rx, _enye(up))},
         built=bool(_BUILT.search(up)),
         said=set(_SAID_PLACE.findall(up)),
+        beside=neighbours_from_text(text),
     )
 
 
@@ -367,6 +371,7 @@ class Dossier:
     features: list[str] = field(default_factory=lambda: list(ZONE_FEATURES))  # orden de ``rest``
     text_area: float | None = None
     plan_group: list[str] = field(default_factory=list)  # las que señalan juntas los planos
+    enclosed: list[str] = field(default_factory=list)  # las que encierran los linderos citados
 
     @property
     def from_cat(self) -> bool:
@@ -420,6 +425,37 @@ def way_neighbours(muni: Municipality, cat: dict[str, dict], clues: Clues) -> se
     if not named:
         return None
     return {near for ref in named for near in muni.touching(ref)}
+
+
+def enclosed_by(muni: Municipality, clues: Clues) -> list[str]:
+    """La parcela, o las dos, que tocan todas las linderas que cita el texto y miden lo suyo.
+
+    Los registros describen muchas fincas por las parcelas de alrededor. Hacen falta tres
+    para señalar una y cuatro para dos; si encaja más de una solución, ``[]``.
+    """
+    tails = {f"{int(pol):03d}{int(par):05d}" for pol, par in clues.beside}
+    beside = {r for r in muni.parcels if r[5].isalpha() and r[6:] in tails}
+    if len(beside) < 3 or not clues.area_m2:
+        return []
+    touches: dict[str, set[str]] = {}
+    for near in beside:
+        for ref in muni.touching(near) - beside:
+            if not is_public_domain(ref):
+                touches.setdefault(ref, set()).add(near)
+
+    def fits(*refs) -> bool:
+        total = sum(muni.parcels[r].area_m2 for r in refs)
+        return set().union(*(touches[r] for r in refs)) == beside and (
+            abs(total - clues.area_m2) <= GROUP_TOLERANCE * clues.area_m2
+        )
+
+    found = [[r] for r in touches if fits(r)]
+    if len(beside) >= 4:
+        several = [r for r, near in touches.items() if 2 <= len(near) < len(beside)]
+        found += [list(pair) for pair in combinations(several, 2) if fits(*pair)]
+    if len(found) != 1:
+        return []
+    return sorted(found[0], key=lambda r: (-muni.parcels[r].area_m2, r))
 
 
 PLACE_REACH = 2000.0
@@ -616,8 +652,9 @@ def shortlist(clues: Clues, muni: Municipality, anchors: dict[str, list], *,
         if from_listing:  # las que señalan el punto y los planos entran aunque no encaje lo demás
             ranked += _pointed_at(pool, levels, counts, from_listing)
     group = signals.plan_group(muni, clues.signals, clues.area_m2, GROUP_TOLERANCE)
+    inside = [] if "explicita" in direct.values() else enclosed_by(muni, clues)
     seen = [ref for ref, level in clues.signals.around.items() if level != "no"]
-    chosen = list(dict.fromkeys([*direct, *(p.ref for p in ranked), *group, *seen]))
+    chosen = list(dict.fromkeys([*direct, *(p.ref for p in ranked), *group, *inside, *seen]))
     kept = set(chosen)
     features = [f for f in ZONE_FEATURES + CAT_FEATURES + signals.FEATURES if f in counts]
     rest = Counter(tuple(lv.get(f) for f in features) for r, lv in levels.items() if r not in kept)
@@ -630,6 +667,7 @@ def shortlist(clues: Clues, muni: Municipality, anchors: dict[str, list], *,
         features=features,
         text_area=clues.area_m2,
         plan_group=group,
+        enclosed=inside,
     )
     for ref in chosen:
         p = muni.parcels[ref]
@@ -759,7 +797,8 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
     ``ranking``: ``[{ref, p, ratios, …}]`` de mayor a menor probabilidad.
     ``group``: si se acepta un conjunto de parcelas, sus referencias; la mayor va
     primera en ``ranking`` y es la que sitúa la finca. ``group_from`` dice quién las
-    señala: ``texto`` (las cita) o ``planos`` (:func:`listing_signals.plan_group`).
+    señala: ``texto`` (las cita), ``planos`` (:func:`listing_signals.plan_group`) o
+    ``linderos`` (:func:`enclosed_by`; puede ser una sola).
 
     ``zona`` ordena, pero no basta para aceptar: el punto aproximado de un portal
     suele salir del mismo paraje que nombra el texto y sería contarlo dos veces.
@@ -823,6 +862,8 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
         )
     if sure and ranking[0]["direct"] != "explicita":
         sure = not explicit and not signals.contradicted(ranking[0]["levels"])
+    if sure and not ranking[0]["direct"]:
+        sure = _measured(ranking[0]["levels"])
     if sure and ranking[0]["direct"] in PRINTED and not signals.backed(ranking[0]["levels"]):
         unread = [replace(c, direct="") if c.direct in PRINTED else c for c in dossier.candidates]
         alone = decide(replace(dossier, candidates=unread), w, accept_p)  # ¿y sin la foto?
@@ -830,6 +871,10 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
     refs, source = [c.ref for c in group], "texto"
     if not refs and _plans_agree(dossier, ranking[0]["ref"] if sure else ""):
         refs, source, sure = dossier.plan_group, "planos", False
+    if not refs and dossier.enclosed and not explicit:
+        if sure and ranking[0]["ref"] not in dossier.enclosed:
+            return out  # los linderos dicen una parcela y lo demás otra
+        refs, source, sure = dossier.enclosed, "linderos", False
     if sure:
         out["status"] = "aceptada"
     elif refs:
@@ -837,6 +882,15 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
         ranking.sort(key=lambda r: order.get(r["ref"], len(order)))  # estable: el resto, igual
         out.update(status="aceptada", group=refs, group_from=source)
     return out
+
+
+def _measured(levels: dict[str, str]) -> bool:
+    """¿Mide la parcela lo que dice el anuncio (±10 %), o cae dentro su punto exacto?
+
+    El paraje, los caminos y el cultivo son los mismos en la finca de al lado: sin una de
+    las dos cosas, una parcela que el anuncio no cita no se acepta sola.
+    """
+    return levels.get("superficie") in ("igual", "<=2%", "<=10%") or levels.get("punto") == "dentro"
 
 
 def _plans_agree(dossier: Dossier, single: str) -> bool:

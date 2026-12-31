@@ -462,13 +462,27 @@ def polygon_parcel_from_text(text: str) -> list[tuple[str, str, bool]]:
     plano») no cuentan, porque no van con un polígono numerado. Las que se dan como
     lindero, tampoco: son del vecino.
     """
-    t = _without_borders(text or "")
+    return _cites(_without_borders(text or ""))
+
+
+def neighbours_from_text(text: str) -> list[tuple[str, str]]:
+    """``(polígono, parcela)`` de las parcelas catastrales que el texto da como lindero.
+
+    ``"Linda: norte, parcelas 282 y 281 del polígono 35"`` da dos. Sin su polígono no
+    cuentan: suelen ser números del plano de una parcelación.
+    """
+    own = {c[:2] for c in polygon_parcel_from_text(text)}
+    plain = _unaccent(re.sub(r"\s+", " ", text or "")).lower()
+    return [(a, b) for a, b, sure in _cites(plain, borders=True) if sure and (a, b) not in own]
+
+
+def _cites(t: str, borders: bool = False) -> list[tuple[str, str, bool]]:
     found: list[tuple[str, str, bool]] = []
     for m in _CITED_TXT.finditer(t):
         pol1, many1, many2, pol2, pol3, par3, par4, pol4 = m.groups()
         many = many1 or many2
         numbers = re.findall(r"\d+", many) if many else [par3 or par4]
-        if len(numbers) > 1 and _SIDE_WITH_LIST.search(t[: m.start()]):
+        if not borders and len(numbers) > 1 and _SIDE_WITH_LIST.search(t[: m.start()]):
             continue
         found += [(pol1 or pol2 or pol3 or pol4, n, True) for n in numbers]
     found += [(*m.groups(), False) for m in _BARE_TXT.finditer(t)]

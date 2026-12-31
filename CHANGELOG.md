@@ -87,6 +87,11 @@ Three more in the location of the parcel:
 - **More ways of citing a parcel are read:** "pol 23 parc 12", "polígono: 5 / parcela: 7",
   "parcela catastral 118 del polígono 4", and portal addresses such as "Polígono 2, 47."; the
   last ones count as a hint, not as a statement.
+- **Located by its neighbours:** when a deed gives three or more bordering parcels by polygon and
+  number, the parcel (or two parcels) that touches them all and has the stated area is accepted.
+- **A parcel the listing does not cite is no longer accepted on its place name alone:** it must
+  measure what the listing says (±10 %) or contain its exact point. A live auction of a flat, with
+  no area, had been matched to a 501 ha parcel of the same place name.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 

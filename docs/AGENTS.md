@@ -192,7 +192,11 @@ instead of a shortlist.
 
 A listing may sell several parcels as one property. If the text cites two or more
 and their official areas add up to the listing's (within 5 %), they are accepted
-as a group. If the text cites none, the plans can point to them
+as a group. If it cites the *bordering* parcels instead (three or more, with their
+polygon), the one or two parcels that touch them all and have the stated area are
+accepted (`enclosed_by`); in some 1,000 deeds simulated from the
+real parcels of three municipalities, complete, with one neighbour missing or (in one of
+them) misquoted, no wrong parcel was accepted. If the text cites none, the plans can point to them
 (`plan_group` in [`listing_signals.py`](../solar_agent/listing_signals.py)):
 
 * **one plan per parcel:** each parcel looks like the outline of a different plan
