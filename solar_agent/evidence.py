@@ -684,7 +684,10 @@ def shortlist(clues: Clues, muni: Municipality, anchors: dict[str, list], *,
         # el total solo cuenta si es la única superficie del texto.
         alone = [round(a) for a in clues.areas] == [round(clues.area_m2 or 0)]
         given = clues.signals.polygons
-        same = same_areas(muni, clues.area_m2, clues.areas, point=spot, polygons=given, cat=cat)
+        named = {ref for ref, lv in levels.items() if lv.get("paraje") == "dentro"}
+        same = same_areas(
+            muni, clues.area_m2, clues.areas, point=spot, polygons=given, cat=cat, named=named
+        )
         same = same if spot or alone or len(same) > 1 else []
     seen = [ref for ref, level in clues.signals.around.items() if level != "no"]
     chosen = list(dict.fromkeys([*direct, *(p.ref for p in ranked), *group, *inside, *same, *seen]))
@@ -788,7 +791,9 @@ def _u(counts: dict[str, int], feature: str, level: str, weights: dict) -> float
 
 
 def _ratio(feature: str, level: str | None, counts: dict, weights: dict) -> float:
-    if not level:
+    # Que el Catastro no diga el cultivo no es una prueba. En un pueblo donde casi todas lo
+    # tienen sería «raro», y pesaría más que la superficie.
+    if not level or level == "sin_dato":
         return 1.0
     m = (weights["m"].get(feature) or signals.WEIGHTS_M.get(feature, {})).get(level)
     if m is None:

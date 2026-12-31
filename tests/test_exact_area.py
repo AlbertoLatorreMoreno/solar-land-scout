@@ -76,9 +76,43 @@ def test_las_partes_con_el_poligono_no_necesitan_el_punto(monkeypatch):
     assert same_areas(muni, 90660, parts, polygons={7}) == []
 
 
+def test_en_el_paraje_del_texto_da_igual_el_punto(monkeypatch):
+    """El portal puso el punto a 9 km, pero lleva el paraje que nombra el anuncio."""
+    monkeypatch.setattr("solar_agent.exact_area.to_utm", lambda lat, lon, zone: (X + lat, Y))
+    muni = _town((BIG, 59647.0, 0), (NEAR, 61000.0, 200), (FAR, 90000.0, 9000))
+    far = (9000, 0)
+    assert same_areas(muni, 59647, [], point=far, named={BIG, NEAR}) == [BIG]
+    assert same_areas(muni, 59647, [], point=far, named={NEAR}) == []
+    assert same_areas(muni, 59647, [], point=far, named={BIG}, polygons={7}) == []
+
+
+def test_en_un_paraje_con_muchas_de_ese_tamano_no_basta():
+    crowd = [(f"41016A006{i:05d}", 3000.0 + i, 100 * i) for i in range(1, 60)]
+    muni = _town((BIG, 3217.0, 0), *crowd)
+    assert same_areas(muni, 3217, [], named={BIG, *(ref for ref, _, _ in crowd)}) == []
+    assert same_areas(muni, 3217, [], named={BIG}) == [BIG]
+
+
+def test_la_parte_que_es_casi_toda_la_finca():
+    """De dos parcelas anunciadas, la pequeña no está; la grande es el 91 % de la finca."""
+    muni = _town((BIG, 87163.0, 0), (NEAR, 31013.0, 300))
+    assert same_areas(muni, 95783, [95783, 87163, 87200, 8620]) == [BIG]
+    assert same_areas(muni, 120000, [120000, 87163, 32837]) == []  # solo el 73 %
+    assert same_areas(muni, 95783, [95783, 87163, 87391]) == []  # ¿cuál de las dos?
+
+
+def test_las_partes_se_buscan_en_su_poligono():
+    """Otra igual a una de las partes no estorba si está en otro polígono."""
+    parts = [59647, 31013]
+    muni = _town((BIG, 59647.0, 0), (NEAR, 31013.0, 300), (FAR, 31013.0, 9000))
+    assert same_areas(muni, 90660, parts) == []
+    assert same_areas(muni, 90660, parts, polygons={5}) == [BIG, NEAR]
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
+        ("Parcela 1: 59.647 m²Parcela 2: 31.013 m²El suelo es rústico", [59647, 31013]),
         ("Parcela 15 de 59.647 m² y parcela 16 de 3,1013 ha", [59647, 31013]),
         ("Casa de 120 m² en 5.300 m2; 5.300 m2 de olivar", [5300]),
         ("", []),

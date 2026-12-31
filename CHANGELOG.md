@@ -135,7 +135,11 @@ Three more in the location of the parcel:
   a parcel; on its own, without a place, it is not.
 - Parcels are now found by areas copied to the metre: the only parcel of the town with the
   listing's area, or one parcel for each of the areas the text gives, when chance cannot explain
-  the match (`solar_agent/exact_area.py`).
+  the match (`solar_agent/exact_area.py`). The listing's point can be anywhere if the parcel
+  bears the place name in the text, and the part that makes up 90 % of the property is enough.
+- **Fixed: a parcel with no crop on record outranked the right one.** That is rare in most towns,
+  so it weighed over 1,000 to 1 for some houses and tiny plots. It now counts neither way.
+- **Fixed: "7.342 m²Parcela 61" was not read as an area.** Portals drop the space between lines.
 - A parcel the listing does not cite is no longer accepted because it contains the listing's exact
   point when its area is over 10 % off.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
