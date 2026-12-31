@@ -155,7 +155,8 @@ Three more in the location of the parcel:
 - **Fixed: "7.342 m²Parcela 61" was not read as an area.** Portals drop the space between lines.
 - Parcels are also found by how they are split among crops: three or more crops with their area
   in the text, and only one parcel of that size in the town with the same proportions. Needs the
-  bulk CAT files. In the 75 development auctions it accepts one more (14, none wrong).
+  bulk CAT files. In the 75 development auctions it accepts one more (14, none wrong). If another
+  clue points to a different parcel, the location stays in doubt.
 - **Fixed: the neighbour's data could pass for the property's own.** Surfaces and cadastral
   references given as a border, and the surface of the estate it was split from, no longer count.
   More wordings are recognised: "N: … S: …", "frente… derecha entrando…", "junto a la parcela",
@@ -167,7 +168,8 @@ Three more in the location of the parcel:
 - **Another town in the text** ("en el término de X", "situada en X"): the parcel is looked for in
   both towns and stays in doubt, unless the text gives its cadastral reference. The same if the
   listing's point falls more than 1 km outside its town. Tried on towns that were not the
-  listing's, this removes about two thirds of the parcels accepted by mistake.
+  listing's, this removes about two thirds of the parcels accepted by mistake. The doubt also
+  holds for what the agent or a duplicate listing finds, and when the town's map is missing.
 - **Several parcels cited with their full reference** may add up to 25 % more or less than the
   listing says, like a single one; and when one stands out, the others are no longer dropped.
 - A parcel cited only by polygon and number, which exist in almost every town, stays in doubt when
@@ -185,7 +187,7 @@ Three more in the location of the parcel:
   looked up in San José del Valle). The province is now in doubt and nothing is taken for verified.
 - **Auctions:** the cadastral reference field may hold two references, "RC …" or a polygon and
   parcel. Two references are now reported and looked up together; they were called miscopied, or only
-  the first was read. Text that is not a reference no longer blocks the search. An urban reference
+  the first was read. Without the town's map neither is taken for the whole property. Text that is not a reference no longer blocks the search. An urban reference
   whose town cannot be checked no longer discards the plot, and "half of the property" is read as a
   partial sale.
 - **`solar-bench esfuerzo`** counts the wrong parcels accepted when a fact is spoiled: no right

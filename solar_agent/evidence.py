@@ -275,7 +275,7 @@ def placed_elsewhere(muni: Municipality, clues: Clues) -> str:
     """
     if any(r in muni.parcels for r in clues.refs) or not signals.outside(muni, clues.signals):
         return ""
-    return "el punto de su mapa cae fuera del municipio"
+    return "el punto que da cae fuera del municipio"
 
 
 # ── Anclas ───────────────────────────────────────────────────────────
@@ -1053,11 +1053,11 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
             return out  # la superficie dice una parcela y lo demás otra
         if not sure or len(dossier.same_area) > 1:
             refs, source, sure = dossier.same_area, "superficies", False
-    if not refs and dossier.same_split and not explicit and not dossier.unfound:
-        if sure and ranking[0]["ref"] not in dossier.same_split:
-            return out  # los cultivos dicen una parcela y lo demás otra
-        if not sure:
+    if dossier.same_split and not explicit and not dossier.unfound:
+        if not sure and not refs:
             refs, source = dossier.same_split, "cultivos"
+        if dossier.same_split[0] not in (refs or [ranking[0]["ref"]]):
+            return out  # los cultivos dicen una parcela y lo demás otra
     if sure:
         out["status"] = "aceptada"
     elif refs:

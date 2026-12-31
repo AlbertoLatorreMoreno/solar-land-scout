@@ -50,6 +50,9 @@ def test_un_numero_de_parcela_no_basta_si_nada_mas_cuadra():
     assert status("C", by_number=())["status"] == "aceptada"  # la referencia dice el municipio
     note = ver._missing_citation(_parcel(), out)
     assert "mide 50.000 m²" in note and "comprueba el dato o el municipio" in note
+    # Si cita otra que sí está situada, serán varias: el municipio no está en duda.
+    out["ranking"].append({**out["ranking"][0], "ref": "Y", "unplaced": False})
+    assert not ver._missing_citation(_parcel(), out)
 
 
 @pytest.mark.usefixtures("fake_geo", "catastro")
