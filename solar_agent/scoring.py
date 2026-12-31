@@ -366,6 +366,26 @@ def score_flood(cfg: dict, flood: dict, slope_res: dict, context: dict) -> Crite
     return CriterionScore(name, None, None, "", detail, source=source, meta=meta)
 
 
+# Por debajo de esta producción (kWh/kWp al año) queda menos del 1 % del suelo rústico andaluz, y
+# todo él se descarta ya por otra regla (docs/CALIBRATION.md). Solo vale para el panel por defecto.
+LOWEST_YIELD = 1513
+_USUAL_PANEL = {"panel_tilt_deg": 30, "panel_azimuth_deg": 0, "system_loss_pct": 14}
+
+
+def _lowest_scores(parcel: Parcel, cfg: dict) -> dict[str, float]:
+    """Lo peor que puede puntuar un criterio de poco peso cuyo servicio no contesta.
+
+    Si ni así baja del umbral, el dato que falta no cambia el veredicto. Los que no salen aquí
+    exigen dato real, porque pueden descartar o retener.
+    """
+    lowest = {"Acceso / núcleos": 0.0}
+    usual = all(cfg["plant"].get(k, v) == v for k, v in _USUAL_PANEL.items())
+    if usual and in_andalusia(parcel.lat, parcel.lon):
+        ref = cfg["thresholds"]["irradiation"]["ref_kwh_kwp_year"]
+        lowest["Irradiación"] = _lerp_score(LOWEST_YIELD, ref, ref * 0.7)
+    return lowest
+
+
 # ── Orquestador ─────────────────────────────────────────────────
 
 
@@ -433,8 +453,12 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
     # sumen exactamente 1.0 (p.ej. si se editan a mano en config.yaml) o alguno no puntúe.
     scored = [c for c in result.criteria if c.score is not None]
     wsum = sum(wmap.get(c.name, 0.0) for c in scored) or 1.0
-    total = sum(c.score * wmap.get(c.name, 0.0) for c in scored) / wsum
-    result.overall_score = round(total, 1)
+
+    def total(instead: dict[str, float]) -> float:
+        points = sum(instead.get(c.name, c.score) * wmap.get(c.name, 0.0) for c in scored)
+        return round(points / wsum, 1)
+
+    result.overall_score = total({})
 
     # ── Avisos informativos (no afectan a la puntuación) ──────────
     # 1) Pendiente en el tramo de sobrecoste.
@@ -489,6 +513,11 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
             + ", ".join(missing)
             + " (se usó puntuación neutral)"
         )
+    # Entre qué notas puede quedar con los datos que faltan.
+    highest = total(dict.fromkeys(missing, 100.0))
+    floor = {name: s for name, s in _lowest_scores(parcel, cfg).items() if name in missing}
+    worst = total(floor) if floor.keys() == set(missing) else None  # None: puede ser cualquiera
+    settled = worst is not None and worst >= cfg["verdict"]["viable_min_score"]
 
     if not exact or parcel.doubt:
         # Sin la parcela real, o con dudas de que lo sea, el punto no puede descartar.
@@ -520,7 +549,7 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
                 f"{c.detail} — pendiente de verificar la parcela."
             )
     elif result.overall_score >= v["viable_min_score"]:
-        if missing and v.get("require_complete_data", True):
+        if missing and not settled and v.get("require_complete_data", True):
             # Un VIABLE debe estar respaldado por datos reales en TODOS los
             # criterios: con huecos (puntuación neutral) se queda en REVISAR.
             result.verdict = "REVISAR"
@@ -546,12 +575,19 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
                 f"Score de VIABLE ({result.overall_score}), pero se queda en REVISAR hasta "
                 "aclarar qué parcela se vende."
             )
-        result.verdict = result.verdict or "VIABLE"
-    elif (
-        result.overall_score >= v["review_min_score"]
-        or result.provisional
-        or grid_c.meta.get("not_firm")
-    ):
+        if not result.verdict:
+            result.verdict = "VIABLE"
+            if missing and worst is not None:
+                result.notes.append(
+                    f"VIABLE aunque falte {' y '.join(missing)}: con el peor valor esperable "
+                    f"la nota sería {worst}."
+                )
+            if "Acceso / núcleos" in missing:
+                result.notes.append(
+                    "Sin comprobar por falta de OpenStreetMap: núcleo a menos de 3 km "
+                    "(Instrucción 1/2025), cauces y vías pecuarias."
+                )
+    elif highest >= v["review_min_score"] or result.provisional or grid_c.meta.get("not_firm"):
         # Con ubicación aproximada, o sin datos firmes de la red, una nota baja tampoco descarta.
         result.verdict = "REVISAR"
     else:
