@@ -16,7 +16,7 @@ import time
 import unicodedata
 from xml.sax.saxutils import escape
 
-from . import http_get
+from . import haversine_km, http_get
 from .cache import get_json, put_json
 from .municipios import (
     PROVINCIA,
@@ -141,6 +141,18 @@ def settlement_municipalities(cfg: dict, name: str) -> set[str] | None:
         or (rivals and _province(m) not in rivals)
     }
     return (homes if extra_article else own or homes) - other
+
+
+def nearest_home(cfg: dict, name: str, lat: float, lon: float) -> str:
+    """De los núcleos que se llaman así, el municipio del más cercano al punto, o «»."""
+    target = bare(name)
+    towns = [
+        h
+        for h in _search(cfg, name, "", 500, whole=True) or ()
+        if h["tipo"] in SETTLEMENTS and bare(h["nombre"]) == target
+    ]
+    near = min(towns, key=lambda h: haversine_km(lat, lon, h["lat"], h["lon"]), default=None)
+    return near["municipio"] if near else ""
 
 
 def _province(municipality: str) -> str:

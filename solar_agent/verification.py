@@ -57,7 +57,7 @@ from .geo.municipios import (
     municipio_oficial,
     trozos_municipio,
 )
-from .geo.nomenclator import settlement_municipalities
+from .geo.nomenclator import nearest_home, settlement_municipalities
 from .models import PRECISION_EXACT, Parcel, ViabilityResult, from_source_label
 from .pii import redact
 from .scoring import evaluate_parcel, select_candidates
@@ -99,6 +99,10 @@ def listing_province(parcel, cfg: dict) -> tuple[str, str]:
     if town and not homes:  # «Vélez»: incompleto, y ningún núcleo se llama así
         return PROVINCIA[town], "anuncio"
     supposed = cfg.get("geolocate", {}).get("province", "")
+    if len(towns) > 1:  # se busca en el más cercano al punto, sin darlo por seguro
+        near = (nearest_home(cfg, n, parcel.lat, parcel.lon) for n in names)
+        near = {PROVINCIA.get(municipio_oficial(m) or "", "") for m in near} & towns
+        supposed = near.pop() if len(near) == 1 else supposed
     return supposed, "dudosa" if len(towns) > 1 else "supuesta"
 
 
@@ -404,6 +408,19 @@ def _shortlist(res: dict | None, cfg: dict, municipality: str = "", n: int = 3) 
     return out
 
 
+def _missing_citation(parcel, dossier: dict | None) -> str:
+    """Aviso si el anuncio cita polígonos y parcelas y ninguna está entre las del municipio."""
+    cited = [(a, b) for a, b, sure in polygon_parcel_from_text(parcel.description) if sure]
+    refs = {row["ref"][6:14] for row in (dossier or {}).get("ranking", [])}
+    if not cited or any(f"{int(a):03d}{int(b):05d}" in refs for a, b in cited):
+        return ""
+    said = ", ".join(f"polígono {a}, parcela {b}" for a, b in cited[:3])
+    return (
+        f" El anuncio cita {said}, que no se ha encontrado en {parcel.municipality}: "
+        "comprueba el dato o el municipio."
+    )
+
+
 def _several_towns(parcel, province: str, cfg: dict) -> str:
     """«A o B», si el municipio del anuncio puede ser varios; si no, «»."""
     if not parcel.municipality or municipio_exacto(parcel.municipality):
@@ -585,6 +602,7 @@ def verify_result(
                 f"📍 Ubicación ambigua: ninguna parcela destaca. Las {len(options)} mejores suman "
                 f"un {total:.0%} de probabilidad ({', '.join(c['ref'] for c in options)}). Se "
                 f"mantiene la ubicación aproximada {src_from} y el veredicto provisional."
+                + _missing_citation(p, dossier)
             )
             return result
         if service_failures() > failures and not use_agent:  # no contestar no es no encontrar

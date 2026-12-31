@@ -69,6 +69,9 @@ Three more in the location of the parcel:
   of a rustic parcel is no longer taken for its land.
 - **Power grid:** with the official catalogue down, OpenStreetMap still scores but the verdict is
   not firm, village transformers do not count as substations, and a broken answer is not "none".
+- When a village name exists in several provinces, the candidates come from the one nearest to
+  the listing's point. If the listing cites a polygon and parcel that do not exist in the town,
+  the result says so.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 

@@ -35,6 +35,8 @@ def get_pv_yield(lat: float, lon: float, cfg: dict) -> dict:
     }
     try:
         r = http_get(cfg["apis"]["pvgis_base"], params, cfg)
+        if not r.text.lstrip().startswith("{"):  # en mantenimiento redirige a una página
+            raise ValueError("PVGIS está fuera de servicio ahora")
         fixed = r.json()["outputs"]["totals"]["fixed"]
         result = {
             "ok": True,
