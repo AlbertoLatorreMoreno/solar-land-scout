@@ -388,7 +388,7 @@ def test_el_agente_lee_los_planos_y_decide_el_codigo(cfg):
     assert out["hints"].plans == [ls.PlanNumbers("4", [56], [10])]
     assert out["hints"].weak == ["00400056"] and not out["hints"].direct  # leído en una imagen
     assert call["cmd"][call["cmd"].index("--model") + 1] == "sonnet"
-    assert json.loads(call["env"]["SOLAR_PLANOS"]) == ["p.png"]
+    assert json.loads(call["env"]["SOLAR_PLANOS"]) == [str(Path("p.png").resolve())]
     assert "Planos del anuncio: 1" in call["prompt"]
 
 

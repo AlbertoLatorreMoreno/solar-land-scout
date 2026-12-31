@@ -300,7 +300,7 @@ function showCandidates(p, focus) {
     L.marker([c.lat, c.lon], {
       zIndexOffset: 2000,
       icon: L.divIcon({ className: "", html: `<div class="cand-pin${i === focus ? " on" : ""}">${i + 1}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] }),
-    }).bindTooltip(`Candidata ${i + 1} · ${fmtPct(c.p)} · ${esc(c.ref)}`).on("click", () => openDetail(p)).addTo(candLayer);
+    }).bindTooltip(`Candidata ${i + 1} · ${esc(c.ref)}`).on("click", () => openDetail(p)).addTo(candLayer);
   });
   const c = p.verification.candidates[focus];
   closeDetail();
@@ -308,7 +308,6 @@ function showCandidates(p, focus) {
   if (c && c.lat != null) map.flyTo([c.lat, c.lon], 16, { duration: 0.9 });
   else if (pts.length) map.fitBounds(pts, { padding: [60, 60] });
 }
-const fmtPct = (x) => (x < 0.01 ? "< 1 %" : `${Math.round(100 * x)} %`);
 
 /* Evidencias de la verificación de ubicación (cascada o agente) */
 const VER_STATUS = {
@@ -330,7 +329,7 @@ function verificationBlock(p) {
   const who = AGENT[v.method] ? `${AGENT[v.method]}${v.model ? " · " + esc(v.model) : ""}` : (v.method ? METHOD[v.method] || "reglas + Catastro" : "");
   const sede = (r) => `<a href="https://www1.sedecatastro.gob.es/Cartografia/mapa.aspx?refcat=${encodeURIComponent(r)}" target="_blank" rel="noopener">${esc(r)}</a>`;
   const cands = (v.candidates || []).map((c, i) => `<li>
-      <div class="cand-head"><b>${fmtPct(c.p)}</b> ${sede(c.ref)} <small>${fmtNum(c.surface_m2 / 10000, 2)} ha${(c.names || [])[0] ? " · " + esc(c.names[0]) : ""}</small></div>
+      <div class="cand-head"><b>${i + 1}.ª</b> ${sede(c.ref)} <small>${fmtNum(c.surface_m2 / 10000, 2)} ha${(c.names || [])[0] ? " · " + esc(c.names[0]) : ""}</small></div>
       ${(c.evidence || []).length ? `<small>${c.evidence.map(esc).join(" · ")}</small>` : ""}
       <div class="cand-act">
         ${c.lat != null ? `<button type="button" class="btn small" data-see="${i}">Ver en el mapa</button>` : ""}

@@ -94,7 +94,7 @@ flowchart LR
    discard (including "urban land according to the Catastro"). If the parcel is
    not found, the result stays provisional and is never discarded for that. If
    the evidence card had candidates, the location is reported as **ambiguous**
-   with the best three, their probability and their evidence; the web map shows
+   with the best three, in order and with their evidence (their probabilities run about twice the real hit rate, so they are not shown); the web map shows
    them side by side and the user can pick one by hand.
 
 ## The evidence card: code decides, not the model

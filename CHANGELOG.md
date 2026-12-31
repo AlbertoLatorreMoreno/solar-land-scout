@@ -76,6 +76,8 @@ Three more in the location of the parcel:
   link; only the first one was read. Auctions that sell a share or a right (half undivided, bare
   ownership) say so and never go above REVISAR.
 - **Fixed: photos given as relative paths never reached the agent**, which starts in another folder.
+- Ambiguous locations show their three candidates in order, without percentages: on development
+  auctions the first one averaged 27 % and was right 14 % of the time.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 

@@ -597,11 +597,12 @@ def verify_result(
             record.update(status="ambigua", candidates=options)
             if not use_agent:
                 record["method"] = "pruebas"
-            total = sum(c["p"] for c in options)
+            # Sin porcentajes: en los dudosos la ficha promete el doble de lo que acierta.
             result.notes.append(
-                f"📍 Ubicación ambigua: ninguna parcela destaca. Las {len(options)} mejores suman "
-                f"un {total:.0%} de probabilidad ({', '.join(c['ref'] for c in options)}). Se "
-                f"mantiene la ubicación aproximada {src_from} y el veredicto provisional."
+                f"📍 Ubicación ambigua: ninguna parcela destaca. Las {len(options)} mejores, por "
+                f"orden, son {', '.join(c['ref'] for c in options)}, pero puede no ser ninguna: "
+                "en las subastas de prueba, la buena estaba entre ellas una de cada cinco veces. "
+                f"Se mantiene la ubicación aproximada {src_from} y el veredicto provisional."
                 + _missing_citation(p, dossier)
             )
             return result

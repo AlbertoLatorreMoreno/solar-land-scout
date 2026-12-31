@@ -223,7 +223,7 @@ def test_la_ficha_ambigua_deja_tres_para_elegir(cfg, fake_geo, catastro, ficha):
     v = r2.verification
     assert v["status"] == "ambigua" and r2.provisional and r2.verdict == r.verdict
     assert [c["ref"] for c in v["candidates"]] == [x["ref"] for x in rows[:3]]
-    assert v["candidates"][0]["lat"] == 37.6 and "60%" in r2.notes[-1]
+    assert v["candidates"][0]["lat"] == 37.6 and "%" not in r2.notes[-1]
 
 
 def test_con_varias_parcelas_citadas_y_duda_no_se_coge_la_primera(
