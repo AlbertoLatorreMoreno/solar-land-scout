@@ -36,7 +36,7 @@ def print_report(results: list[ViabilityResult]) -> None:
         print(f"\n#{i}  {icon}  {r.verdict}{score}{extra}")
         print(f"    {p.title}  [{p.municipality}]")
         ha = f"{p.size_ha:.1f} ha" if p.size_ha else "¿? ha"
-        price = f"{p.price_eur:,.0f} €" if p.price_eur else "s/precio"
+        price = f"{p.price_eur:,.0f} €".replace(",", ".") if p.price_eur else "s/precio"
         mw = f"~{r.potential_mw} MW" if r.potential_mw else ""
         print(f"    {ha} · {price} · {mw}  ({p.lat:.4f}, {p.lon:.4f})")
         if p.url:

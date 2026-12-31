@@ -469,6 +469,7 @@ def reference_doubt(val: dict, municipality: str, listed_m2: float | None) -> st
         official = val["surface_m2"]
         figures = f"{official:,.0f} m² en el Catastro y {listed_m2:,.0f} m² en la subasta"
         figures = figures.replace(",", ".")
+        figures = figures.replace(",", ".")
         why = (
             "Puede tener más parcelas: pide todas las referencias."
             if official < listed_m2

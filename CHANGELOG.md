@@ -80,6 +80,8 @@ Three more in the location of the parcel:
   auctions the first one averaged 27 % and was right 14 % of the time.
 - **Fixed: "terreno de olivar" no longer counts as the place name EL OLIVAR** unless the text gives
   it as a place.
+- Map: on phones the grid layers open from a button instead of covering the map; a rejected
+  proposal no longer says "high confidence"; areas read 5.832 m², not 5,832.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 

@@ -651,6 +651,7 @@ select:focus, .num-field input:focus { border-color: var(--accent); box-shadow: 
 }
 
 /* ───────── Responsive ───────── */
+#btn-layers { display: none; }
 @media (max-width: 900px) {
   .topbar { flex-wrap: wrap; gap: 10px; }
   .stats { order: 3; flex: 0 0 100%; justify-content: flex-start; }
@@ -659,6 +660,9 @@ select:focus, .num-field input:focus { border-color: var(--accent); box-shadow: 
   .result-count { margin-left: 0; width: 100%; }
 }
 @media (max-width: 600px) {
+  #btn-layers { display: block; } /* el panel taparía medio mapa: se abre con el botón */
+  .map-panel { display: none; top: 76px; }
+  .map-panel.open { display: block; }
   .brand { min-width: 0; }
   .tabs { order: 2; }
   .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }

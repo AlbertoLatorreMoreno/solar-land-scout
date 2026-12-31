@@ -199,8 +199,8 @@ def validate_location(
         out["checks"]["surface_diff"] = round(diff, 3)
         if not area_ok and area_check:
             out["reasons"].append(
-                f"superficie incompatible: {det['surface_m2']:,.0f} m² en el Catastro frente a "
-                f"{surface_m2:,.0f} m² del anuncio (±{tol:.0%})"
+                f"superficie incompatible: {_dots(det['surface_m2'])} m² en el Catastro frente a "
+                f"{_dots(surface_m2)} m² del anuncio (±{tol:.0%})"
             )
     out["checks"]["surface"] = area_ok
     if muni_ok is None and municipality_matches(det["municipality"], municipality) is False:
@@ -300,7 +300,7 @@ def _accepted(dossier: dict | None, method: str, source: str, extra=()) -> dict 
     group = dossier.get("group")
     if group:
         total = sum(r["area_m2"] for r in dossier["ranking"] if r["ref"] in group)
-        shown = f"{total:,.0f}".replace(",", ".")
+        shown = _dots(total)
         says = "los planos señalan" if dossier.get("group_from") == "planos" else "el texto cita"
         found.update(
             confidence="alta",
@@ -408,6 +408,11 @@ def _shortlist(res: dict | None, cfg: dict, municipality: str = "", n: int = 3) 
     return out
 
 
+def _dots(x: float) -> str:
+    """5832 → «5.832»: con coma se leería 5,8."""
+    return f"{x:,.0f}".replace(",", ".")
+
+
 def _missing_citation(parcel, dossier: dict | None) -> str:
     """Aviso si el anuncio cita polígonos y parcelas y ninguna está entre las del municipio."""
     cited = [(a, b) for a, b, sure in polygon_parcel_from_text(parcel.description) if sure]
@@ -449,7 +454,7 @@ def _check_surface(r: ViabilityResult, said: dict[str, float], unread: bool, cfg
     official = r.verification["catastro_surface_m2"]
 
     def m2(x: float) -> str:
-        return f"{x:,.0f} m²".replace(",", ".")
+        return f"{_dots(x)} m²"
 
     by_size = (
         "el portal" not in said

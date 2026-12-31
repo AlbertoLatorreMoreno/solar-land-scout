@@ -204,6 +204,9 @@ for (const p of PROPS) {
 const propBounds = L.latLngBounds(PROPS.map((p) => [p.dLat, p.dLon]));
 
 document.getElementById("btn-fit-andalucia").onclick = () => map.flyToBounds(ANDALUCIA_BOUNDS, { padding: [10, 10] });
+const layersPanel = document.getElementById("layers-panel");
+document.getElementById("btn-layers").onclick = (e) =>
+  e.currentTarget.setAttribute("aria-expanded", layersPanel.classList.toggle("open"));
 document.getElementById("btn-fit-props").onclick = () => {
   if (PROPS.length) map.flyToBounds(propBounds, { padding: [70, 70] });
 };
@@ -329,8 +332,8 @@ function verificationBlock(p) {
   const who = AGENT[v.method] ? `${AGENT[v.method]}${v.model ? " · " + esc(v.model) : ""}` : (v.method ? METHOD[v.method] || "reglas + Catastro" : "");
   const sede = (r) => `<a href="https://www1.sedecatastro.gob.es/Cartografia/mapa.aspx?refcat=${encodeURIComponent(r)}" target="_blank" rel="noopener">${esc(r)}</a>`;
   const cands = (v.candidates || []).map((c, i) => `<li>
-      <div class="cand-head"><b>${i + 1}.ª</b> ${sede(c.ref)} <small>${fmtNum(c.surface_m2 / 10000, 2)} ha${(c.names || [])[0] ? " · " + esc(c.names[0]) : ""}</small></div>
-      ${(c.evidence || []).length ? `<small>${c.evidence.map(esc).join(" · ")}</small>` : ""}
+      <div class="cand-head">${sede(c.ref)} <small>${fmtNum(c.surface_m2 / 10000, 2)} ha${(c.names || [])[0] ? " · " + esc(c.names[0]) : ""}</small></div>
+      ${(c.evidence || []).length ? `<small>${c.evidence.map((e) => esc(e.replace(/ \(×[\d.]+\)$/, ""))).join(" · ")}</small>` : ""}
       <div class="cand-act">
         ${c.lat != null ? `<button type="button" class="btn small" data-see="${i}">Ver en el mapa</button>` : ""}
         ${AGENT_ON ? `<button type="button" class="btn small" data-pick="${esc(c.ref)}">Es esta</button>` : ""}
@@ -340,7 +343,7 @@ function verificationBlock(p) {
   const ev = (v.evidence || []).map((e) => `<li>${esc(e)}</li>`).join("");
   const why = (v.reasons || []).map((e) => `<li>${esc(e)}</li>`).join("");
   return `<div class="ver-block ${esc(v.status)}">
-    <div class="ver-head"><b>${VER_STATUS[v.status] || esc(v.status)}</b>${who ? ` <small>· ${who}</small>` : ""}${v.confidence ? ` <small>· confianza ${esc(v.confidence)}</small>` : ""}</div>
+    <div class="ver-head"><b>${VER_STATUS[v.status] || esc(v.status)}</b>${who ? ` <small>· ${who}</small>` : ""}${v.confidence && v.status === "verificada" ? ` <small>· confianza ${esc(v.confidence)}</small>` : ""}</div>
     ${refLink ? `<div>${v.status === "verificada" ? "Referencia catastral" : "Propuesta rechazada"}: ${refLink}${v.moved_km != null ? ` · a ${fmtNum(v.moved_km)} km del punto del anuncio` : ""}</div>` : ""}
     ${(v.parcels || []).length > 1 ? `<div>Finca de ${v.parcels.length} parcelas: ${v.parcels.map(sede).join(" · ")}</div>` : ""}
     ${cands ? `<p class="hint">Ninguna destaca lo suficiente. Compáralas con el plano o las fotos del anuncio.</p><ol class="cand-list">${cands}</ol>` : ""}
