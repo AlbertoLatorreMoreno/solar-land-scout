@@ -272,7 +272,7 @@ depends on it neither adds nor subtracts.
   makes up for a different area only if a plan shows that parcel.
 * **The listing cites a parcel that does not exist in the town:** no other takes its place.
 * **It is cited only by polygon and number**, which exist in almost every town, its area is
-  over 50 % off, and neither the place name, the roads nor the point put it there.
+  off by a factor of over 1.6, and neither the place name, the roads nor the point put it there.
 * **The town is in doubt**, because the text names another one or the listing's point falls
   more than 1 km outside it. Only a full cadastral reference settles that.
 
