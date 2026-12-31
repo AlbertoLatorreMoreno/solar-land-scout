@@ -38,6 +38,7 @@ from . import evidence
 from .agents import AgentError, Listing
 from .duplicates import find_twins, twins_note
 from .geo import haversine_km
+from .geo.catastro_atom import province_code, resolve_municipality
 from .geo.catastro_local import has_cat, local_parcel
 from .geo.geolocate import (
     cadastral_ref_details,
@@ -58,15 +59,43 @@ from .geo.nomenclator import settlement_municipalities
 from .models import PRECISION_EXACT, Parcel, ViabilityResult, from_source_label
 from .pii import redact
 from .scoring import evaluate_parcel, select_candidates
-from .textparse import surface_m2_from_text
+from .textparse import refs_from_text, surface_m2_from_text
 
 log = logging.getLogger(__name__)
 
 DEFAULT_AREA_TOLERANCE = 0.25
 
 
-def _in_municipality(official: str, listing: str, cfg: dict) -> bool | None:
+def listing_province(parcel, cfg: dict) -> tuple[str, str]:
+    """``(provincia, de dónde sale)`` del terreno de un anuncio.
+
+    Manda el municipio, si está escrito como en la lista oficial; luego la provincia que
+    da el anuncio, y luego la del núcleo, si todos los que se llaman así están en la misma.
+    En esos casos es la del «anuncio». Si no, se supone la configurada, que es «dudosa» si
+    hay sitios con ese nombre en varias: sirve para buscar, no para dar nada por verificado.
+    """
+    names, said = trozos_municipio(parcel.municipality)
+    towns = {PROVINCIA[m] for n in names if (m := municipio_exacto(n))}
+    if len(towns) == 1:
+        return towns.pop(), "anuncio"
+    said = said or parcel.province
+    if province_code(said):
+        return said, "anuncio"
+    homes = {h for n in names for h in settlement_municipalities(cfg, n) or ()}
+    towns = {PROVINCIA.get(municipio_oficial(h) or "", "") for h in homes}
+    if len(towns) == 1 and towns != {""}:
+        return towns.pop(), "anuncio"
+    town = municipio_oficial(parcel.municipality)
+    if town and not homes:  # «Vélez»: incompleto, y ningún núcleo se llama así
+        return PROVINCIA[town], "anuncio"
+    supposed = cfg.get("geolocate", {}).get("province", "")
+    return supposed, "dudosa" if len(towns) > 1 else "supuesta"
+
+
+def _in_municipality(official: str, listing: str, cfg: dict, said: str = "") -> bool | None:
     """¿Es ``official``, el municipio del Catastro, el que dice el anuncio?
+
+    ``said`` es la provincia del anuncio: un núcleo que se llama igual en otra no vale.
 
     None si falta alguno o si hacía falta el nomenclátor y no contesta. Solo es que no, sin
     preguntarle, si el anuncio da el nombre exacto de otro municipio.
@@ -75,7 +104,9 @@ def _in_municipality(official: str, listing: str, cfg: dict) -> bool | None:
     if same is not False or municipio_exacto(listing):
         return same
     names, province = trozos_municipio(listing)
-    there = not province or PROVINCIA.get(municipio_oficial(official) or "", province) == province
+    code = province_code(province or said)
+    home = PROVINCIA.get(municipio_oficial(official) or "")
+    there = not (code and home) or province_code(home) == code
     if there and any(municipality_matches(official, n) for n in names):
         return True
     homes = [settlement_municipalities(cfg, n) for n in names]
@@ -91,6 +122,7 @@ def validate_location(
     surface_m2: float | None = None,
     cfg: dict,
     area_check: bool = True,
+    province: str = "",
 ) -> dict:
     """Comprueba en el Catastro una parcela propuesta (por reglas o por el agente).
 
@@ -100,18 +132,19 @@ def validate_location(
     es la respuesta de un servicio, no hay ``ok`` ni rechazo: ``unavailable``.
     Con ``area_check=False`` la diferencia de superficie se anota, pero no
     rechaza: ya la han sopesado la ficha de pruebas o la persona que elige.
+    ``province`` es la del anuncio, si se sabe: distingue los núcleos que se llaman igual.
     """
     tol = float(cfg.get("verifier", {}).get("area_tolerance", DEFAULT_AREA_TOLERANCE))
     rc = normalize_ref(ref)
     out: dict = {"ok": False, "ref": rc, "checks": {}, "reasons": []}
     before = service_failures()
-    province = cfg.get("geolocate", {}).get("province", "")
+    near = province or cfg.get("geolocate", {}).get("province", "")
     # Primero la descarga CAT: son los mismos datos y no gasta el límite de la web.
     det = local_parcel(rc, cfg) if has_cat(rc, cfg) else None
     if not det and len(rc) == 14:
         det = cadastral_ref_details(rc, cfg)
     if not det and service_failures() > before:  # la web no contesta: geometría local
-        det = local_parcel(rc, cfg, municipality, province)
+        det = local_parcel(rc, cfg, municipality, near)
         if not det:
             out.update(unavailable=True)
             out["checks"]["exists"] = None
@@ -134,7 +167,7 @@ def validate_location(
     out["checks"]["coords"] = xy.get("lat") is not None
     if not out["checks"]["coords"]:
         out["reasons"].append("el Catastro no devuelve coordenadas de la parcela")
-    muni_ok = _in_municipality(det["municipality"], municipality, cfg)
+    muni_ok = _in_municipality(det["municipality"], municipality, cfg, province)
     out["checks"]["municipality"] = muni_ok
     if muni_ok is False:
         out["reasons"].append(
@@ -168,7 +201,7 @@ def listing_from_parcel(parcel, cfg: dict) -> Listing:
     return Listing(
         text=redact(parcel.description or parcel.title or ""),
         municipality=parcel.municipality,
-        province=cfg.get("geolocate", {}).get("province", ""),
+        province=listing_province(parcel, cfg)[0],
         surface_m2=parcel.size_m2,
         lat=parcel.lat,
         lon=parcel.lon,
@@ -185,9 +218,14 @@ def _cascade(parcel, cfg: dict) -> dict | None:
     """
     if not (parcel.ref_catastral or parcel.description):
         return None
+    # El Catastro busca el polígono por el municipio oficial y su provincia, no por el núcleo.
+    province = listing_province(parcel, cfg)[0]
+    if not municipio_exacto(parcel.municipality):
+        code, town = resolve_municipality(cfg, province, parcel.municipality)
+        parcel = replace(parcel, municipality=town) if code else parcel
     loc = geolocate_listing(
         parcel,
-        cfg,
+        {**cfg, "geolocate": {**cfg.get("geolocate", {}), "province": province}},
         description=parcel.description,
         ref_catastral=parcel.ref_catastral,
     )
@@ -209,8 +247,8 @@ def _by_evidence(parcel, cfg: dict, hints=None) -> dict | None:
     says = parcel.description or parcel.plans or parcel.point_kind
     if not (says and parcel.municipality) or parcel.ref_catastral:
         return None
-    province = cfg.get("geolocate", {}).get("province", "")
-    for prov in dict.fromkeys((province, "")):  # la configurada; si no es de ahí, las demás
+    province, origin = listing_province(parcel, cfg)
+    for prov in (province,) if origin == "anuncio" else dict.fromkeys((province, "")):
         res = evidence.locate(
             parcel.description,
             parcel.municipality,
@@ -429,6 +467,7 @@ def verify_result(
     ``known``: uno de ellos, ya verificado; su parcela vale para este sin volver a buscar.
     """
     p = result.parcel
+    province, origin = listing_province(p, cfg)
     twins = twins or []
     src_from = from_source_label(p.source)
     previous = {
@@ -533,7 +572,18 @@ def verify_result(
         surface_m2=p.size_m2,
         cfg=cfg,
         area_check=found["method"] not in ("pruebas", "pistas", "a mano", "repetido"),
+        province=province if origin == "anuncio" else "",
     )
+    ad_refs = [p.ref_catastral, *refs_from_text(p.description)]
+    cited = val["ref"] in map(normalize_ref, ad_refs)
+    if val["ok"] and origin == "dudosa" and not (chosen_ref or cited):
+        val["ok"] = False
+        val["reasons"].append(
+            f"hay sitios llamados «{p.municipality}» en varias provincias y el anuncio no dice "
+            "en cuál está (añade la columna «provincia»)"
+        )
+        if dossier:  # sus candidatas quedan para elegir a mano
+            dossier = {**dossier, "status": "ambigua"}
     record = {
         **found,
         "ref_catastral": val["ref"],

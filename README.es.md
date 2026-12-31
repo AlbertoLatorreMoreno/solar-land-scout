@@ -202,8 +202,8 @@ Un CSV con `id,title,lat,lon,size_m2,price_eur,municipality,url` (solo `lat` y
 `lon` son obligatorias). Columnas opcionales: `precision` (`exacta` /
 `aproximada`; si falta, se trata como aproximada), `descripcion`, `ref_catastral`,
 `fotos` y `planos` (URLs separadas por `;`; `planos` son las que el portal marca
-como plano, aunque en `fotos` también se buscan capturas con la finca marcada) y `punto` (`exacto` / `oculto`: lo que dice el portal del punto de su
-mapa), que sirven para localizar la parcela real. Los CSV de Excel en español
+como plano, aunque en `fotos` también se buscan capturas con la finca marcada), `punto` (`exacto` / `oculto`: lo que dice el portal del punto de su
+mapa) y `provincia` (por si el pueblo se llama igual que otro de otra provincia), que sirven para localizar la parcela real. Los CSV de Excel en español
 (`;` y coma decimal) se detectan solos.
 
 ## El mapa web

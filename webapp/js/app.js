@@ -385,7 +385,7 @@ function openDetail(p, { fromList = false } = {}) {
       ${candLabel(p) ? `<span class="tag-chip" title="${(p.candidate || []).length > 1 ? "Doble candidato: bueno con y sin los criterios de ubicación" : "Candidato a verificación de ubicación"}">${(p.candidate || []).length > 1 ? "Doble candidato" : "Candidato " + esc(candLabel(p))}</span>` : ""}
       <span class="src-chip" style="--c:${sinfo(p).color}"><i></i>${esc(sinfo(p).label)}</span>
       <h2>${esc(p.title)}</h2>
-      <p class="muni">${esc(p.municipality)} · id ${p.url
+      <p class="muni">${esc(p.municipality)}${p.province ? ` (${esc(p.province)})` : ""} · id ${p.url
         ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.id)}</a>`
         : esc(p.id)}</p>
       <div class="geo-block">

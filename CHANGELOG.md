@@ -41,6 +41,10 @@ Three more in the location of the parcel:
 - **Fixed: no parcel was found in eight towns of Cádiz** (Arcos, Jerez, Villamartín, Algar,
   Bornos, Espera, Prado del Rey and San José del Valle). The Catastro lists them in a separate
   index, with codes starting with 53.
+- **Fixed: a polygon and parcel were always looked up in the configured province.** Now the
+  province comes from the official town, then from the listing (new optional CSV column
+  `provincia`; auctions carry it), then from the village if there is only one with that name.
+  If the name exists in several provinces, the parcel is left for you to choose.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 

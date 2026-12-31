@@ -57,6 +57,8 @@ def same_land(a: Parcel, b: Parcel) -> bool:
     """¿Anuncian los dos la misma finca?"""
     if not a.municipality or plain(a.municipality) != plain(b.municipality):
         return False
+    if a.province and b.province and plain(a.province) != plain(b.province):
+        return False
     if not (a.size_m2 and b.size_m2) or min(a.size_m2, b.size_m2) < SAME_SIZE * max(
         a.size_m2, b.size_m2
     ):

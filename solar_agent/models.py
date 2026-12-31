@@ -125,6 +125,7 @@ class Parcel:
     # ``size_m2`` es ya la oficial.
     doubt: str = ""
     listed_m2: float | None = None
+    province: str = ""  # la del anuncio, si la da
 
     @property
     def size_ha(self) -> float | None:

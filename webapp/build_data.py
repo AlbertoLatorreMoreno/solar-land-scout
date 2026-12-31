@@ -262,6 +262,7 @@ def to_property(r: dict) -> dict:
         "price_eur": p.get("price_eur"),
         "price_m2": p.get("price_per_m2"),
         "municipality": p.get("municipality", ""),
+        "province": p.get("province", ""),
         "url": p.get("url", ""),
         "source": source_of(p),
         "coord_precision": p.get("coord_precision", ""),

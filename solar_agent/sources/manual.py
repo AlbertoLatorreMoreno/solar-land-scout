@@ -94,6 +94,7 @@ def load_csv(path: str) -> list[Parcel]:
                         size_m2=_to_float(row.get("size_m2"), decimal_comma),
                         price_eur=_to_float(row.get("price_eur"), decimal_comma),
                         municipality=(row.get("municipality") or "").strip(),
+                        province=(row.get("provincia") or row.get("province") or "").strip(),
                         url=(row.get("url") or "").strip(),
                         source=(row.get("source") or "manual").strip() or "manual",
                         description=desc,

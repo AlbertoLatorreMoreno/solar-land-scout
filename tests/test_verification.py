@@ -266,10 +266,9 @@ def test_elegida_a_mano_se_comprueba_y_recalifica(cfg, fake_geo, catastro, ficha
 
 
 def test_la_ficha_prueba_fuera_de_la_provincia_configurada(cfg, fake_geo, catastro, ficha):
-    ficha.update(other_province=True)
     ficha["res"] = {"status": "aceptada", "ranking": [_row(FakeCatastro.REF, 0.95)], "p_none": 0.0}
     r2 = ver.verify_result(evaluate_parcel(_parcel(), cfg), cfg)
-    assert ficha["provinces"] == ["MALAGA", ""] and r2.verification["status"] == "verificada"
+    assert ficha["provinces"] == ["CORDOBA"] and r2.verification["status"] == "verificada"
 
 
 def test_sin_pesos_guardados_no_hay_ficha(cfg, fake_geo, ficha, monkeypatch, tmp_path):

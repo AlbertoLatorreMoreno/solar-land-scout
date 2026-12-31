@@ -496,6 +496,7 @@ class AgentSystem:
                 municipality=listing.municipality,
                 surface_m2=surface,
                 cfg=cfg,
+                province=listing.province,
             )
             step.update(valid=val["ok"], reasons=val["reasons"])
             if val["ok"]:

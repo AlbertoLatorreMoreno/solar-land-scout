@@ -198,8 +198,8 @@ and `lon` are required). Optional columns: `precision` (`exacta` /
 `aproximada`; unknown means approximate), `descripcion`, `ref_catastral`, `fotos`
 and `planos` (image URLs separated by `;`; `planos` are the ones the portal labels
 as plans, though screenshots with the property marked are also looked for in `fotos`),
-and `punto` (`exacto` / `oculto`: what the portal says about the listing's map
-point), used to locate the real parcel. Spanish Excel exports (`;` and decimal
+`punto` (`exacto` / `oculto`: what the portal says about the listing's map
+point) and `provincia` (for villages whose name exists in several provinces), used to locate the real parcel. Spanish Excel exports (`;` and decimal
 commas) are detected automatically.
 
 ## The web map

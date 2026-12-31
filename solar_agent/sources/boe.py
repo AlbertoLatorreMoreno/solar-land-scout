@@ -379,7 +379,11 @@ def load_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) ->
         val = {}
         if len(rc) == 14:
             val = validate_location(
-                rc, municipality=row["municipality"], surface_m2=listed, cfg=cfg
+                rc,
+                municipality=row["municipality"],
+                surface_m2=listed,
+                cfg=cfg,
+                province=name,
             )
         if val.get("cls") == "UR" and val["checks"].get("municipality") is False:
             # Urbana y de otro municipio: la referencia está mal. No sirve ni para descartar.
@@ -417,6 +421,7 @@ def load_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) ->
                 size_m2=size,
                 price_eur=row["price_eur"],
                 municipality=row["municipality"],
+                province=name,
                 url=row["url"],
                 source=row["source"],
                 description=row["descripcion"],

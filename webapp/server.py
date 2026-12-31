@@ -165,6 +165,7 @@ def _parcel_from_prop(prop: dict, extras: dict) -> Parcel:
         size_m2=size,
         price_eur=prop.get("price_eur"),
         municipality=prop.get("municipality", ""),
+        province=prop.get("province", ""),
         url=prop.get("url", ""),
         source=prop.get("source", ""),
         description=extras["description"],
