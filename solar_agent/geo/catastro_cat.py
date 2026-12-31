@@ -44,7 +44,10 @@ def _province_zip(folder: str, prov: str) -> str | None:
 
 
 def parse_cat(text: str) -> dict[str, dict]:
-    """``{referencia: ficha}`` con las mismas claves que ``cadastral_ref_details``."""
+    """``{referencia: ficha}`` con las claves de ``cadastral_ref_details``.
+
+    Y una más, ``crop_areas``: los metros que ocupa cada cultivo.
+    """
     out: dict[str, dict] = {}
 
     def add(ref: str, key: str, value: str) -> None:
@@ -64,6 +67,7 @@ def parse_cat(text: str) -> dict[str, dict]:
                 "paraje": "",
                 "names": [],
                 "crops": [],
+                "crop_areas": {},
                 "buildings": [],
                 "surface_m2": 0.0,
             },
@@ -77,9 +81,11 @@ def parse_cat(text: str) -> dict[str, dict]:
             add(ref, "names", line[205:230])
             add(ref, "names", line[307:337])
         else:
-            add(ref, "crops", line[67:107].upper())
-            area = line[55:65]
-            d["surface_m2"] += float(area) if area.isdigit() else 0.0
+            crop = line[67:107].strip().upper()
+            add(ref, "crops", crop)
+            area = float(line[55:65]) if line[55:65].isdigit() else 0.0
+            d["surface_m2"] += area
+            d["crop_areas"][crop] = d["crop_areas"].get(crop, 0.0) + area
     return out
 
 

@@ -311,6 +311,7 @@ def _accepted(dossier: dict | None, method: str, source: str, extra=()) -> dict 
             "planos": "los planos señalan",
             "linderos": "las parcelas vecinas que cita el texto rodean",
             "superficies": "las superficies del anuncio coinciden al metro con",
+            "cultivos": "se reparte entre los mismos cultivos, y en la misma proporción,",
         }.get(dossier.get("group_from"), "el texto cita")
         several = f"{len(group)} parcelas que suman" if len(group) > 1 else "una parcela que mide"
         found.update(

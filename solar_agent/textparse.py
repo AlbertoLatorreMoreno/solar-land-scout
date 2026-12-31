@@ -152,12 +152,27 @@ def surface_m2_from_text(text: str) -> float | None:
     """
     if not text:
         return None
-    t = _deaccent(" ".join(text.split()))  # «m²» queda como «m2»
-    t = _SPACED_DECIMAL.sub(r"\1,\2", t)
-    t = _COMMA_THOUSANDS.sub(lambda m: m[1].replace(",", ""), t)
+    t = _area_text(text)
     share = _SHARE_RE.search(t)
     if share and _QTY_RE.search(t, share.end()):
         t = t[share.end() :]
+    groups = _areas_in(t)
+    if not groups:
+        return None
+    agrarian = [v for k, v, _, _ in groups if k in ("ha", "a", "ca")]
+    value = agrarian[0] if agrarian else max(v for _, v, _, _ in groups)
+    return value if 1 <= value <= 50_000_000 else None
+
+
+def _area_text(text: str) -> str:
+    """El texto como lo leen ``_QTY_RE`` y :func:`_areas_in`: minúsculas, sin tildes."""
+    t = _deaccent(" ".join(text.split()))  # «m²» queda como «m2»
+    t = _SPACED_DECIMAL.sub(r"\1,\2", t)
+    return _COMMA_THOUSANDS.sub(lambda m: m[1].replace(",", ""), t)
+
+
+def _areas_in(t: str) -> list[tuple[str, float, int, int]]:
+    """``(unidad, m², inicio, fin)`` de cada superficie; «1 ha, 36 a y 71 ca» es una."""
     found = []  # (start, end, kind, value, abreviatura «a»)
     for m in _QTY_RE.finditer(t):
         val = _num(m.group("n"))
@@ -165,13 +180,11 @@ def surface_m2_from_text(text: str) -> float | None:
             continue
         u = m.group("u").replace(".", "").strip()
         found.append((m.start(), m.end(), _unit_kind(u), val, u in ("a", "as")))
-    if not found:
-        return None
     # Grupos «X ha, Y a y Z ca» (unidades decrecientes y contiguas).
     groups, i = [], 0
     order = {"ha": 0, "a": 1, "ca": 2}
     while i < len(found):
-        _, e, k, v, abbrev = found[i]
+        start, e, k, v, abbrev = found[i]
         total, last, size = v * _FACTOR[k], order.get(k), 1
         j = i + 1
         while (
@@ -186,13 +199,26 @@ def surface_m2_from_text(text: str) -> float | None:
             j += 1
         # Una «a» suelta casi siempre es la preposición («lotes 1 a 3»).
         if not (abbrev and size == 1):
-            groups.append((k, total))
+            groups.append((k, total, start, e))
         i = j
-    if not groups:
-        return None
-    agrarian = [v for k, v in groups if k in ("ha", "a", "ca")]
-    value = agrarian[0] if agrarian else max(v for _, v in groups)
-    return value if 1 <= value <= 50_000_000 else None
+    return groups
+
+
+# «1,20 ha se destinan a labor de secano», «dos hectáreas de viña», «y el resto olivar».
+_LINK = r"(?:\s+(?:es|son|estan|se|destinan?|dedican?|(?:destinad|dedicad|plantad|poblad)[ao]s?))*"
+_KIND = r"\s+(?P<k>[a-z]+(?:(?:\s+(?!y\b|el\b|resto\b)[a-z]+){0,3}))"
+_PART_OF = re.compile(rf"{_LINK}\s+(?:de|a|con){_KIND}")
+_REST_OF = re.compile(rf"\bresto{_LINK}(?:\s+(?:de|a|con))?{_KIND}")
+
+
+def parts_from_text(text: str) -> list[tuple[float | None, str]]:
+    """Lo que ocupa cada parte de la finca: ``[(m², «labor de regadio»), (None, «olivar»)]``.
+
+    ``None`` es «el resto». Solo lee la superficie seguida de lo que hay en ella.
+    """
+    t = _area_text(text or "")
+    parts = [(v, m["k"]) for _, v, _, end in _areas_in(t) if (m := _PART_OF.match(t, end))]
+    return parts + [(None, m["k"]) for m in _REST_OF.finditer(t)]
 
 
 # ── Clase (rústica / urbana) ─────────────────────────────────────────

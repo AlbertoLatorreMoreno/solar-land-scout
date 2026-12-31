@@ -18,6 +18,7 @@ from solar_agent.geo import catastro_atom as atom
 from solar_agent.geo.geolocate import _names_and_buildings
 from solar_agent.textparse import (
     neighbours_from_text,
+    parts_from_text,
     polygon_parcel_from_text,
     polygons_from_text,
     surface_m2_from_text,
@@ -256,6 +257,69 @@ def test_nivel_del_nombre():
 )
 def test_citas_como_las_escriben_los_portales(text, expected):
     assert polygon_parcel_from_text(text) == expected
+
+
+SPLIT = (
+    "RUSTICA. HAZA DE DOS HECTAREAS: 1,0040 HA SE DESTINAN A LABOR DE "
+    "SECANO, 0,6 HECTAREAS DE FRUTALES Y EL RESTO A OLIVAR DE SECANO."
+)
+
+
+def test_reparto_por_cultivos():
+    assert parts_from_text(SPLIT) == [
+        (10040.0, "labor de secano"),
+        (6000.0, "frutales"),
+        (None, "olivar de secano"),
+    ]
+    assert parts_from_text("El resto es de viña")[0] == (None, "vina")
+    split = ev.crop_split(SPLIT, 20000)
+    assert split == pytest.approx({"labor": 0.502, "frutal": 0.3, "olivar": 0.198})
+    assert ev.crop_split(SPLIT, 15000) == {}  # las partes pasan del total
+    # Sin «el resto», tienen que sumar la finca entera.
+    assert ev.crop_split("2 ha de viña y 1 ha de olivar", 40000) == {}
+    assert ev.crop_split("2 ha de viña y 1 ha de olivar", 30000).keys() == {"vina", "olivar"}
+    assert ev.crop_split("4 ha de olivar, resto de la finca matriz", 50000) == {}
+    assert ev.crop_split(SPLIT, None) == {}
+
+
+def _crops(labor, fruit, olive):
+    areas = {"LABOR REGADÍO": labor, "FRUTALES REGADÍO": fruit, "OLIVOS REGADÍO": olive}
+    return {"names": ["LA VEGA"], "crops": list(areas), "buildings": [], "crop_areas": areas}
+
+
+def test_la_unica_con_el_mismo_reparto_de_cultivos(cfg, mundo, monkeypatch):
+    mine, other, far = "41016A00400001", "41016A00400002", "41016A00400003"
+    parts = [_parcel(r, X, Y + 300 * i, X + 200, Y + 300 * i + 100)
+             for i, r in enumerate((mine, other))]  # fmt: skip
+    parts.append(_parcel(far, X, Y + 900, X + 200, Y + 1100))  # el doble de grande
+    zone, parcels = atom.parse_gml("<F>" + "".join(parts) + "</F>")
+    mundo["muni"] = atom.Municipality("41016", zone, parcels)
+    cat = {
+        mine: _crops(9540, 5700, 3760),  # el Catastro mide algo menos, en la misma proporción
+        other: _crops(5000, 5000, 10000),
+        far: _crops(20080, 12000, 7920),
+    }
+    monkeypatch.setattr(ev, "cat_municipality", lambda cfg, code: cat)
+    res = _locate(SPLIT, cfg, area_m2=20000)
+    assert res["status"] == "aceptada" and res["group"] == [mine]
+    assert res["group_from"] == "cultivos"
+    # Con otra igual ya no se sabe cuál es; y con dos cultivos coinciden muchas por azar.
+    cat[other] = cat[mine]
+    assert "group" not in _locate(SPLIT, cfg, area_m2=20000)
+    cat[other] = _crops(5000, 5000, 10000)
+    two = "1,2 HA DE LABOR Y 0,8 HA DE OLIVAR"
+    cat[mine] = _crops(12000, 0, 8000)
+    assert ev.crop_split(two, 20000) and "group" not in _locate(two, cfg, area_m2=20000)
+
+
+def test_el_reparto_no_vale_lejos_del_punto(monkeypatch):
+    zone, parcels = atom.parse_gml(f"<F>{_parcel(GOLD, X, Y, X + 200, Y + 100)}</F>")
+    muni, cat = atom.Municipality("41016", zone, parcels), {GOLD: _crops(10040, 6000, 3960)}
+    clues = ev.read_clues(SPLIT, area_m2=20000)
+    assert ev.same_split(muni, cat, clues) == [GOLD]
+    assert ev.same_split(muni, {}, clues) == ev.same_split(muni, None, clues) == []
+    clues.signals = ev.signals.Signals(point=(37.2, -5.0), point_kind="exacto")
+    assert ev.same_split(muni, cat, clues) == []
 
 
 def _ringed(*mine) -> atom.Municipality:

@@ -140,6 +140,9 @@ Three more in the location of the parcel:
 - **Fixed: a parcel with no crop on record outranked the right one.** That is rare in most towns,
   so it weighed over 1,000 to 1 for some houses and tiny plots. It now counts neither way.
 - **Fixed: "7.342 m²Parcela 61" was not read as an area.** Portals drop the space between lines.
+- Parcels are also found by how they are split among crops: three or more crops with their area
+  in the text, and only one parcel of that size in the town with the same proportions. Needs the
+  bulk CAT files. In the 75 development auctions it accepts one more (14, none wrong).
 - A parcel the listing does not cite is no longer accepted because it contains the listing's exact
   point when its area is over 10 % off.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using

@@ -126,6 +126,12 @@ that makes up at least 90 % of the total is enough. It counts only if fewer than
 polygon is another or the listing's point is over 5 km away. The point does not matter if the
 parcel bears the place name in the text; chance is then counted among those that bear it.
 
+So can the way a property is split among crops: if the text gives the area of three or more («1.8 ha
+arable, 1.4 ha fruit trees and the rest olive grove»), the only parcel of the town of that size (±10 %)
+with the same crops in the same proportion (±2 points) is accepted. Of the parcels with three crops
+in the bulk CAT files, fewer than 2 % have another like that in their town; with two crops it is 27 %,
+so two are not enough. It needs the CAT file, and few texts say so much: 1 of the 75 development lots.
+
 Portal listings can add six more, from their map point, their plans and their photos
 ([`listing_signals.py`](../solar_agent/listing_signals.py)):
 
