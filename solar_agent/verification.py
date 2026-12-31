@@ -382,9 +382,12 @@ def _by_rules(parcel, cfg: dict) -> tuple[dict | None, dict | None]:
 
 
 def _contradicted(dossier: dict | None, ref: str) -> bool:
-    """¿Ha sopesado la ficha esa parcela y es más probable que no sea la finca?"""
+    """¿Ha sopesado la ficha esa parcela y es más probable que no sea la finca?
+
+    O la cita el texto por su número, pero ni mide lo que dice ni nada la sitúa ahí.
+    """
     rows = (dossier or {}).get("ranking", [])
-    return any(row["ref"] == ref and row["p"] < 0.5 for row in rows)
+    return any(row["ref"] == ref and (row["p"] < 0.5 or row.get("unplaced")) for row in rows)
 
 
 def _cites_several(dossier: dict | None) -> bool:
@@ -487,7 +490,12 @@ def _dots(x: float) -> str:
 
 
 def _missing_citation(parcel, dossier: dict | None) -> str:
-    """Aviso si el anuncio cita polígonos y parcelas y ninguna está entre las del municipio."""
+    """Aviso si la parcela que cita el anuncio no está en el municipio o no parece la finca."""
+    if odd := next((r for r in (dossier or {}).get("ranking", []) if r.get("unplaced")), None):
+        return (
+            f" La parcela que cita el anuncio, {odd['ref']}, mide {_dots(odd['area_m2'])} m² y nada "
+            f"más la sitúa en {parcel.municipality}: comprueba el dato o el municipio."
+        )
     cited = [(a, b) for a, b, sure in polygon_parcel_from_text(parcel.description) if sure]
     refs = {row["ref"][6:14] for row in (dossier or {}).get("ranking", [])}
     if not cited or any(f"{int(a):03d}{int(b):05d}" in refs for a, b in cited):

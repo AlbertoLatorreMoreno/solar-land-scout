@@ -456,6 +456,7 @@ class Dossier:
     same_split: list[str] = field(default_factory=list)  # la que tiene el mismo reparto de cultivos
     sealed: list[str] = field(default_factory=list)  # citadas con sus letras de control
     unfound: bool = False  # el texto cita polígono y parcela, y ninguna existe en el municipio
+    by_number: list[str] = field(default_factory=list)  # citadas sin su referencia
     elsewhere: str = ""  # como en ``Clues``
 
     @property
@@ -808,6 +809,9 @@ def shortlist(clues: Clues, muni: Municipality, anchors: dict[str, list], *,
         unfound=bool(clues.direct or clues.refs)
         and not {"explicita", "implicita"} & set(direct.values()),
         elsewhere=clues.elsewhere,
+        by_number=[
+            r for r, how in direct.items() if how.endswith("plicita") and r not in clues.refs
+        ],
     )
     for ref in chosen:
         p = muni.parcels[ref]
@@ -964,7 +968,8 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
     punto del anuncio, ni una que el texto no cita si cita otras, existan o no: el punto del
     portal puede caer a más de un kilómetro. Ni una que solo señala una foto si no la
     apoyan la superficie o el punto: puede ser el certificado de la finca de al lado.
-    Y ninguna si el anuncio sitúa la finca en otro municipio (:func:`placed_elsewhere`).
+    Y ninguna si el anuncio sitúa la finca en otro municipio (:func:`placed_elsewhere`), ni
+    la que solo cita por su número si nada más la sitúa ahí (:func:`.listing_signals.unplaced`).
     """
     if dossier.status != "ok" or not dossier.candidates:
         return {"status": dossier.status, "ranking": [], "p_none": 1.0}
@@ -1010,6 +1015,7 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
             "names": c.names,
             "levels": c.levels,
             "ratios": {k: round(v, 2) for k, v in ratios.items()},
+            "unplaced": c.ref in dossier.by_number and signals.unplaced(c.levels),
         }
         for mass, c, ratios in rows
     ]
@@ -1017,7 +1023,7 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
     if dossier.elsewhere:
         return {**out, "elsewhere": dossier.elsewhere}
     group = cited_group(dossier)
-    sure = ranking[0]["p"] >= accept_p
+    sure = ranking[0]["p"] >= accept_p and not ranking[0]["unplaced"]
     top = ranking[0]["levels"]
     if sure and not _same_nearby(top) and ("zona" in top or "identica" in top):
         alone = decide(_without(_without(dossier, "zona"), "identica"), w, accept_p)

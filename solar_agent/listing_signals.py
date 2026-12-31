@@ -112,6 +112,25 @@ def contradicted(levels: dict[str, str]) -> bool:
     return not near
 
 
+_HERE = {
+    "paraje": ("dentro", "<=250", "<=1000"),
+    "vecino": ("si",),
+    "distancia": ("<=250", "<=500", "<=1000"),
+    "punto": ("dentro", "<=50", "<=250", "<=1000"),
+    "zona": ("<=1000", "<=2500"),
+}
+
+
+def unplaced(levels: dict[str, str]) -> bool:
+    """¿Desmiente la superficie a esta parcela sin que nada del anuncio la sitúe aquí?
+
+    «Polígono 6, parcela 12» existe en casi todos los municipios: si mide otra cosa y ni el
+    paraje, ni los caminos, ni el punto son de aquí, lo que está mal puede ser el municipio.
+    """
+    here = any(levels.get(feature) in near for feature, near in _HERE.items())
+    return levels.get("superficie") == ">50%" and not here
+
+
 def backed(levels: dict[str, str]) -> bool:
     """¿Apoya el propio anuncio a esta parcela, con su superficie o con su punto exacto?
 

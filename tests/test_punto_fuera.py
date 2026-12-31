@@ -35,6 +35,23 @@ def test_no_se_acepta_si_el_anuncio_situa_la_finca_en_otro_municipio(cfg, mundo)
     assert out["status"] == "aceptada"
 
 
+def test_un_numero_de_parcela_no_basta_si_nada_mas_cuadra():
+    odd = {"superficie": ">50%", "clase": "rustica", "cultivo": "si", "linde": "si"}
+    levels = {"C": odd, "P": {**odd, "paraje": "dentro"}, "A": {**odd, "superficie": "<=50%"}}
+
+    def status(kind, by_number=("X",)):
+        found = [ev.Candidate("X", 50_000.0, direct="explicita", levels=levels[kind])]
+        dossier = ev.Dossier("ok", found, zone=10, text_area=5_000, by_number=list(by_number))
+        return ev.decide(dossier, WEIGHTS, accept_p=0.5)
+
+    out = status("C")
+    assert out["status"] == "ambigua" and ver._contradicted(out, "X")
+    assert status("P")["status"] == status("A")["status"] == "aceptada"
+    assert status("C", by_number=())["status"] == "aceptada"  # la referencia dice el municipio
+    note = ver._missing_citation(_parcel(), out)
+    assert "mide 50.000 m²" in note and "comprueba el dato o el municipio" in note
+
+
 @pytest.mark.usefixtures("fake_geo", "catastro")
 def test_la_cascada_no_salta_el_aviso_y_se_dice_por_que(cfg, monkeypatch):
     cfg["verifier"]["evidence"] = True
