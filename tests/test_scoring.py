@@ -337,6 +337,7 @@ def test_via_pecuaria_sale_del_contexto_sin_otra_consulta(cfg, fake_geo, monkeyp
         return {**fake_geo.context, "via_m": 120, "via_name": "Cordel de Ronda"}
 
     monkeypatch.setattr(scoring, "get_context", ctx)
+    fake_geo.way = None  # el inventario oficial no contesta
     res = evaluate_parcel(_parcel(), cfg)
     assert len(calls) == 1  # una sola consulta de contexto por parcela
     assert any("Cordel de Ronda" in n and "REVPA" in n for n in res.notes)

@@ -12,6 +12,7 @@ from dataclasses import replace
 
 from .geo.catastro_clase import land_class
 from .geo.context import get_context
+from .geo.entorno import capacity_note, nearest_plant, nearest_way
 from .geo.flood import get_flood
 from .geo.grid import OSM_RADIUS_KM, get_grid
 from .geo.irradiation import get_pv_yield
@@ -389,6 +390,7 @@ def _lowest_scores(parcel: Parcel, cfg: dict) -> dict[str, float]:
 # ── Orquestador ─────────────────────────────────────────────────
 
 
+LEGAL_TRIGGER_HA = 150  # ocupación a partir de la cual también hay incidencia territorial
 POINT_CRITERIA_LABEL = "pendiente, red, espacios protegidos, inundabilidad, acceso e irradiación"
 
 
@@ -467,23 +469,35 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
             result.notes.append(
                 "Pendiente 15-30%: construible pero con sobrecoste de explanación/estructura."
             )
-    # 2) Disparador legal <3 km a núcleo (Instrucción 1/2025).
-    if context.get("ok") and context.get("urban_km") is not None:
-        trig = cfg["thresholds"]["urban"].get("legal_trigger_km", 3)
-        if context["urban_km"] < trig:
-            result.notes.append(
-                f"A {context['urban_km']:.1f} km de {context.get('urban_name') or 'un núcleo'} "
-                f"(<{trig} km): activa evaluación de incidencia territorial (Instrucción 1/2025)."
-            )
-    # 3) Vía pecuaria cercana (OSM, cobertura parcial; confirmar en REVPA).
-    #    Sale de la misma consulta Overpass que el contexto: sin llamadas extra
-    #    (antes se pedía aparte y, si Overpass fallaba, se reintentaba dos veces).
-    if context.get("ok") and context.get("via_m") is not None:
-        nm = f" «{context['via_name']}»" if context.get("via_name") else ""
-        result.notes.append(
-            f"Posible vía pecuaria{nm} a ~{context['via_m']} m (OSM): dominio público con "
-            "servidumbre de paso — confirmar en REVPA."
+    # 2) Informe de incidencia territorial (Instrucción 1/2025): cerca de un núcleo o de otra
+    #    planta, o de mucha superficie.
+    trig = cfg["thresholds"]["urban"].get("legal_trigger_km", 3)
+    reasons = []
+    if context.get("ok") and context.get("urban_km") is not None and context["urban_km"] < trig:
+        town = context.get("urban_name") or "un núcleo"
+        reasons.append(f"está a {context['urban_km']:.1f} km de {town}")
+    plant = nearest_plant(parcel.lat, parcel.lon, cfg)
+    if plant and plant["km"] < trig:
+        reasons.append(
+            f"tiene a {plant['km']:.1f} km otra planta, {plant['name']} ({plant['mw']:.0f} MW)"
         )
+    if (parcel.size_ha or 0) > LEGAL_TRIGGER_HA:
+        reasons.append(f"pasa de {LEGAL_TRIGGER_HA} ha, si la planta la ocupa entera")
+    if reasons:
+        result.notes.append(
+            f"Activa evaluación de incidencia territorial (Instrucción 1/2025: <{trig} km o "
+            f">{LEGAL_TRIGGER_HA} ha): {'; '.join(reasons)}."
+        )
+    # 3) Vía pecuaria cercana, del inventario oficial o, si no contesta, de OSM (parcial).
+    way = nearest_way(parcel.lat, parcel.lon, cfg)
+    via = ""
+    if way:
+        via = f"Vía pecuaria {way['name']} a ~{way['m']} m (inventario oficial, trazado aproximado)"
+    elif way is None and context.get("ok") and context.get("via_m") is not None:
+        nm = f" «{context['via_name']}»" if context.get("via_name") else ""
+        via = f"Posible vía pecuaria{nm} a ~{context['via_m']} m (OSM)"
+    if via:
+        result.notes.append(f"{via}: dominio público con servidumbre de paso — confirmar en REVPA.")
 
     # 4) Inundabilidad: lo que nadie ha estudiado y lo que prohíbe la ley.
     if flood_c.score is None:
@@ -502,6 +516,9 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
     # 5) Lo que la red deja sin cerrar: lejos pero con una línea cerca, o sin catálogo oficial.
     if grid_c.needs_review:
         result.notes.append(grid_c.meta["review_note"])
+    room = capacity_note(parcel.lat, parcel.lon, cfg)
+    if room:
+        result.notes.append(room)
     if land_hold:
         result.notes.append(land_hold)
 

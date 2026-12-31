@@ -37,7 +37,6 @@ import json
 import logging
 import math
 import random
-import re
 import statistics
 import sys
 import threading
@@ -52,6 +51,7 @@ from .config import load_config
 from .geo import cache as _cache
 from .geo import context, haversine_km, http_get, overpass_query, shapes
 from .geo.catastro_clase import cadastral_class, parse_rccoor  # noqa: F401
+from .geo.entorno import fetch_official_solar_raw, parse_mw, parse_official_solar  # noqa: F401
 from .geo.flood import get_flood
 from .geo.grid import (
     Line,
@@ -137,7 +137,6 @@ node["place"~"^(city|town|village)$"](area.a);
 out;"""
 
 NOMINATIM_LOOKUP = "https://nominatim.openstreetmap.org/lookup"
-SOLAR_LAYER = "MIEA:csolares"
 OFFICIAL_GRID_SOURCE = "Agencia Andaluza de la Energía (oficial)"
 
 
@@ -164,20 +163,6 @@ def fetch_provinces_raw(cfg: dict) -> list:
         "polygon_threshold": 0.001,
     }
     return http_get(url, params, cfg).json()
-
-
-def fetch_official_solar_raw(cfg: dict) -> dict:
-    """Capa oficial de centrales solares (Agencia Andaluza de la Energía)."""
-    params = {
-        "service": "WFS",
-        "version": "2.0.0",
-        "request": "GetFeature",
-        "typeNames": SOLAR_LAYER,
-        "srsName": "EPSG:4326",
-        "outputFormat": "application/json",
-        "count": 20000,
-    }
-    return http_get(cfg["apis"]["substations_wfs_base"], params, cfg).json()
 
 
 def parse_provinces(raw: list) -> dict[str, list[shapes.Ring]]:
@@ -243,41 +228,6 @@ def is_ground_pv(plant: dict) -> bool:
         and not plant["floating"]
         and plant["location"] not in ("roof", "rooftop", "indoor", "underground")
     )
-
-
-_MW_RE = re.compile(r"([\d.,]+)\s*MW", re.IGNORECASE)
-
-
-def parse_mw(text: str | None) -> float | None:
-    """«49,6 MW» → 49.6 (separador de miles «.», decimal «,»)."""
-    m = _MW_RE.search(text or "")
-    if not m:
-        return None
-    return float(m.group(1).replace(".", "").replace(",", "."))
-
-
-def parse_official_solar(raw: dict) -> list[dict]:
-    out = []
-    for f in raw.get("features", []):
-        g = f.get("geometry") or {}
-        coords = g.get("coordinates")
-        if g.get("type") == "MultiPoint" and coords:
-            lon, lat = coords[0][0], coords[0][1]
-        elif g.get("type") == "Point" and coords:
-            lon, lat = coords[0], coords[1]
-        else:
-            continue
-        p = f.get("properties", {})
-        out.append(
-            {
-                "lon": float(lon),
-                "lat": float(lat),
-                "name": p.get("NOMBRE", ""),
-                "mw": parse_mw(p.get("POTENCIA")),
-                "tech": p.get("TECNOLOGIA", ""),
-            }
-        )
-    return out
 
 
 def parse_places(raw: dict) -> list[dict]:
