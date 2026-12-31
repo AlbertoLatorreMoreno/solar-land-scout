@@ -160,15 +160,16 @@ def _signed(text: str) -> str:
 
 
 def _utm_hints(text: str) -> list[tuple[float, float]]:
-    """Pares X/Y en UTM, si el texto dice que lo son; sin huso, el 30."""
+    """Pares X/Y en UTM, si el texto dice que lo son."""
     if not re.search(r"\b(?:UTM|ETRS\s*-?89|HUSO)\b", text, re.I):
         return []
     from .catastro_atom import from_utm  # (importa este módulo)
 
     zone = re.search(r"\b(?:huso|zona|H)\s*:?\s*(29|30)\b|\b(29|30)\s*[NS]\b", text, re.I)
-    zone = int(zone[1] or zone[2]) if zone else 30
-    pairs = [(a.replace(".", ""), b.replace(".", "")) for a, b in _UTM_RE.findall(text)]
-    return [from_utm(float(x), float(y), zone) for x, y in pairs]
+    said = int(zone[1] or zone[2]) if zone else None
+    pairs = [[float(n.replace(".", "")) for n in pair] for pair in _UTM_RE.findall(text)]
+    # En el 30, una X de más de 630 km cae en el mar: es de Huelva, en el 29.
+    return [from_utm(x, y, said or (29 if x > 630_000 else 30)) for x, y in pairs]
 
 
 def parse_latlon_hints(text: str) -> list[tuple[float, float]]:
@@ -184,12 +185,34 @@ def parse_latlon_hints(text: str) -> list[tuple[float, float]]:
     return list(dict.fromkeys(good))
 
 
+# «Transformador en 37.1, -5.2», «a 3 km de la subestación (37.1, -5.2)»: no es la finca.
+_OF_ELSE = re.compile(
+    r"\b(?:sub-?estaci[oó]n|transformador|aeropuerto|gasolinera|estaci[oó]n|punto de conexi[oó]n"
+    r"|oficinas?|inmobiliaria|\d\s*(?:km|kil[oó]metros|min(?:utos)?))\b[^.;\n\d]*$",
+    re.I,
+)
+_NUMBER_START = re.compile(r"(?<![\d.,])-?\d{1,2}(?:[.,]\d{3,}|\s*[º°])")
+
+
+def _own_points(text: str) -> str:
+    """El texto hasta la primera coordenada que es de otra cosa, sin las de esa frase."""
+    out, start = "", 0
+    for m in _NUMBER_START.finditer(text):
+        if m.start() < start:
+            continue
+        if _OF_ELSE.search(text[start : m.start()]):
+            end = re.search(r"[.;\n](?!\d)", text[m.start() :])
+            out += text[start : m.start()] + ". "
+            start = m.start() + end.end() if end else len(text)
+    return out + text[start:]
+
+
 def written_point(text: str) -> tuple[float, float] | None:
     """El punto que da el texto, o el centro si da las esquinas de la finca.
 
     Con puntos a más de 1 km entre sí no se sabe cuál es el suyo: None.
     """
-    points = parse_latlon_hints(text)
+    points = parse_latlon_hints(_own_points(text or ""))
     if not points or any(haversine_km(*points[0], *p) > 1 for p in points):
         return None
     return tuple(sum(c) / len(points) for c in zip(*points, strict=True))

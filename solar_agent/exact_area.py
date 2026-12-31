@@ -70,9 +70,10 @@ def _by_parts(pool, parts: list[float], area: float, spot, polygons, cat) -> lis
         if not is_exact(part) or part > 0.99 * area:
             continue
         same = [p for p in pool if round(p.area_m2) == round(part)]
-        if len(same) == 1:
-            found[same[0].ref] = same[0]
-            chance *= by_chance(pool, part)
+        if len(same) != 1:
+            return []  # faltaría una parte: no se puede dar la finca por completa
+        found[same[0].ref] = same[0]
+        chance *= by_chance(pool, part)
     several = list(found.values())
     if len(several) < 2 or chance > CHANCE_PARTS:
         return []

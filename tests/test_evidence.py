@@ -295,6 +295,10 @@ def test_la_finca_que_rodean_las_vecinas_citadas(cfg, mundo):
         ("Poligono 37. OLIVAR DE SECANO EN VENTA", {37}),
         ("Diseminado Poligono 45. Vendo olivar", {45}),
         ("poligono, 7. Vendemos tres fincas", {7}),
+        ("Polígono 3, 4 y 5.", {3, 4, 5}),
+        ("Junto al polígono 5", set()),
+        ("A 5 minutos del polígono 2", set()),
+        ("polígono 3 industrial", set()),
         ("poligono 9 parce3la 138 Camino s/n", {9}),
         ("Polígono 5, parcela 7", set()),  # ya se busca por la parcela
         ("Terreno en el polígono industrial 3", set()),
@@ -304,6 +308,22 @@ def test_la_finca_que_rodean_las_vecinas_citadas(cfg, mundo):
 )
 def test_el_poligono_sin_la_parcela(text, expected):
     assert polygons_from_text(text) == expected
+
+
+def test_una_referencia_que_no_existe_tampoco_deja_aceptar_otra(cfg, mundo):
+    land = "Olivar al sitio de Los Pozuelos, linda con camino. Ref. catastral 41016A00900777."
+    assert _locate(land, cfg, area_m2=5000)["status"] == "ambigua"
+
+
+def test_el_punto_solo_no_senala_una_casa():
+    assert not ev._measured({"punto": "dentro", "clase": "urbana"})
+    assert ev._measured({"superficie": ">50%", "punto": "dentro", "forma": ">=0.90"})
+
+
+def test_el_punto_no_suple_a_una_superficie_distinta():
+    assert not ev._measured({"superficie": "<=25%", "punto": "dentro", "paraje": "dentro"})
+    assert ev._measured({"superficie": "<=10%"}) and ev._measured({"punto": "dentro"})
+    assert not ev._measured({"paraje": "dentro"})
 
 
 def _identical(zone: str) -> str:

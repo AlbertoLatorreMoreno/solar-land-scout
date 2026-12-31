@@ -678,13 +678,14 @@ def shortlist(clues: Clues, muni: Municipality, anchors: dict[str, list], *,
     group = signals.plan_group(muni, clues.signals, clues.area_m2, GROUP_TOLERANCE)
     inside = [] if "explicita" in direct.values() else enclosed_by(muni, clues)
     spot = clues.signals.point if clues.signals.point_kind else None
-    same = (
-        []
-        if direct
-        else same_areas(
-            muni, clues.area_m2, clues.areas, point=spot, polygons=clues.signals.polygons, cat=cat
-        )
-    )
+    same = []
+    if not direct:
+        # Sin portal, el área leída puede ser la de la casa, la matriz o la finca de al lado:
+        # el total solo cuenta si es la única superficie del texto.
+        alone = [round(a) for a in clues.areas] == [round(clues.area_m2 or 0)]
+        given = clues.signals.polygons
+        same = same_areas(muni, clues.area_m2, clues.areas, point=spot, polygons=given, cat=cat)
+        same = same if spot or alone or len(same) > 1 else []
     seen = [ref for ref, level in clues.signals.around.items() if level != "no"]
     chosen = list(dict.fromkeys([*direct, *(p.ref for p in ranked), *group, *inside, *same, *seen]))
     kept = set(chosen)
@@ -701,7 +702,8 @@ def shortlist(clues: Clues, muni: Municipality, anchors: dict[str, list], *,
         plan_group=group,
         enclosed=inside,
         same_area=same,
-        unfound=any(sure for *_, sure in clues.direct) and "explicita" not in direct.values(),
+        unfound=bool(clues.direct or clues.refs)
+        and not {"explicita", "implicita"} & set(direct.values()),
     )
     for ref in chosen:
         p = muni.parcels[ref]
@@ -935,12 +937,18 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
 
 
 def _measured(levels: dict[str, str]) -> bool:
-    """¿Mide la parcela lo que dice el anuncio (±10 %), o cae dentro su punto exacto?
+    """¿Mide la parcela lo que dice el anuncio (±10 %)? Sin superficie, ¿tiene su punto dentro?
 
     El paraje, los caminos y el cultivo son los mismos en la finca de al lado: sin una de
-    las dos cosas, una parcela que el anuncio no cita no se acepta sola.
+    las dos cosas, una parcela que el anuncio no cita no se acepta sola. El punto no suple
+    a una superficie distinta (en los portales, el que dicen exacto cae a menudo en otra),
+    salvo que un plano enseñe esa parcela: puede ser una de un lote. Ni señala una casa.
     """
-    return levels.get("superficie") in ("igual", "<=2%", "<=10%") or levels.get("punto") == "dentro"
+    if levels.get("superficie") in ("igual", "<=2%", "<=10%"):
+        return True
+    if levels.get("punto") != "dentro" or levels.get("clase") == "urbana":
+        return False
+    return "superficie" not in levels or levels.get("forma") in (">=0.90", ">=0.85")
 
 
 def _same_nearby(levels: dict[str, str]) -> bool:

@@ -103,6 +103,8 @@ Three more in the location of the parcel:
 - Parcels are now found by areas copied to the metre: the only parcel of the town with the
   listing's area, or one parcel for each of the areas the text gives, when chance cannot explain
   the match (`solar_agent/exact_area.py`).
+- A parcel the listing does not cite is no longer accepted because it contains the listing's exact
+  point when its area is over 10 % off.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 

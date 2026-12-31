@@ -475,11 +475,24 @@ def areas_from_text(text: str, least: float = 2000.0) -> list[float]:
     return list(dict.fromkeys(found))
 
 
+# «Junto al polígono 5», «a 5 minutos del polígono 2»: el de otra finca.
+_NEAR_POLYGON = re.compile(
+    r"\b(?:junto|cerca|cercan[oa]|proxim[oa]|pegad[oa]|frente|lado|minutos|km|metros|desde|hasta)"
+    r"(?:\s+(?:al?|del?|el|los|las?))*\s*$"
+)
+_FACTORIES = re.compile(r"\s*(?:industrial|empresarial|ganadero|comercial)")
+# «Polígonos 3, 4 y 5.»: la lista, solo si cierra ahí.
+_MORE_POLYGONS = r"((?:\s*(?:,|y)\s*\d{1,3})+(?=\s*(?:[.;:)]\D|[.;:)]?$)))?"
+
+
 def polygons_from_text(text: str) -> set[int]:
     """Los polígonos que da el texto cuando no dice la parcela («Polígono 37. Finca…»)."""
     if polygon_parcel_from_text(text):
         return set()
-    found = re.findall(rf"{_POL_RE}[\s,]*{_NUM_RE}", _without_borders(text or ""))
+    clean, found = _without_borders(text or ""), []
+    for m in re.finditer(rf"{_POL_RE}[\s,]*{_NUM_RE}{_MORE_POLYGONS}", clean):
+        if not _NEAR_POLYGON.search(clean[: m.start()]) and not _FACTORIES.match(clean, m.end()):
+            found += [m[1], *re.findall(r"\d+", m[2] or "")]
     return {int(n) for x in found if (n := _num(x)) and 0 < n < 1000}
 
 

@@ -83,3 +83,23 @@ def test_written_coordinates(text):
 )
 def test_no_written_coordinates(text):
     assert written_point(text) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Olivar. Transformador en 37.0000, -5.0000. 28.000 m2", None),
+        (
+            "A 3 km de la subestación 37.0000, -5.0000. Finca en 37.1234, -5.2345",
+            (37.1234, -5.2345),
+        ),
+        ("Coordenadas: 37.1234, -5.2345, a 2 km del pueblo", (37.1234, -5.2345)),
+    ],
+)
+def test_las_coordenadas_de_otra_cosa_no_son_las_de_la_finca(text, expected):
+    assert written_point(text) == expected
+
+
+def test_una_x_de_huelva_sin_huso_es_del_29():
+    lat, lon = written_point("UTM X: 690.123 Y: 4.123.456")
+    assert 37 < lat < 37.5 and -7 < lon < -6.5

@@ -64,6 +64,7 @@ def test_las_partes_de_una_finca():
     assert same_areas(muni, 150000, [59647, 31013]) == []  # no suman lo anunciado
     assert same_areas(muni, 90666, [59647, 31019]) == []  # a 9 km una de otra
     assert same_areas(muni, 90660, [59647]) == []
+    assert same_areas(muni, 100000, [59647, 31013, 6913]) == []  # falta la tercera
 
 
 def test_las_partes_con_el_poligono_no_necesitan_el_punto(monkeypatch):
