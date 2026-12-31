@@ -372,6 +372,7 @@ class Dossier:
     text_area: float | None = None
     plan_group: list[str] = field(default_factory=list)  # las que señalan juntas los planos
     enclosed: list[str] = field(default_factory=list)  # las que encierran los linderos citados
+    unfound: bool = False  # el texto cita polígono y parcela, y ninguna existe en el municipio
 
     @property
     def from_cat(self) -> bool:
@@ -668,6 +669,7 @@ def shortlist(clues: Clues, muni: Municipality, anchors: dict[str, list], *,
         text_area=clues.area_m2,
         plan_group=group,
         enclosed=inside,
+        unfound=any(sure for *_, sure in clues.direct) and "explicita" not in direct.values(),
     )
     for ref in chosen:
         p = muni.parcels[ref]
@@ -803,7 +805,7 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
     ``zona`` ordena, pero no basta para aceptar: el punto aproximado de un portal
     suele salir del mismo paraje que nombra el texto y sería contarlo dos veces.
     Tampoco se acepta una parcela a la que nieguen a la vez la superficie y el
-    punto del anuncio, ni una que el texto no cita si cita otras: el punto del
+    punto del anuncio, ni una que el texto no cita si cita otras, existan o no: el punto del
     portal puede caer a más de un kilómetro. Ni una que solo señala una foto si no la
     apoyan la superficie o el punto: puede ser el certificado de la finca de al lado.
     """
@@ -863,7 +865,7 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
     if sure and ranking[0]["direct"] != "explicita":
         sure = not explicit and not signals.contradicted(ranking[0]["levels"])
     if sure and not ranking[0]["direct"]:
-        sure = _measured(ranking[0]["levels"])
+        sure = _measured(ranking[0]["levels"]) and not dossier.unfound
     if sure and ranking[0]["direct"] in PRINTED and not signals.backed(ranking[0]["levels"]):
         unread = [replace(c, direct="") if c.direct in PRINTED else c for c in dossier.candidates]
         alone = decide(replace(dossier, candidates=unread), w, accept_p)  # ¿y sin la foto?

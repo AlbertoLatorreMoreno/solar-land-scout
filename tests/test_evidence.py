@@ -281,6 +281,14 @@ def test_la_finca_que_rodean_las_vecinas_citadas(cfg, mundo):
     assert "group" not in _locate("Tierra calma. " + two, cfg, area_m2=5100)
 
 
+def test_si_cita_una_parcela_que_no_existe_no_se_acepta_otra(cfg, mundo):
+    land = "Olivar al sitio de Los Pozuelos, linda con camino."
+    assert _locate(land, cfg, area_m2=5000)["ranking"][0]["ref"] == GOLD
+    assert _locate(land, cfg, area_m2=5000)["status"] == "aceptada"
+    res = _locate(land + " Polígono 9, parcela 77.", cfg, area_m2=5000)
+    assert res["status"] == "ambigua" and res["ranking"][0]["ref"] == GOLD
+
+
 def test_las_vecinas_pueden_rodear_dos_parcelas(cfg, mundo):
     mundo["muni"] = _ringed((7, 0, 60), (8, 60, 100))
     res = _locate("Tierra calma. " + RING, cfg, area_m2=5000)

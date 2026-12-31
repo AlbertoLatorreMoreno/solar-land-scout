@@ -94,6 +94,8 @@ Three more in the location of the parcel:
   no area, had been matched to a 501 ha parcel of the same place name.
 - **Fixed: rustic auctions that give the farmhouse's cadastral reference** were discarded as urban,
   with the built area as their size. The house's position is now used to look for the parcel.
+- If the listing cites a parcel that does not exist in the town, no other parcel is accepted in
+  its place: the candidates are left for a person to choose.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 
