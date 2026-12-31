@@ -54,13 +54,23 @@ treated as approximate.
 4. **No VIABLE on incomplete data:** if any criterion could not be computed
    (a public API was down, so it got a neutral score), a parcel that would be
    `VIABLE` is downgraded to `REVISAR` and the reason is written in its notes.
-   Unstudied flood land does not count as incomplete: no source has that answer.
-5. **`REVISAR` at most** in two cases, whatever the score: the point floods every
-   10 or 100 years (the preferential-flow zone, which lies inside, admits no new
-   medium-voltage installations), or every substation is more than 10 km away and
-   only a nearby power line spared it the discard.
+   The exception: if only irradiation or access is missing and the score still
+   reaches 70 with their worst value to be expected, the missing data changes
+   nothing and it stays `VIABLE`. Conversely, a low score does not discard if the
+   missing data could save the parcel. Unstudied flood land does not count as
+   incomplete: no source has that answer.
+5. **`REVISAR` at most**, whatever the score, if:
+   - the point floods every 10 or 100 years (the preferential-flow zone, which lies
+     inside, admits no new medium-voltage installations);
+   - every substation is more than 10 km away and only a nearby power line spared it
+     the discard, or the grid data is not firm;
+   - it measures 1 to 2 ha: it falls short of the minimum power (1 MW);
+   - only OpenStreetMap answers for protected areas: it sees nearby edges, not
+     whether the point is inside.
 6. **Urban land according to the Catastro** → `DESCARTAR`: the project only
-   screens rustic land.
+   screens rustic land. If the coordinates are exact and nobody gave the class, the
+   Catastro is asked about that point. If it does not answer, or the point falls on
+   a track, a street or an isolated building, the parcel is `REVISAR` at most.
 
 ### Approximate location: a provisional verdict
 
@@ -77,12 +87,13 @@ those criteria **score and warn but do not discard**, and the verdict is marked
 With exact coordinates every rule applies as above.
 
 The pipeline also adds **notes that do not change the score**: slope between 15 %
-and 30 % (buildable at extra cost), a settlement closer than 3 km (it triggers
-a territorial-impact assessment under the *Instrucción 1/2025* cited by the
-reference report), livestock routes (*vías pecuarias*) mapped in OSM,
-which are public land that a plant cannot fence off, and land nobody has
-officially studied for floods, with a warning if a river runs within 250 m on
-flat ground (< 4 %).
+and 30 % (buildable at extra cost); a territorial-impact assessment under the
+*Instrucción 1/2025* (a settlement or another plant of 1 MW or more within 3 km, or
+over 150 ha); livestock routes (*vías pecuarias*) within 300 m, which are public land
+that a plant cannot fence off (the regional inventory or, if it does not answer,
+OSM); free capacity for generation at the nearest e-Distribución substation and at the
+closest one with room; and land nobody has officially studied for floods, with a
+warning if a river runs within 250 m on flat ground (< 4 %).
 
 The verdict is also provisional, and `REVISAR` at most, when a BOE auction gives a cadastral reference that does
 not match it: the Catastro puts that parcel in another municipality, or its surface differs
@@ -163,16 +174,18 @@ Rows marked `exacta` skip this step.
 - It is a screening tool. It does **not** replace a geotechnical study, an
   environmental impact assessment, an urban-planning report or a grid access
   request.
-- **Distance to a substation is not available capacity.** Capacity must be
-  checked in the grid operators' capacity maps.
-- **Rustic land is assumed.** Parcels the Catastro classifies as urban are
-  discarded when their cadastral reference is known; otherwise the
-  urban-planning class is not checked.
+- **Distance to a substation is not available capacity.** The capacity note is
+  indicative, covers e-Distribución only and does not change the score: in December
+  2026 only 98 of its 441 Andalusian substations had 1 MW or more to spare, and
+  requiring it would leave almost nothing `VIABLE` without telling one site from
+  another.
+- **The cadastral class is not the urban-planning class.** It is read at the point,
+  and only if the point is exact; municipal planning is not checked.
 - **Flood risk is read at one point**, not over the whole parcel, and the
   official maps only cover the stretches with significant risk. That a parcel is
   not on them does not prove it stays dry: ask the river basin authority.
-- **OSM coverage is partial** for rivers and livestock routes; the authoritative
-  source for the latter is REVPA (Junta de Andalucía).
+- **OSM coverage is partial** for rivers, and the course of livestock routes is
+  approximate until they are officially marked out: confirm it with REVPA.
 - The elevation model is coarse (~90 m), so slope describes the surroundings of
   the point, not every corner of the parcel.
 - Official grid data covers **Andalusia** only; elsewhere the pipeline uses OSM

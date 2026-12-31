@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+The rules that score or discard a parcel, each change checked first against the calibration
+points ([docs/CALIBRATION.md](docs/CALIBRATION.md#rules-reviewed-on-31-december-2026)):
+
+- **A service that is down no longer empties the `VIABLE` list.** PVGIS is closed until January
+  2027, so nothing could be `VIABLE`. If only irradiation or access is missing and the score
+  still reaches 70 with their worst value to be expected, the verdict stands and a note says so.
+  Simulated: 94 % of the `VIABLE` come back without PVGIS and 90 % without OpenStreetMap, none
+  of them wrong. A low score no longer discards if the missing data could save the parcel.
+- **Fixed: an exact point on urban land passed for rustic if nobody gave its class.** The
+  Catastro is now asked. Urban → `DESCARTAR`; no answer, a track, a street or an isolated
+  building → `REVISAR` at most. 52 of the 80 urban calibration points used to be `VIABLE`; now
+  none. It costs 4 of the 454 real plants, which stand on urban parcels.
+- **Fixed: the distance to a river or livestock route was measured to the centre of its box.**
+  A river passing at 50 m could be reported kilometres away. 167 of 1,148 points have one within
+  200 m and only 32 were warned. The cap a river put on the access score is gone: it told
+  nothing apart.
+- **Fixed: 1 to 2 ha could be `VIABLE`** while the detail said it fell short of the minimum
+  power. `REVISAR` at most.
+- **Fixed: with OpenStreetMap as the only source, protected land could be `VIABLE`.** It sees
+  nearby edges, not whether the point is inside.
+- **Fixed: a low score discarded even if the grid data was not firm** (official catalogue or
+  power lines down). It is now `REVISAR`.
+- **Fixed: a parcel refined with the map button kept its old verdict** after a later analysis.
+- **New notes, which do not score:** free capacity for generation (e-Distribución's monthly
+  file), livestock routes from the official inventory, and other plants within 3 km or more
+  than 150 ha (*Instrucción 1/2025*). The first analysis downloads 24 MB, once.
+- Discards by score say so, every reason that holds a parcel is listed, the dashboard counts
+  the plots that failed, and figures next to a limit get two decimals.
+
 Four faults in `--source boe`, found in two reviews and checked against the live portal:
 
 - **Fixed: registry texts were cached with personal data in them.** The description now goes
