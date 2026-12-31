@@ -29,6 +29,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import sys
 import urllib.parse
 import urllib.request
@@ -203,8 +204,56 @@ def precision_of(parcel: dict, source: str, ov: dict | None) -> tuple[str, str]:
     return ("aproximada", "Aproximada — geocodificada al municipio")
 
 
+def ad_key(r: dict) -> dict:
+    """Lo que dice de qué anuncio es un resultado, aunque luego se mueva a su parcela."""
+    p, ver = r["parcel"], r.get("verification") or {}
+    m2 = p.get("listed_m2")
+    if m2 is None:  # una vez verificada, ``size_m2`` es la superficie oficial
+        m2 = ver.get("listing_surface_m2") if ver.get("surface_checked") else p.get("size_m2")
+    moved = ver.get("status") == "verificada"
+    return {
+        "title": p.get("title") or "",
+        "url": (p.get("url") or "").strip(),
+        "town": p.get("municipality") or "",
+        "m2": m2 or None,
+        "point": None if moved else [p.get("lat"), p.get("lon")],
+    }
+
+
+def _base(pid: str) -> str:
+    return pid.split("@")[0]
+
+
+def _same_ad(pid: str, a: dict, b: dict) -> bool:
+    """¿Son el mismo anuncio dos con el mismo identificador? (``a`` y ``b``: :func:`ad_key`)
+
+    Cada CSV sin columna ``id`` numera sus filas desde ``manual-1``, y sin ``title`` todas se
+    llaman igual: ahí hace falta algo más. En la duda son dos: mejor repetida que perdida.
+    """
+    if a["url"] and b["url"]:
+        return a["url"] == b["url"]
+    if a["title"] != b["title"]:
+        return False
+    if not re.fullmatch(r"manual-\d+", _base(pid)):
+        return True
+    if (a["town"], a["m2"]) != (b["town"], b["m2"]):
+        return False
+    return bool(a["m2"]) or bool(a["point"] and a["point"] == b["point"])
+
+
+def _free_id(pid: str, r: dict, path: str, merged: dict[str, dict]) -> str:
+    """``id``, o ``id@fichero`` si ese identificador ya es de otro anuncio."""
+    stem = os.path.splitext(os.path.basename(path))[0]
+    names = [pid, f"{pid}@{stem}", *(f"{pid}@{stem}-{i}" for i in range(2, 100_000))]
+    key = ad_key(r)
+    return next(n for n in names if n not in merged or _same_ad(pid, ad_key(merged[n]), key))
+
+
 def load_results(patterns: list[str]) -> list[dict]:
-    """Carga y fusiona resultados del agente, deduplicando por id de parcela."""
+    """Carga y fusiona resultados del agente, deduplicando por id de parcela.
+
+    Dos anuncios distintos con el mismo id se conservan los dos (:func:`_free_id`).
+    """
     merged: dict[str, dict] = {}
     for pattern in patterns:
         paths = sorted(glob.glob(pattern)) or [pattern]
@@ -219,6 +268,8 @@ def load_results(patterns: list[str]) -> list[dict]:
                 pid = str(r.get("parcel", {}).get("id", ""))
                 if not pid:
                     continue
+                pid = _free_id(pid, r, path, merged)
+                r = {**r, "parcel": {**r["parcel"], "id": pid}}
                 if pid not in merged:
                     added += 1
                 # Gana el primero, salvo que aquel fallara al analizarse y este no.
@@ -262,6 +313,7 @@ def to_property(r: dict) -> dict:
     irr = _criterion(r, "Irradiación")
     prop = {
         "id": str(p["id"]),
+        "ad": ad_key(r),
         "title": p.get("title", ""),
         "lat": p["lat"],
         "lon": p["lon"],
@@ -340,7 +392,7 @@ def _verification(v: dict) -> dict:
     keep = (
         "status", "method", "source", "ref_catastral", "confidence", "evidence", "checks",
         "reasons", "moved_km", "model", "usage", "tool_calls", "agent_status", "error_kind",
-        "candidates", "catastro_surface_m2", "listing_surface_m2", "listing_text_m2",
+        "candidates", "parcels", "catastro_surface_m2", "listing_surface_m2", "listing_text_m2",
         "surface_checked",
     )  # fmt: skip
     out = {k: v[k] for k in keep if v.get(k) not in (None, "", [], {})}
@@ -350,12 +402,48 @@ def _verification(v: dict) -> dict:
     return out
 
 
+def _override_of(prop: dict, overrides: dict) -> dict | None:
+    """Lo guardado para esta parcela, y no para otra que lleve el mismo número.
+
+    El sufijo de ``id@fichero`` depende de qué ficheros se junten, así que no se mira.
+    """
+    pid, base = prop["id"], _base(prop["id"])
+    exact = overrides.get(pid)
+    if exact and "ad" not in exact:  # las de antes no dicen de qué anuncio son
+        return None if re.fullmatch(r"manual-\d+", base) else exact
+    if "ad" not in prop:
+        return exact
+    for key, ov in overrides.items():
+        if _base(key) == base and "ad" in ov and _same_ad(base, ov["ad"], prop["ad"]):
+            return ov
+    return None
+
+
+def override_key(pid: str, ad: dict | None, overrides: dict) -> str:
+    """Dónde guardar la ubicación de un anuncio sin pisar la de otro con el mismo número."""
+    if not ad:
+        return pid
+    names = [pid, *(f"{_base(pid)}@{i}" for i in range(2, 100_000))]
+    names = [k for k in overrides if _base(k) == _base(pid) and "ad" in overrides[k]
+             and _same_ad(pid, overrides[k]["ad"], ad)] + names  # fmt: skip
+    return next(
+        k for k in names
+        if k not in overrides or "ad" not in overrides[k] or _same_ad(pid, overrides[k]["ad"], ad)
+    )  # fmt: skip
+
+
 def apply_overrides(props: list[dict], overrides: dict) -> int:
     """Aplica las ubicaciones afinadas por el agente (botón «afinar ubicación»)."""
     n = 0
     for prop in props:
-        ov = overrides.get(prop["id"])
+        ov = _override_of(prop, overrides)
         if not ov:
+            if prop["id"] in overrides:
+                print(
+                    f"⚠ La ubicación guardada para {prop['id']} no se aplica a "
+                    f"«{prop.get('title', '')}»: puede ser de otro anuncio con el mismo número. "
+                    "Vuelve a verificarla."
+                )
             continue
         old = "size_m2" not in ov  # guardada sin la superficie oficial
         # Si los resultados ya traen una verificación nueva, manda esa: lo antiguo se
@@ -412,13 +500,16 @@ def build_properties(patterns: list[str], out_path: str) -> list[dict]:
 
     counts: dict[str, int] = {}
     for prop in props:
-        key, label = precision_of(prop, prop["source"], overrides.get(prop["id"]))
+        key, label = precision_of(prop, prop["source"], _override_of(prop, overrides))
         prop["precision"], prop["precision_label"] = key, label
         counts[key] = counts.get(key, 0) + 1
     print(f"precisión de ubicación: {counts}")
 
     props.sort(key=lambda x: -(x["score"] or 0))
     dataset = "demo" if os.path.abspath(out_path) == os.path.abspath(PUBLIC_OUT) else "local"
+    if dataset == "demo":  # solo sirve para guardar ubicaciones, y en la demo no se guardan
+        for prop in props:
+            del prop["ad"]
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(f'window.SOLAR_DATASET = "{dataset}";\n')
         f.write("window.SOLAR_PROPERTIES = ")

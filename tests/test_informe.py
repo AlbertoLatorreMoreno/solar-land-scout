@@ -218,7 +218,7 @@ def _header(tmp_path, props: list[dict]) -> str:
     script.write_text(
         "const el = {}; const document = { getElementById: () => el };\n"
         "const fmtNum = (v) => v == null ? '—' : String(Math.round(v));\n"
-        f"const PROPS = {json.dumps(props)};\n{header}\n"
+        f"const PROPS = {json.dumps(props)};\n{header}\nrenderStats();\n"
         "process.stdout.write(el.innerHTML);\n",
         encoding="utf-8",
     )

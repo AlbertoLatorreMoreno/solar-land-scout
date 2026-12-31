@@ -751,3 +751,110 @@ def test_verificar_una_sin_analizar_no_dice_que_tenia_un_cero(monkeypatch, fake_
     assert "0.0/100" not in said and "previous" not in said
     if out["ok"]:
         assert "antes no estaba analizada" in out["message"] and prop["score"] > 0
+
+
+# ── Identificadores repetidos y ejemplo del localizador ──────────────
+
+
+def _write(path, *results):
+    path.write_text(json.dumps(list(results)), encoding="utf-8")
+    return str(path)
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"title": "Secano"},
+        {"title": "Olivar", "lat": 36.7},  # sin título todas se llaman «Terreno manual»
+        {"title": "Olivar", "size_m2": 20_000},
+        {"title": "Olivar", "url": "https://x.es/2"},
+    ],
+)
+def test_dos_csv_sin_identificador_no_se_pisan(tmp_path, other):
+    a = _write(tmp_path / "a.json", _result("manual-1", title="Olivar", url="https://x.es/1"))
+    if "url" not in other:
+        a = _write(tmp_path / "a.json", _result("manual-1", title="Olivar"))
+    b = _write(tmp_path / "b.json", _result("manual-1", **other))
+    out = build_data.load_results([a, b])
+    assert [r["parcel"]["id"] for r in out] == ["manual-1", "manual-1@b"]
+    assert len(build_data.load_results([a, b, a, b])) == 2  # lo repetido sigue sin contar dos veces
+
+
+def test_el_mismo_anuncio_con_otro_titulo_no_se_duplica(tmp_path):
+    a = _write(tmp_path / "a.json", _result("77", title="Olivar", url="https://x.es/77"))
+    b = _write(tmp_path / "b.json", _result("77", title="Olivar rebajado", url="https://x.es/77"))
+    assert len(build_data.load_results([a, b])) == 1
+
+
+def _override(monkeypatch, tmp_path, prop, saved=None):
+    """Guarda una ubicación para ``prop`` como el servidor y devuelve lo guardado."""
+    import server
+
+    path = tmp_path / "ov.json"
+    path.write_text(json.dumps(saved or {}), encoding="utf-8")
+    monkeypatch.setattr(server, "OVERRIDES", str(path))
+    data = {"lat": 36.0, "size_m2": 6_000, "verification": {"status": "verificada"}}
+    server._save_override(prop["id"], data, prop["ad"])
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_una_ubicacion_guardada_no_pasa_a_otro_anuncio(monkeypatch, tmp_path):
+    mine = build_data.to_property(_result("manual-1", title="Terreno manual", size_m2=9_000))
+    other = build_data.to_property(_result("manual-1", title="Terreno manual", size_m2=8_000))
+    saved = _override(monkeypatch, tmp_path, mine)
+    assert build_data.apply_overrides([other], saved) == 0 and other["lat"] == 37.0
+    # El sufijo cambia según los ficheros que se junten: sigue siendo la misma.
+    renamed = {**mine, "id": "manual-1@b"}
+    assert build_data.apply_overrides([renamed], saved) == 1 and renamed["lat"] == 36.0
+    # Verificar la otra no pisa la primera, y verificar la misma otra vez no la duplica.
+    both = _override(monkeypatch, tmp_path, other, saved)
+    assert len(both) == 2 and both["manual-1"]["ad"] == mine["ad"]
+    assert len(_override(monkeypatch, tmp_path, renamed, both)) == 2
+
+
+@pytest.mark.parametrize(("pid", "applied"), [("manual-1", 0), ("x1", 1)])
+def test_lo_guardado_antes_no_dice_de_que_anuncio_es(pid, applied):
+    prop = build_data.to_property(_result(pid))
+    old = {"lat": 36.0, "size_m2": 6_000, "verification": {"status": "verificada"}}
+    assert build_data.apply_overrides([prop], {pid: old}) == applied
+
+
+def test_la_web_recibe_todas_las_parcelas_de_la_finca():
+    v = {"status": "verificada", "parcels": ["14021A00500012", "14021A00500013"]}
+    assert build_data._verification(v)["parcels"] == v["parcels"]
+
+
+def test_el_panel_html_ensena_lo_que_no_se_pudo_analizar(tmp_path, cfg):
+    from solar_agent.dashboard import write_dashboard
+    from solar_agent.models import Parcel, ViabilityResult
+
+    bad = ViabilityResult.not_analyzed(Parcel("p", "Olivar", 37.0, -4.5), RuntimeError("caída"))
+    path = tmp_path / "d.html"
+    write_dashboard([bad], cfg, str(path))
+    text = path.read_text(encoding="utf-8")
+    assert '"SIN ANALIZAR": 1' in text and "'SIN ANALIZAR':'#64748b'" in text
+
+
+def test_el_ejemplo_del_localizador_es_lo_que_decide_el_motor():
+    """Si esto falla, el motor ha cambiado: python webapp/build_locator_demo.py y revisar la web."""
+    import build_locator_demo as demo
+
+    data = demo.build()
+    assert [c["accepted"] for c in data["cases"]] == [True, True, False, False]
+    assert all(ref.startswith("99999A") for ref in data["parcels"])  # provincia 99: no existe
+    assert demo.OUT.read_text(encoding="utf-8") == demo.render(data)
+
+
+def test_la_web_publicada_lleva_todo_lo_que_carga():
+    import re
+
+    html = (ROOT / "webapp" / "index.html").read_text(encoding="utf-8")
+    pages = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    copied = " ".join(line for line in pages.splitlines() if " cp " in line)
+    assets = re.findall(r'(?:src|href)="((?:css|js|data)/[^"]+)"', html)
+    assets += re.findall(r'content="https://[^"]+/(img/[^"]+)"', html)
+    for path in assets:
+        if path.endswith("properties.local.js"):
+            continue
+        assert (ROOT / "webapp" / path).exists(), path
+        assert f"webapp/{path}" in copied or f"webapp/{path.split('/')[0]} " in copied, path
