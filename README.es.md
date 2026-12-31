@@ -35,7 +35,7 @@ comprueba y decide. En la duda no elige: una parcela equivocada es peor que ning
 Es lo que responde el motor real en un municipio inventado. La
 [pestaña **Localizador** de la demo](https://albertolatorremoreno.github.io/solar-land-scout/?view=locator)
 enseña las pruebas de cada decisión; los [resultados reales](docs/BENCHMARK.md) se
-miden con subastas de terrenos.
+miden con subastas de terrenos y anuncios de portales.
 
 ![Pestaña Localizador: un anuncio, lo que se lee en él y las tres parcelas más probables](docs/img/locator.jpg)
 
@@ -47,10 +47,13 @@ miden con subastas de terrenos.
   y propone una parcela. En los dos casos el código comprueba y decide. Funciona con la
   suscripción de Claude del usuario, sin API de pago ([diseño](docs/AGENTS.md), en inglés).
 - **Medido, no prometido.** En 75 subastas reales de desarrollo, con la referencia
-  catastral oficial como respuesta oculta, 13 parcelas aceptadas y ninguna equivocada; 12
-  de las 13 venían citadas en el texto. Con esas subastas se diseñó, así que la cifra es
-  optimista: en 41 anuncios de portales con la cita tapada, sitúa bien 14 y mal 1
-  ([benchmark](docs/BENCHMARK.md)). La puntuación se contrasta con las
+  catastral oficial como respuesta oculta, 14 parcelas aceptadas y ninguna equivocada; 12
+  de las 14 venían citadas en el texto. De 31 anuncios de portales que dan su parcela,
+  localiza 30, y 15 si se tapa esa cita, ninguna mal y sin usar fotos ni planos. Las reglas se
+  escribieron mirando estos datos, así que las cifras son optimistas. Lo menos seguro es lo que
+  acepta sin cita ni superficie que coincida al metro: quizá esté mal entre 1 de cada 10 y 1 de
+  cada 4, una estimación muy gruesa ([benchmark](docs/BENCHMARK.md#how-sure-is-an-accepted-parcel),
+  en inglés). La puntuación se contrasta con las
   [454 plantas solares ya construidas](docs/CALIBRATION.md) en Andalucía.
 - **Honesto con la incertidumbre.** Con ubicación aproximada, el veredicto es
   *provisional* y nada que dependa del punto descarta. Solo hay VIABLE con datos reales
@@ -62,7 +65,7 @@ miden con subastas de terrenos.
   PVGIS y Catastro.
 - **Resistente a APIs públicas inestables.** Caché en disco, reintentos, rotación de
   espejos y fuentes de respaldo; si una falla, el resultado lo dice.
-- **Probado sin red.** Más de 2.700 tests con las APIs simuladas y un doble de Claude
+- **Probado sin red.** Más de 2.900 tests con las APIs simuladas y un doble de Claude
   Code, CI con Python 3.10–3.13, ruff.
 - **Privacidad desde el diseño.** Un anonimizador de reglas quita nombres y NIF de los
   textos registrales antes de guardar nada o enseñárselo al agente (reduce la
@@ -152,11 +155,14 @@ comprobación las aceptaba; esa herramienta queda apagada en el modo automático
 <!-- PILOT:END -->
 
 <!-- CARD:START -->
-**Ficha de pruebas + agente de pistas** (75 lotes de desarrollo, con validación
-cruzada): 13 parcelas aceptadas, ninguna equivocada, y 12 de ellas citadas en el
-texto; en otros 13 lotes la correcta está entre las tres propuestas. El agente de
-pistas aporta 1 de esos 13: con textos registrales suma poco
-([detalle](docs/BENCHMARK.md)).
+**Ficha de pruebas** (75 lotes de desarrollo, con validación cruzada y sin el agente):
+14 parcelas aceptadas, ninguna equivocada, y 12 de ellas citadas en el texto; en otros 12
+lotes la correcta está entre las tres propuestas. Cuando se midió, el agente de pistas sumó
+1 lote más a esos: con textos registrales ayuda poco ([detalle](docs/BENCHMARK.md)).
+**Prueba de esfuerzo:** con un dato estropeado a propósito, en subastas que no citan su
+parcela, aceptó una equivocada en 0 de 56 ensayos con la buena quitada del mapa, 2 de 295 en
+otro municipio y 2 de 205 con otra superficie
+([detalle](docs/BENCHMARK.md#what-it-accepts-when-it-should-not)).
 <!-- CARD:END -->
 
 ## Inicio rápido
@@ -267,7 +273,7 @@ solar_agent/            paquete Python (CLI: solar-agent)
 webapp/                 mapa web estático + servidor local opcional
 examples/               CSV de ejemplo, de la demo y plantilla
 docs/                   metodología (EN/ES), calibración, agente, benchmark y visión de producto
-tests/                  más de 2.700 tests, sin red
+tests/                  más de 2.900 tests, sin red
 .mcp.json               el servidor MCP para Claude Code (modo manual)
 .claude/commands/       /verificar-ubicacion (modo manual)
 ```

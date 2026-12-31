@@ -117,15 +117,16 @@ listings go through the free steps, until 500 Catastro requests are spent:
    price per m²). The union is verified, without topping it up; a parcel in both
    lists is verified once and flagged as a double candidate. 5 + 5 by default
    (`verifier` in `config.yaml`).
-2. **Evidence card** ([AGENTS.md](AGENTS.md#the-evidence-card-code-decides-not-the-model)):
-   the text is compared with every parcel of the municipality (area, distance to
-   its place names and to the land that officially bears them, boundaries, crop,
-   buildings; and, if the listing has them, its map point and the outline and
-   surroundings of the property in its plans and screenshots, against the PNOA
-   orthophoto or the Catastro's boundaries, and the cadastral reference printed in
-   its photos, read with Tesseract) and one is accepted only if its
-   probability reaches 90 %. If the property is in several listings, the parcel found
-   for one counts for the others.
+2. **Evidence card** ([AGENTS.md](AGENTS.md#the-evidence-card-code-decides-not-the-model)): the
+   text is compared with every parcel of the municipality (area, distance to its place names and
+   to the land that officially bears them, boundaries, crop, buildings; and, if the listing has
+   them, its map point and the outline and surroundings of the property in its plans and
+   screenshots, against the PNOA orthophoto or the Catastro's boundaries, and the cadastral
+   reference printed in its photos, read with Tesseract) and one is accepted only if its
+   probability reaches 90 %, or if a match that chance cannot explain settles it, such as an
+   area identical to the metre. A parcel the listing does not cite must also measure what it
+   says (±10 %) or, if it gives no area, contain its exact point. If the property is in several
+   listings, the parcel found for one counts for the others.
 3. **Free deterministic cascade:** a cadastral reference in the CSV or in the
    text → Catastro OVC (`Consulta_CPMRC`); "polígono X, parcela Y" →
    (`Consulta_DNPPP`).
@@ -137,7 +138,9 @@ listings go through the free steps, until 500 Catastro requests are spent:
 5. **Deterministic check** of whatever was found: the reference exists, its
    municipality matches the listing and, for the cascade and the agent, its area
    is within ±25 % (the evidence card has already weighed the area).
-6. **Re-scoring at the real parcel**, where every rule can discard. The note
+6. **Re-scoring at the real parcel**, with its official area, where every rule can
+   discard. The verdict is firm only if the listing gives an area and it matches that one
+   (±25 %); if it gives none, size alone does not discard. The note
    keeps the previous provisional verdict for traceability. A parcel that cannot
    be found stays provisional and is never discarded for that; if several are
    possible, the location is *ambiguous* and the best three are listed for
@@ -176,6 +179,10 @@ Rows marked `exacta` skip this step.
 
 ## Limitations
 
+- **A located parcel can be the wrong one.** The least certain are those accepted without a
+  citation in the listing and without an area that matches to the metre: a rough estimate is
+  between 1 in 10 and 1 in 4 wrong ([benchmark](BENCHMARK.md#how-sure-is-an-accepted-parcel)).
+  Check it before relying on it.
 - It is a screening tool. It does **not** replace a geotechnical study, an
   environmental impact assessment, an urban-planning report or a grid access
   request.

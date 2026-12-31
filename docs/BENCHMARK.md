@@ -23,8 +23,8 @@ A wrong parcel is worse than no answer: the screening would run on someone else'
 None of the 10 texts names its parcel, so the free cascade finds nothing. The
 agent found 1 and named **no wrong parcel**: it abstained on the other 9, and
 7 of those runs hit the turn budget while still searching. The parcel it found
-was written as "DEHESA 20 PARCELA 531" (place name, polygon and parcel without
-the word *polígono*), which the regex cascade misses. A run costs about 11
+was written like "COTO 12 PARCELA 345" (invented here: place name, polygon and
+parcel without the word *polígono*), which the regex cascade misses. A run costs about 11
 turns, 60 k input tokens (70 % read from cache), 4.4 k output tokens and under
 a minute; Claude Code prices it at a notional $0.05. With n = 10 this measures
 the cost of a run, not the accuracy: the 95 % interval for "found" is 2–40 %.
@@ -110,35 +110,65 @@ OpenStreetMap contributors.
 <!-- CARD:START -->
 ### The evidence card and the clue agent
 
-Development split, 75 lots, leave-one-municipality-out cross-validation: the
-weights that judge a lot never saw its municipality. A parcel is accepted at
-p ≥ 0.90; otherwise the three best are proposed for manual review.
+Development split, 75 lots, leave-one-municipality-out cross-validation: the weights that judge
+a lot never saw its municipality. A parcel is accepted at p ≥ 0.90 or when an independent match
+settles it ([how](AGENTS.md#the-evidence-card-code-decides-not-the-model)); otherwise the three
+best are proposed for manual review.
 
-| System | Accepted, right | Accepted, wrong | Right one among the 3 proposed | Not found, and says so | No clues in the text |
+| System | Accepted, right | Accepted, wrong | Right one among the 3 proposed | Not found, and says so | No clues or no map |
 |---|---|---|---|---|---|
 | Card, first version (candidates near an anchor) | 13 | 0 | 8 | 42 | 12 |
-| Card, current (whole municipality, named places and boundaries) | 13 | 0 | 12 | 44 | 6 |
-| Card + clue agent (Claude Haiku) | 13 | 0 | 13 | 43 | 6 |
+| Card, 2.2.0 (whole municipality, named places and boundaries) | 13 | 0 | 12 | 44 | 6 |
+| Card 2.2.0 + clue agent (Claude Haiku) | 13 | 0 | 13 | 43 | 6 |
+| **Card, current** (31 December 2026, offline, without the agent) | **14** | **0** | 12 | 43 | 6 |
 
 What it says, bluntly:
 
-* **No wrong parcel is accepted**, but 12 of the 13 accepted lots cite their
+* **No wrong parcel is accepted**, but 12 of the 14 accepted lots cite their
   parcel (reference, or polygon and parcel). The card seldom decides without a citation.
-* **The clue agent adds little on registry texts**: 1 more lot in the top three,
+* **The clue agent added little on registry texts** (2.2.0): 1 more lot in the top three,
   within noise. It ran on 56 lots: 2.4 turns, 14 k tokens in, 4.5 k out and 34 s each.
   19 of the 44 places it names are the official place of the right parcel; 25 of 44 lie
   within 250 m of it.
 * **The limit is the text.** When the card fails, tens of parcels usually fit the
   clues as well as the right one, or better. The right parcel is among the first
   10 in 33 of 75 lots.
-* **Listings without a citation are mostly unsolved.** In a first try with five Idealista
-  listings and the reference hidden, 0 of 5 were placed, with and without the agent. With
-  the map point, the plans and the photos, 14 of 41 are, and 1 is placed wrongly
-  ([AGENTS.md](AGENTS.md#the-reference-printed-in-a-photo)).
 
 These lots were used to design the system, so the figures are optimistic. The
 `test` split has not been run.
 <!-- CARD:END -->
+
+## Portal listings
+
+Portals add what auctions lack: a map point and, often, an area copied from the Catastro. The
+measure uses 79 development listings; 31 of them give their parcel, which is the known answer. It
+runs the free steps only, from the text, the stated area and the map point: **no agent, photos or
+plans**. The rules were written looking at these listings, so the figures are optimistic.
+
+| 31 December 2026 | Listings | Located, right | Located, wrong | Left in doubt |
+|---|---|---|---|---|
+| The listing as published, with its citation | 31 | 30 | 0 | 1 |
+| The same, with the citation hidden | 31 | 15 | 0 | 16 |
+
+Of the other 48, which do not give their parcel, 12 are located. Nobody has confirmed them, so they
+do not count as right.
+
+An earlier figure, 14 of 41 right and 1 wrong with the citation hidden, comes from **another sample,
+with its plans and photos, and from before the current rules**. The two cannot be compared; the
+details are in [AGENTS.md](AGENTS.md#the-reference-printed-in-a-photo).
+
+### How sure is an accepted parcel?
+
+It depends on what supports it:
+
+* **The listing cites it, or gives its area to the metre:** the safest. 11 of the 15 located
+  with the citation hidden have an identical area.
+* **Neither:** the least certain. The parcel measures about the same (±10 %) and the place name, the
+  roads or the crop fit, but a neighbour's may fit too. The 4 of those 15 like that are right.
+  Even so, a rough estimate is that **between 1 in 10 and 1 in 4 of such parcels would be wrong**,
+  with intervals from 3 % to more than half. It combines how often the area in a listing is not the
+  Catastro's with trials like the ones below, on real and invented listings. Check the parcel before
+  relying on it.
 
 ## What it accepts when it should not
 
@@ -156,10 +186,15 @@ same final check as `--verificar` without the agent:
 |---|---|---|---|---|---|
 | No right parcel | yes | 15 | 15 | 0 | 0 % (0–20 %) |
 | | no | 56 | 56 | 0 | 0 % (0–6 %) |
-| Another town | yes | 15 | 73 | 4 | 5.3 % (0.8–28 %) |
+| Another town | yes | 15 | 73 | 3 | 4.0 % (0.5–26 %) |
 | | no | 60 | 295 | 2 | 0.7 % (0.1–7 %) |
 | Another area | yes | 14 | 70 | 0 | 0 % (0–21 %) |
 | | no | 41 | 205 | 2 | 1.0 % (0.1–10 %) |
+
+Measured on 31 December 2026 with the free rules, five draws per lot and **no network**: the
+Catastro came from local downloads. In 175 of the 714 trials some query was left unanswered, so
+those parcels were compared on fewer clues. Another 26 could not be run, because the map of the
+town, or the right parcel in it, was missing.
 
 The trials of one lot are alike, so the interval counts lots, not trials (Wilson, as if each lot
 were a single trial). It is wide on purpose.
@@ -171,9 +206,8 @@ Limits:
   with the map, it is more than 10 % off.
 * The same lots were used to design the rules, so the figures are optimistic.
 * A false area is drawn at random; a real one is often that of a neighbouring or parent property.
-* The run was offline, so the parcels without a CAT record were compared on fewer clues.
-* Portal listings, with a map point and areas copied from the Catastro, behave differently, and
-  this data set has none.
+* [Portal listings](#portal-listings), with a map point and areas copied from the Catastro, behave
+  differently, and this table has none.
 
 ## The task
 
@@ -268,7 +302,8 @@ solar-bench pistas --fichas <run_dir>              # clue agent on the lots the 
   interval is about ±12 points; the pilots used 10. Differences inside the
   intervals are not differences.
 * **Auctions are not portals.** Same language, different distribution, and no
-  photos; results transfer to listings only roughly.
+  photos; results transfer to listings only roughly. The [portal sample](#portal-listings) is
+  small, and only listings that give their parcel have a known answer: they may be the easy ones.
 * **The search tools are narrow on purpose.** The Catastro's "parcels near a
   point" only looks a few tens of metres around it, so the agent needs a precise
   place name to land on the right parcel.
