@@ -35,6 +35,7 @@ from ..geo.nomenclator import plain
 from ..geo.ocr import control_letters
 from ..geo.plan_shape import with_color
 from ..listing_signals import PlanNumbers
+from ..textparse import _without_borders, polygon_parcel_from_text
 from . import Listing
 
 log = logging.getLogger(__name__)
@@ -200,6 +201,7 @@ def check_hints(answer: dict, listing: Listing, names) -> tuple[Hints, list[dict
     """
     hints, good, bad = Hints(), [], []
     text = f" {plain(listing.text)} "
+    own = f" {plain(_without_borders(listing.text))} "
     kinds: dict[str, set[str]] = {}
     for n in names:
         kinds.setdefault(plain(n["nombre"]), set()).add(n["tipo"])
@@ -231,6 +233,9 @@ def check_hints(answer: dict, listing: Listing, names) -> tuple[Hints, list[dict
             cited = {str(int(n)) for n in re.findall(r"\d+", quote)}
             if origin != "foto" and not set(_numbers(name)) <= cited:
                 return "el polígono y la parcela no salen de la cita"
+            pairs = {(a, b) for a, b, _ in polygon_parcel_from_text(quote)}
+            if origin != "foto" and pairs and _numbers(name) not in pairs:
+                return "la cita dice otro polígono y otra parcela"
         if kind == "referencia":
             ref = name.replace(" ", "")
             if not re.fullmatch(r"[0-9A-Z]{14,20}", ref):
@@ -239,6 +244,10 @@ def check_hints(answer: dict, listing: Listing, names) -> tuple[Hints, list[dict
                 return "no cuadran las letras de control de la referencia: está mal leída"
             if origin != "foto" and ref not in re.sub(r"\W", "", quote).upper():
                 return "la referencia no sale de la cita"
+        if kind in ("poligono_parcela", "referencia") and origin != "foto":
+            said = plain(_without_borders(quote))  # la cita puede llevar un lindero detrás
+            if not said or f" {said} " not in own:
+                return "es de un lindero o de otra finca"
         return ""
 
     for raw in (answer.get("pistas") or [])[: 2 * MAX_HINTS]:

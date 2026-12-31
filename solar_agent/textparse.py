@@ -30,13 +30,14 @@ _UNITS = {
     "seiscientos": 600, "seiscientas": 600, "setecientos": 700, "setecientas": 700,
     "ochocientos": 800, "ochocientas": 800, "novecientos": 900, "novecientas": 900,
 }  # fmt: skip
-_NUMWORD = r"(?:" + "|".join(sorted(_UNITS, key=len, reverse=True)) + r"|mil)"
+_NUMWORD = r"(?:" + "|".join(sorted(_UNITS, key=len, reverse=True)) + r"|mil|millon(?:es)?)"
 _WORDS_RE = rf"{_NUMWORD}(?:\s+(?:y\s+)?{_NUMWORD})*"
 _DIGITS_RE = r"\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?"
 
 
 def _unaccent(s: str) -> str:
-    return "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c))
+    s = unicodedata.normalize("NFKD", s.replace("´", "'"))  # NFKD haría de «1´36» un «1 36»
+    return "".join(c for c in s if not unicodedata.combining(c))
 
 
 def _deaccent(s: str) -> str:
@@ -53,6 +54,8 @@ def words_to_number(words: str) -> int | None:
             current = (current or 1) * 1000
             total += current
             current, seen = 0, True
+        elif w in ("millon", "millones") and total + current:
+            total, current = (total + current) * 1_000_000, 0
         elif w in _UNITS:
             current += _UNITS[w]
             seen = True
@@ -77,7 +80,8 @@ def _num(token: str) -> float | None:
 _UNIT_RE = (
     r"(?P<u>her?ct?areas?|has?\b(?!\s+de\s+ser\b)|ha\."
     # Tras «m2» no hace falta espacio: los portales pegan las frases («7.342 m²Parcela 61»).
-    r"|centiareas?|cas?\b|ca\.|areas?\b|as?\b|m2(?!\d)|m\.\s?2|mts?\.?\s?2|metros\s+cuadrados"
+    r"|centiareas?|cas?\b|ca\.|areas?\b|as?\b|m2(?!\d)|m\.\s?2|mts?\.?\s?2|metros2"
+    r"|(?:metros|mts?\.?)\s+cuadrados"
     # «19.787 metros con setenta decímetros cuadrados»
     rf"|metros(?=\s*,?\s*(?:(?:y|con)\s+)?(?:{_DIGITS_RE}|{_WORDS_RE})\s+dec\s?imetros\s+cuadrados))"
 )
@@ -136,7 +140,27 @@ _SPACED_DECIMAL = re.compile(r"(\d{1,3}(?:\.\d{3})+), (\d{1,2})(?=\s*(?:m2(?!\d)
 _COMMA_THOUSANDS = re.compile(
     r"(?<![\d.,])([1-9]\d{0,2}(?:,\d{3})+)(?=\s*(?:m2(?!\d)|metros\b))", re.I
 )
+# «12 500 m2», salvo que el primer número sea el de otra cosa («parcela 12 500 m2»).
+_SPACE_THOUSANDS = re.compile(
+    r"(?<![\d.,'-])(?<!\d )([1-9]\d{0,2}(?: \d{3})+)(?=\s*(?:m2(?!\d)|metros\s+cuadrados))"
+)
+_COUNTS = re.compile(r"\b(?:dormitorio|habitacion|bano|planta|calle)\w*\W*$")
+# Hectáreas, y no el verbo: «el 12-05-21 ha sido…».
+_HA = r"h(?:ectareas?|as?)\b(?!\s+[a-z]*[ai]do\b)"
+# «25 mil m2», «1,2 millones de m2».
+_MIXED = re.compile(r"(?<![\d.,])(\d+(?:,\d+)?) (mil|millon(?:es)?)\b")
+_MILLION_OF = re.compile(r"(\bmillon(?:es)?|\d00000) de (?=m2|metros)")
+# «1-36-71 ha», «1,36,71 ha».
+_DASHED = re.compile(rf"(?<![\d.,'’-])(\d{{1,4}})([-.,'’])(\d\d)\2(\d\d)\s*(?={_HA})")
+_APOSTROPHE = re.compile(rf"(?<=\d)['’](?=\d{{1,4}}\s*(?:{_HA}|m2))")
+# «dos hectáreas y media», «dos y media hectáreas», «hectárea y media» y «media hectárea».
+_AND_HALF = re.compile(
+    rf"(?<![\d.,])({_DIGITS_RE}|\b{_NUMWORD}(?:\s+(?:y\s+)?{_NUMWORD}){{0,6}})"
+    rf"\s*(?:{_HA}\s+y\s+media\b|y\s+media\s+{_HA})"
+    r"|\bhectarea\s+y\s+media\b|\bmedia\s+hectarea\b"
+)
 
+ROUNDING = 0.05  # lo que puede alejarse una superficie al redondearla a hectáreas
 
 # Finca a caballo entre dos términos: cuenta la parte que está en este.
 _SHARE_RE = re.compile(r"\bde\s+l[ao]s\s+cuales\s+corresponden?\s+al\s+termino\b", re.I)
@@ -148,27 +172,61 @@ def surface_m2_from_text(text: str) -> float | None:
     Entiende cifras («2,5 ha», «12.500 m²»), letras («una hectárea, treinta y
     seis áreas, setenta y una centiáreas») y el formato registral «1 ha 36 a
     71 ca». Si aparecen hectáreas y metros, manda la cabida en hectáreas (los
-    m² sueltos suelen ser lo construido); con solo m², la cifra mayor.
+    m² sueltos suelen ser lo construido), salvo que los m² sean esa misma cabida sin
+    redondear; con solo m², la cifra mayor. No cuentan la de un lindero ni la de la matriz.
     """
-    if not text:
-        return None
-    t = _area_text(text)
-    share = _SHARE_RE.search(t)
-    if share and _QTY_RE.search(t, share.end()):
-        t = t[share.end() :]
-    groups = _areas_in(t)
+    t = _area_text(_without_borders(text or ""))
+    groups = [g for g in _areas_in(t) if not _of_parent(t, g[2])]
+    if share := _SHARE_RE.search(t):
+        groups = [g for g in groups if g[2] >= share.end()] or groups
     if not groups:
         return None
-    agrarian = [v for k, v, _, _ in groups if k in ("ha", "a", "ca")]
-    value = agrarian[0] if agrarian else max(v for _, v, _, _ in groups)
+    metres = [v for k, v, _, _ in groups if k == "m2"]
+    agrarian = [v for k, v, _, _ in groups if k != "m2"]
+    value = agrarian[0] if agrarian else max(metres)
+    if agrarian and round(value) % 100 == 0:  # «45.678 m2 (4,56 ha)»
+        exact = [v for v in metres if round(v) % 100 and abs(v - value) <= ROUNDING * value]
+        value = exact[0] if exact else value
     return value if 1 <= value <= 50_000_000 else None
+
+
+_CLAUSE = r"(?:[^.;,()\n\f]|[.,](?=\d)|(?<=\bparc)\.|(?<=\bpol)\.)*"
+# «Procede de una finca de 50 ha». En «procedente de la finca Tal, con 2 ha», las 2 son suyas.
+_PARENT = re.compile(
+    rf"(?:\b(?:proceden?|se\s+segreg(?:an?|o))\s+del?\b|(?<!de la )\bfinca\s+matriz\b){_CLAUSE}$"
+    r"|\b(?:procedentes?|segregad[oa]s?|resto)\s+de\s+(?:la|una|otra)\b"
+    r"(?:(?!\b(?:con|cabida|superficie|extension|mide|tiene|ocupa)\b)[^.;,()])*$"
+)
+
+
+def _of_parent(t: str, start: int) -> bool:
+    """Si la superficie que empieza en ``start`` es la de la finca de la que procede esta."""
+    return bool(_PARENT.search(t, max(0, start - 200), start))
 
 
 def _area_text(text: str) -> str:
     """El texto como lo leen ``_QTY_RE`` y :func:`_areas_in`: minúsculas, sin tildes."""
-    t = _deaccent(" ".join(text.split()))  # «m²» queda como «m2»
+
+    def spaced(m: re.Match) -> str:
+        before = t[: m.start()]
+        other = _NUMBER_OF.search(before) or _COUNTS.search(before)
+        return m[0] if other else m[0].replace(" ", "")
+
+    def mixed(m: re.Match) -> str:
+        return f"{float(m[1].replace(',', '.')) * (1000 if m[2] == 'mil' else 1_000_000):.0f}"
+
+    t = re.sub(r"[^\S\r\n\f]+", " ", _deaccent(text))  # «m²» queda como «m2»
+    t = " ".join(_SPACE_THOUSANDS.sub(spaced, t).split())
+    t = _MILLION_OF.sub(r"\1 ", _MIXED.sub(mixed, t))
+    t = _APOSTROPHE.sub(",", _DASHED.sub(r"\1,\3\4 ", t))
+    t = _AND_HALF.sub(_half, t)
     t = _SPACED_DECIMAL.sub(r"\1,\2", t)
     return _COMMA_THOUSANDS.sub(lambda m: m[1].replace(",", ""), t)
+
+
+def _half(m: re.Match) -> str:
+    whole = _num(m[1]) if m[1] else m[0].startswith("hectarea")
+    return f"{(whole or 0) + 0.5} ha"
 
 
 def _areas_in(t: str) -> list[tuple[str, float, int, int]]:
@@ -197,6 +255,16 @@ def _areas_in(t: str) -> list[tuple[str, float, int, int]]:
             total += found[j][3] * _FACTOR[found[j][2]]
             last, e, size = order[found[j][2]], found[j][1], size + 1
             j += 1
+        # «2 has y 3.500 m2», pero no «2 ha y 300 m2 construidos» ni «2 ha y 300 m2 de nave».
+        if (
+            (k, size) == ("ha", 1)
+            and j < len(found)
+            and (found[j][2], t[e : found[j][0]].strip(" .")) == ("m2", "y")
+            and v == int(v)
+            and found[j][3] < 10_000
+            and not re.match(r"\s*(?:de|constr|edif|util)", t[found[j][1] :])
+        ):
+            total, e, j = total + found[j][3], found[j][1], j + 1
         # Una «a» suelta casi siempre es la preposición («lotes 1 a 3»).
         if not (abbrev and size == 1):
             groups.append((k, total, start, e))
@@ -279,9 +347,10 @@ _RC_URBAN = re.compile(r"\b(\d{7})[\s.\-]?([A-Z]{2}\d{4}[A-Z])")
 def refs_from_text(text: str) -> list[str]:
     """Referencias catastrales de 14 caracteres, admitiendo espacios, puntos o guiones.
 
-    Las de 20 cuyas letras de control no cuadran están mal copiadas y no se devuelven.
+    Las de 20 cuyas letras de control no cuadran están mal copiadas y no se devuelven. Las
+    de un lindero, tampoco.
     """
-    return check_refs(*_written_refs(text))[0]
+    return check_refs(*_written_refs(_without_borders(text or "")))[0]
 
 
 # Dos completas seguidas, cuando el portal se ha comido el salto de renglón que las separaba.
@@ -389,6 +458,27 @@ _BORDER = re.compile(
     rf"|\bcolindantes(?:\s+(?:con|al?)\b|\s*:\s*{_AT}?{_SIDE})"
     r"|(?<!\bno )(?<!parcelas )(?<!fincas )(?<!rusticas )(?<!terrenos )(?<!lotes )\bcolindantes\b"
 )
+# «N: parcela 12 del polígono 4; S: camino». Hacen falta dos rumbos.
+_SIDE_COLON = re.compile(rf"\b(?:[nseow]|{_SIDE})\s*(?:\.?\s*:|\.-)(?!\s*-?\d)")
+# «Frente, camino; derecha entrando, parcela 12 del polígono 4; fondo, río».
+_FRONT = re.compile(
+    r"\b(?:derecha|izquierda)\s+entrando\b|\bfrente\b(?=.*\b(?:derecha|izquierda)\b)"
+    r"|(?<!\bde )\bfrente\s*[:,](?=.*\bfondo\b)"
+)
+# Otras parcelas que nombra el texto: «junto a la parcela 12», «con acceso por la parcela 12»,
+# «se segrega de la parcela 12»… y «antiguo polígono 4 parcela 12, hoy polígono 6 parcela 5».
+_OTHER_PLOT = re.compile(
+    r"\b(?:(?:junto|frente|pegad[oa]s?|proxim[oa]s?|cercan[oa]s?|cerca|vecin[oa]s?|limitrofes?"
+    r"|se\s+segreg(?:an?|o))\s+(?:al?|del?|con)"
+    r"|(?:acceso|entrada|paso)\s+(?:por|desde|a\s+traves\s+de)"
+    r"|servidumbre\b[^.;,\d]{0,30}?\s(?:sobre|por|en|a\s+favor\s+de)"
+    r"|(?:pozo|sondeo|balsa|alberca)s?(?:\s+(?:situad|ubicad|sit)[oa]s?)?\s+en)"
+    r"(?:\s+(?:el|las?|los|una?|otras?))*\s+(?:"
+    r"(?:parc\.|(?:parcela|finca|terreno|olivar|poligono)s?)"
+    r"(?:\s+(?:catastral|registral|rustica|de|con|referencia))*"
+    rf"\s*{_NO_RE}(?!una?\b)(?:\d|{_NUMWORD}\b)|\d{{5}}[\s.-]?[a-z]){_CLAUSE}"
+    rf"|\b(?:antigu[oa]s?|antes|anteriormente)\s+(?:(?:el|la)\s+)?(?:{_CITED_TXT.pattern})"
+)
 # «…, al sur con las parcelas 12 y 13» a mitad de frase. Solo con listas: «orientado al sur
 # con parcela de 2 ha» habla de la finca, y «Orientación: Sur, con parcelas…», también.
 _SIDE_WITH_LIST = re.compile(rf"(?<!:)(?<!:\s)\b{_SIDE}\s*[,:]?\s*con\s+(?:las\s+)?$")
@@ -476,24 +566,26 @@ def _one_space(m: re.Match) -> str:
 
 
 def _without_borders(text: str) -> str:
-    """``text`` en minúsculas y sin tildes, con cada lindero cambiado por un «;»."""
+    """``text`` en minúsculas y sin tildes, con cada lindero o finca ajena cambiado por un «;»."""
     plain = _unaccent(re.sub(r"\s+", _one_space, text.strip()))
     joined = _joined(plain)
     t, out, start = plain.lower(), "", 0
     in_list = after_label = False
+    sides = len({m[0][0] for m in _SIDE_COLON.finditer(t)}) > 1
     for m in re.finditer(r"[.!?\n\f]|$", joined):
         if m[0] == "." and not _ends_sentence(joined, m.start()):
             continue
         s, start = t[start : m.end()], m.end()
-        border = None if after_label else _STARTS_WITH_SIDE.match(s)
-        border = border or _BORDER.search(s)
+        found = [None if after_label else _STARTS_WITH_SIDE.match(s), _BORDER.search(s)]
+        found += [_FRONT.search(s), _SIDE_COLON.search(s) if sides else None]
+        border = min(filter(None, found), key=re.Match.start, default=None)
         colon = s.rstrip().endswith(":")
         # «Orientación:» y, en el renglón siguiente, «Sur».
         after_label = colon and not border
         out += ";" if in_list else s[: border.start()] + ";" if border else s
         # «Linda con:» y, debajo, un vecino por renglón hasta la línea en blanco.
         in_list = (in_list or bool(border and colon)) and m[0] != "\f"
-    return out
+    return _OTHER_PLOT.sub(";", out)
 
 
 def polygon_parcel_from_text(text: str) -> list[tuple[str, str, bool]]:
@@ -510,12 +602,12 @@ def polygon_parcel_from_text(text: str) -> list[tuple[str, str, bool]]:
 
 
 def areas_from_text(text: str, least: float = 2000.0) -> list[float]:
-    """Todas las superficies en m² o hectáreas del texto, sin repetir y sin sumarlas."""
-    found = []
-    for m in _QTY_RE.finditer(_deaccent(" ".join((text or "").split()))):
-        value = _num(m["n"])
-        if value and value * _FACTOR[_unit_kind(m["u"])] >= least:
-            found.append(round(value * _FACTOR[_unit_kind(m["u"])], 2))
+    """Todas las superficies en m² o hectáreas de la finca, sin repetir y sin sumarlas."""
+    t, found = _area_text(_without_borders(text or "")), []
+    for m in _QTY_RE.finditer(t):
+        value = (_num(m["n"]) or 0) * _FACTOR[_unit_kind(m["u"])]
+        if value >= least and not _of_parent(t, m.start()):
+            found.append(round(value, 2))
     return list(dict.fromkeys(found))
 
 
@@ -547,7 +639,7 @@ def neighbours_from_text(text: str) -> list[tuple[str, str]]:
     cuentan: suelen ser números del plano de una parcelación.
     """
     own = {c[:2] for c in polygon_parcel_from_text(text)}
-    plain = _unaccent(re.sub(r"\s+", " ", text or "")).lower()
+    plain = _OTHER_PLOT.sub(";", _unaccent(re.sub(r"\s+", " ", text or "")).lower())
     return [(a, b) for a, b, sure in _cites(plain, borders=True) if sure and (a, b) not in own]
 
 
