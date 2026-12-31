@@ -143,6 +143,14 @@ Three more in the location of the parcel:
 - Parcels are also found by how they are split among crops: three or more crops with their area
   in the text, and only one parcel of that size in the town with the same proportions. Needs the
   bulk CAT files. In the 75 development auctions it accepts one more (14, none wrong).
+- **Fixed: the neighbour's data could pass for the property's own.** Surfaces and cadastral
+  references given as a border, and the surface of the estate it was split from, no longer count.
+  More wordings are recognised: "N: … S: …", "frente… derecha entrando…", "junto a la parcela",
+  "con acceso por la parcela", "se segrega de", "antiguo polígono… hoy…". The agent's clues obey
+  the same rule, and polygon and parcel must be in the order of the quote.
+- **More surfaces are read:** "12 500 m2", "1-36-71 ha", "1'36 ha", "dos hectáreas y media", "un
+  millón de metros cuadrados", "2 has y 3500 m2"; and in "45.678 m2 (4,56 ha)" the exact one wins.
+  In the 154 development texts, six totals become exact; no surface, reference or parcel is lost.
 - **Another town in the text** ("en el término de X", "situada en X"): the parcel is looked for in
   both towns and stays in doubt, unless the text gives its cadastral reference. The same if the
   listing's point falls more than 1 km outside its town. Tried on towns that were not the

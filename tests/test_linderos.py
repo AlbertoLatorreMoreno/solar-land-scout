@@ -4,7 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from solar_agent.textparse import polygon_parcel_from_text, surface_m2_from_text
+from solar_agent.geo.geolocate import parse_cadastral_refs
+from solar_agent.textparse import (
+    areas_from_text,
+    neighbours_from_text,
+    polygon_parcel_from_text,
+    refs_from_text,
+    surface_m2_from_text,
+)
 
 
 def _pairs(text: str) -> list[str]:
@@ -377,3 +384,74 @@ def test_no_todo_linda_es_un_lindero(text):
 def test_linda_con_numero_o_con_con_si_es_un_lindero(text):
     assert _pairs(text) == []
     assert _pairs(text.upper()) == []
+
+
+# ── Otras fórmulas de vecindad, y superficies y referencias del vecino ─
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "N: parcela 12 del polígono 4; S: camino; E: arroyo",
+        "Olivar. N.- camino; S.- parcela 12 del polígono 4",
+        "N: camino.\nS: parcela 12 del polígono 4",
+        "Frente, camino; derecha entrando, parcela 12 del polígono 4; fondo, río",
+        "Frente: camino; fondo: parcela 12 del polígono 4",
+    ],
+)
+def test_otras_formas_de_dar_los_linderos(text):
+    assert _pairs(text) == [] and neighbours_from_text(text) == [("4", "12")]
+    assert _pairs(f"Polígono 4 parcela 5. {text}") == ["4/5"]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "junto a", "limítrofe con", "vecina de", "pegada a", "frente a", "cerca de", "con acceso por",
+        "con entrada por", "con pozo situado en", "con servidumbre de paso sobre", "se segrega de",
+    ],
+)  # fmt: skip
+def test_la_parcela_que_solo_situa_la_finca_no_es_la_finca(said):
+    text = f"Olivar {said} la parcela 12 del polígono 4"
+    assert _pairs(text) == [] and neighbours_from_text(text) == []  # tampoco es un lindero seguro
+    assert _pairs(f"Parcela 5 del polígono 4, {text}, con luz") == ["4/5"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Antiguo polígono 9 parcela 12, hoy polígono 4 parcela 5",
+        "Antes parcela 12 del polígono 9, ahora parcela 5 del polígono 4",
+        "Coordenadas N: 37.02, O: 4.56, polígono 4 parcela 5",
+        "50 m de frente y 100 de fondo, polígono 4 parcela 5",
+        "Junto a la carretera A-92, parcela 5 del polígono 4",
+        "Acceso a la parcela 5 del polígono 4 por camino",
+        "Procedente de la parcela 5 del polígono 4",  # el Catastro puede no haberla dividido aún
+    ],
+)
+def test_estas_formulas_no_quitan_la_cita_de_la_finca(text):
+    assert _pairs(text) == ["4/5"]
+
+
+@pytest.mark.parametrize(
+    ("text", "m2"),
+    [
+        ("Olivar. Linda al norte con finca de 180.688 m2", None),
+        ("Olivar de 30.512 m2 pegado a la finca de 50.500 m2", 30_512),
+        ("Procede de una finca de 50 ha. La parcela en venta tiene 2 ha", 20_000),
+        ("Finca matriz: 50 ha. Finca en venta: 2 ha", 20_000),
+        ("Resto de la finca de 50 ha. Superficie: 2 ha", 20_000),
+        ("Olivar procedente de la finca La Loma con una superficie de 2 ha", 20_000),
+        ("Superficie resto de treinta mil doscientos metros cuadrados", 30_200),
+    ],
+)
+def test_la_superficie_del_vecino_o_de_la_matriz_no_es_la_de_la_finca(text, m2):
+    assert surface_m2_from_text(text) == m2
+    assert areas_from_text(text) == ([m2] if m2 else [])
+
+
+@pytest.mark.parametrize("read", [refs_from_text, parse_cadastral_refs])
+def test_la_referencia_del_vecino_no_es_la_de_la_finca(read):
+    assert read("Linda al norte con la finca 14021A00500012.") == []
+    assert read("Olivar junto a la parcela 14021A00500012.") == []
+    assert read("Ref. 14021A00500013. Linda con la 14021A00500012.") == ["14021A00500013"]

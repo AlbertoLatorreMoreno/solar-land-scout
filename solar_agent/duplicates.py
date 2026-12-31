@@ -25,7 +25,7 @@ from collections import defaultdict
 from .geo.geolocate import wrong_control
 from .geo.nomenclator import plain
 from .models import Parcel
-from .textparse import polygon_parcel_from_text, refs_from_text
+from .textparse import _without_borders, polygon_parcel_from_text, refs_from_text
 
 ROUND = 100  # una superficie múltiplo de esto es una cifra redonda: no identifica nada
 MIN_AREA_M2 = 1000
@@ -43,7 +43,7 @@ def _exact(area: float | None) -> int | None:
 
 
 def _areas(text: str) -> set[int]:
-    return {int(m.replace(".", "")) for m in _AREA.findall(text or "")}
+    return {int(m.replace(".", "")) for m in _AREA.findall(_without_borders(text or ""))}
 
 
 def _cited(p: Parcel) -> set[str]:

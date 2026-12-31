@@ -102,6 +102,36 @@ def test_un_numero_del_texto_tiene_que_estar_en_la_cita():
     assert all("no sale" in b["motivo"] for b in bad) and len(bad) == 2
 
 
+@pytest.mark.parametrize(
+    ("name", "quote", "why"),
+    [
+        ("4/57", "la parcela 57 del polígono 4", "lindero"),
+        ("4/58", "junto a la parcela 58 del polígono 4", "lindero"),
+        ("56/4", "parcela 56 del polígono 4", "otro polígono"),
+        ("4/56", "parcela 56 del polígono 4, linda", ""),  # la cita coge parte del lindero
+    ],
+)
+def test_la_parcela_de_un_lindero_o_leida_al_reves_no_es_una_pista(name, quote, why):
+    text = "Es la parcela 56 del polígono 4, linda al sur con la parcela 57 del polígono 4. "
+    listing = Listing(f"{text}Está junto a la parcela 58 del polígono 4.", "Bollullos", "Sevilla")
+    answer = {"pistas": [_hint("poligono_parcela", name, quote)]}
+    hints, _, bad = clues.check_hints(answer, listing, NAMES)
+    assert bool(hints.direct) is not bool(why)
+    assert not why or why in bad[0]["motivo"]
+
+
+def test_la_referencia_de_un_lindero_no_es_una_pista():
+    ref = "41016A004000560000ZG"
+    answer = {"pistas": [_hint("referencia", ref, f"referencia {ref}")]}
+    for text, refs in (
+        (f"Con referencia {ref}.", [ref[:14]]),
+        (f"Linda con referencia {ref}.", []),
+    ):
+        assert (
+            clues.check_hints(answer, Listing(text, "Bollullos", "Sevilla"), NAMES)[0].refs == refs
+        )
+
+
 def test_respuestas_raras_no_rompen():
     for answer in ({}, {"pistas": None}, {"pistas": ["x", {}, {"tipo": None}]}):
         assert not clues.check_hints(answer, LISTING, NAMES)[0]

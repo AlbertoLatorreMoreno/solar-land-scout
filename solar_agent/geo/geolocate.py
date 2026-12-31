@@ -133,8 +133,13 @@ def check_refs(up: str, found: list[tuple[str, int]]) -> tuple[list[str], list[s
 
 
 def parse_cadastral_refs(text: str) -> list[str]:
-    """Extrae referencias catastrales (normalizadas a 14 car.) del texto, sin las mal copiadas."""
-    up = (text or "").upper()
+    """Extrae referencias catastrales (normalizadas a 14 car.) del texto.
+
+    Sin las mal copiadas ni las de un lindero.
+    """
+    from ..textparse import _without_borders  # (textparse importa este módulo)
+
+    up = _without_borders(text or "").upper()
     return check_refs(up, find_refs(up))[0]
 
 
@@ -731,7 +736,9 @@ def geolocate_listing(
             )
 
     # 1) Texto de la descripción — gratis, 0 tokens.
-    up = (description or "").upper()
+    from ..textparse import _without_borders  # (textparse importa este módulo)
+
+    up = _without_borders(description or "").upper()
     refs, miscopied = check_refs(up, find_refs(up))
     hit = _try_text(
         description, refs, "Catastro (referencia catastral)", "Catastro (polígono/parcela)"

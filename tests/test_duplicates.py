@@ -31,6 +31,7 @@ def _ad(pid="a", **kw) -> Parcel:
         ({"size_m2": 15_120, "description": "Referencia 14.337 de la agencia."}, False),
         # Caso real (Alameda): uno vende tres fincas y el otro, solo una de ellas.
         ({"size_m2": 56_428, "description": "Fincas de 12.116 m² y 14.337 m²."}, False),
+        ({"size_m2": 15_120, "description": "Linda con otra de 14.337 m²."}, False),
         ({"size_m2": None}, False),
     ],
 )
