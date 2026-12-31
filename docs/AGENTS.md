@@ -10,7 +10,7 @@ honest.
 
 ## Why location, and only location
 
-Screening a parcel means querying seven public data sources and combining seven
+Screening a parcel means querying six public data sources and combining seven
 criteria with fixed weights. That is a fixed graph of API calls plus arithmetic,
 and every result must be auditable criterion by criterion. An LLM in charge of
 it would add cost, latency and run-to-run variance and buy nothing (see
@@ -409,7 +409,7 @@ a real parcel did not exist and that its listing was suspicious.
 
 - **Automatic:** `solar-agent --csv my_listings.csv --verificar [--modelo sonnet]`.
   The web map's local server (`python webapp/server.py`) runs the same flow from
-  the **Verify location** button.
+  the **Verificar ubicación** (verify location) button.
 - **Manual:** open Claude Code in the repository and type
   `/verificar-ubicacion <listing>` ([`.claude/commands/verificar-ubicacion.md`](../.claude/commands/verificar-ubicacion.md)).
   The MCP server is declared in [`.mcp.json`](../.mcp.json): it runs

@@ -14,47 +14,59 @@
 Finding land for a solar plant means checking, parcel by parcel, things a
 listing never tells you: how far the nearest substation is, whether the plot
 sits inside a protected area, how steep it is, how much energy it would
-produce. Solar Land Scout does that first pass automatically. For each parcel
-it queries seven official and open data sources, scores seven criteria and
-returns a **0–100 score** with a verdict, **VIABLE / REVISAR / DESCARTAR**
-(viable / review / discard), explained criterion by criterion.
+produce. Solar Land Scout does that first pass automatically: seven criteria
+from official open data, a **0–100 score** and a verdict, **VIABLE / REVISAR /
+DESCARTAR** (viable / review / discard), explained criterion by criterion.
+
+**The hard part is knowing which plot it is.** Listings rarely say: their map
+point is usually the town centre, so the slope or the grid distance would
+describe someone else's land. The **location verifier** compares the listing with
+every cadastral parcel of the municipality and, if none stands out, asks an agent
+(Claude Code with a local MCP server) for more clues. The agent proposes, the code
+checks and decides. When in doubt it does not choose: a wrong parcel is worse
+than none.
+
+| The same plot, advertised four ways | What the verifier does |
+|---|---|
+| Cites its polygon and parcel, and everything else agrees | ✔ Accepts it |
+| Does not cite it, but gives the area to the square metre and the portal's approximate point is nearby | ✔ Accepts it |
+| That same listing, citing a parcel that does not exist | ✋ Does not decide: proposes three |
+| Only says "about 2 hectares" and the place name | ✋ Does not decide: proposes three |
+
+This is the engine's real output on an invented town. The
+[**Localizador** tab of the demo](https://albertolatorremoreno.github.io/solar-land-scout/?view=locator)
+shows the evidence behind each decision; [real results](docs/BENCHMARK.md) are measured
+on land auctions.
+
+![Localizador tab: a listing, what is read in it, and the three most likely parcels](docs/img/locator.jpg)
 
 ## Highlights
 
-- **Official data, not guesses.** Substations and power lines from the WFS of
-  the Andalusian Energy Agency, Natura 2000 sites from the European Environment
-  Agency (or the Andalusian government when it does not answer), flood zones from
-  the Spanish government's maps, solar yield from PVGIS (European Commission),
-  parcels from the Spanish Catastro.
-- **An agent where rules run out: the location verifier.** Listings rarely say
-  which cadastral parcel they sell. For the most promising candidates, Claude
-  Code — on the user's own subscription, no paid API — matches the places in the
-  listing with the Catastro's official names through a local MCP server. It gives
-  clues with a literal quote; code checks them, weighs all the evidence and
-  decides. The scoring itself stays deterministic, on purpose
-  ([design](docs/AGENTS.md)).
-- **Honest about uncertainty.** Every coordinate carries its precision. With an
-  approximate location, the criteria that depend on the point score and warn
-  but never discard: the verdict is *provisional* until the real parcel is
-  found. A parcel can only be VIABLE if every data source answered, and what
-  nobody has studied (flood risk, on most land) does not score: a note says so.
-- **Measured, not claimed.** The verifier competes with the free deterministic
-  cascade on [real land auctions](docs/BENCHMARK.md) whose official cadastral
-  reference is the hidden answer: parcels found, wrong parcels, turns, tokens,
-  time and notional cost. The scoring is tested against the
+- **The agent does one job, the one rules cannot finish.** It matches the places in
+  the listing with the Catastro's official names, always with a literal quote,
+  without seeing the candidates. Without the Catastro's bulk files it searches and
+  proposes a parcel instead. Either way the code checks and decides. It runs on the
+  user's own Claude subscription, with no paid API ([design](docs/AGENTS.md)).
+- **Measured, not claimed.** On 75 real development auctions, with the official cadastral
+  reference as the hidden answer, 13 parcels accepted and none wrong; 12 of the 13 were
+  cited in the text. Those auctions were used to design it, so the figure is optimistic:
+  on 41 portal listings with the citation hidden, 14 are placed right and 1 wrong
+  ([benchmark](docs/BENCHMARK.md)). The scoring is tested against the
   [454 solar plants already built](docs/CALIBRATION.md) in Andalusia.
-- **Resilient to flaky public APIs.** Disk cache, retries, Overpass mirror
-  rotation that demotes failing instances (including broken mirrors that answer
-  HTTP 200 with an error page), and fallbacks from official sources to OSM.
-- **Tested without the network.** 2689 tests with simulated APIs and a stand-in
-  for Claude Code, CI on Python 3.10–3.13, linted and formatted with ruff.
-- **Privacy by design.** Owners' names and ID numbers in registry texts are
-  removed by a rule-based redactor before anything is stored or shown to the
-  agent (a heuristic, tested on the formats found in BOE auctions, including
-  unpunctuated upper-case boundaries; it reduces exposure but cannot promise
-  100 %); the repository only
-  ships fictitious demo parcels and aggregate benchmark results, and a test
-  fails if real listings ever reach the published demo.
+- **Honest about uncertainty.** With an approximate location the verdict is
+  *provisional* and nothing that depends on the point can discard. A parcel is only
+  VIABLE if every source answered, and what nobody has studied (flood risk, on most
+  land) does not score.
+- **Official data, not guesses.** Substations and lines from the Andalusian Energy
+  Agency, Natura 2000, the government's flood maps, PVGIS solar yield and the Catastro.
+- **Resilient to flaky public APIs.** Disk cache, retries, mirror rotation and
+  fallback sources; if one fails, the result says so.
+- **Tested without the network.** Over 2,700 tests with simulated APIs and a stand-in
+  for Claude Code, CI on Python 3.10–3.13, ruff.
+- **Privacy by design.** A rule-based redactor removes owners' names and ID numbers
+  from registry texts before anything is stored or shown to the agent (it reduces
+  exposure, it cannot promise 100 %). The repository only ships invented parcels and
+  aggregate results.
 
 ## How it works
 
@@ -67,8 +79,9 @@ flowchart LR
         PV["Solar yield<br/>PVGIS · JRC"]
         DEM["Elevation<br/>Open-Meteo"]
         OSM["Rivers, towns<br/>OpenStreetMap"]
+        FLOOD["Flood zones<br/>SNCZI · IGN"]
     end
-    AG --> GRID & NAT & PV & DEM & OSM
+    AG --> GRID & NAT & PV & DEM & OSM & FLOOD
     AG -. "best candidates<br/>N1 ∪ N2" .-> VER["Location verifier<br/>evidence card → cascade → Claude Code + MCP"]
     VER -. "checked parcel:<br/>re-score" .-> AG
     AG --> SC["7 criteria → score 0–100<br/>+ discard rules → verdict"]
@@ -119,8 +132,9 @@ which are free; the agent is only for the candidates.
    *ambiguous*, with the best three on the map to choose by hand.
 
 The same tools are available by hand: open Claude Code in the repository and
-type `/verificar-ubicacion <listing>`. The web map's local server runs the
-verifier from a **Verify location** button. [How it is built](docs/AGENTS.md) ·
+type `/verificar-ubicacion <listing>` (on macOS or Linux, first set
+`SOLAR_MCP=.venv/bin/solar-mcp`). The web map's local server runs the
+verifier from the **Verificar ubicación** (verify location) button. [How it is built](docs/AGENTS.md) ·
 [benchmark](docs/BENCHMARK.md)
 
 <!-- PILOT:START -->
@@ -162,7 +176,7 @@ Excerpt:
 ```text
 #1  ✅  VIABLE  —  PUNTUACIÓN: 77.3/100
     Parcela demo · Vega de Antequera  [Antequera]
-    18.0 ha · 162,000 € · ~9.0 MW  (37.0350, -4.6200)
+    18.0 ha · 162.000 € · ~9.0 MW  (37.0350, -4.6200)
       Superficie                 ██████████ 100.0/100  · 18.0 ha → ~9.0 MW potenciales
       Pendiente                  ███████░░░  69.6/100  · 15.1% (elev. 556.0 m) — elevada (construible con sobrecoste de explanación)
       Irradiación                ███████░░░  70.5/100  · 1595 kWh/kWp/año (irrad. plano 2063 kWh/m²)
@@ -207,8 +221,10 @@ commas) are detected automatically.
 
 The [live demo](https://albertolatorremoreno.github.io/solar-land-scout/) shows the
 whole Andalusian power grid (lines by voltage and ~480 substations) together
-with the evaluated parcels. It has a list view with filters and CSV export, a
-detail panel with the seven criteria, deep links and an orthophoto basemap.
+with the evaluated parcels; those that share a point are spread out so that all of
+them are visible. It has a list view with filters and CSV export, a detail panel with
+the seven criteria, deep links, an orthophoto basemap and the **Localizador** tab,
+which explains the location verifier with an invented example.
 
 ![Detail of a parcel with its seven criteria](docs/img/detail.jpg)
 
@@ -226,6 +242,10 @@ cadastral reference, has a 27 % slope and dropped to 70.
 solar_agent/            Python package (CLI: solar-agent)
 ├── cli.py              command line interface
 ├── verification.py     candidates → cascade / agent → deterministic check → re-score
+├── evidence.py         evidence card: the listing against every parcel of the municipality
+├── exact_area.py       parcels singled out by an area that matches to the metre
+├── listing_signals.py  evidence from the listing's map point, plans and photos
+├── duplicates.py       the same property in several listings
 ├── agents/             location verifier
 │   ├── clues.py        clue agent: official names behind the listing's words, and their checks
 │   ├── verifier.py     Claude Code (claude -p) runner, prompt and answer parsing
@@ -240,6 +260,7 @@ solar_agent/            Python package (CLI: solar-agent)
 ├── textparse.py        Spanish areas, land class and cadastral references
 ├── scoring.py          the 7 criteria, discard rules, verdict and N1/N2 candidates
 ├── models.py           Parcel, CriterionScore, ViabilityResult
+├── config.py           loads config.yaml, or your own
 ├── config.yaml         weights, thresholds and API endpoints
 ├── report.py           console, CSV and JSON reports
 ├── dashboard.py        self-contained HTML dashboard (Leaflet)
@@ -253,6 +274,13 @@ solar_agent/            Python package (CLI: solar-agent)
 │   ├── context.py      rivers, towns, livestock routes (Overpass)
 │   ├── geocode.py      place-name geocoding with municipality guardrail
 │   ├── geolocate.py    Catastro OVC client and the free cascade (reference, polygon/parcel)
+│   ├── catastro_atom.py   every parcel of a municipality (INSPIRE download)
+│   ├── catastro_cat.py    parcel records from the bulk CAT files
+│   ├── catastro_local.py  one parcel from those downloads, without the web service
+│   ├── municipios.py   Andalusian municipalities and name matching
+│   ├── nomenclator.py  official Andalusian gazetteer (rural place names)
+│   ├── plan_shape.py   outline of the property in a plan against the parcels
+│   ├── plan_context.py surroundings in a plan against the orthophoto or the boundaries
 │   ├── ocr.py          cadastral references printed in the listing's photos
 │   ├── landcover.py    CORINE land cover (calibration)
 │   ├── shapes.py       polygon geometry (calibration)
@@ -263,7 +291,7 @@ solar_agent/            Python package (CLI: solar-agent)
 webapp/                 static web map + optional local server
 examples/               sample, demo and template CSVs
 docs/                   methodology (EN/ES), calibration, agent, benchmark and product vision
-tests/                  2689 tests, no network
+tests/                  over 2,700 tests, no network
 .mcp.json               the MCP server for Claude Code (manual mode)
 .claude/commands/       /verificar-ubicacion (manual mode)
 ```
