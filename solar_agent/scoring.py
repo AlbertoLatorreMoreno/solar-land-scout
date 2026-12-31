@@ -16,7 +16,7 @@ from .geo.flood import get_flood
 from .geo.grid import OSM_RADIUS_KM, get_grid
 from .geo.irradiation import get_pv_yield
 from .geo.municipios import municipio_exacto
-from .geo.protected import get_protected
+from .geo.protected import OSM_SOURCE, get_protected
 from .geo.region import in_andalusia
 from .geo.terrain import get_slope
 from .models import (
@@ -47,6 +47,11 @@ def _lerp_score(value, good, bad):
         return 100.0 * (value - bad) / (good - bad)
 
 
+def _short(value: float, limit: float) -> str:
+    """Con un decimal, o con dos si con uno parecería estar justo en el límite sin estarlo."""
+    return f"{value:.2f}" if value != limit and round(value, 1) == limit else f"{value:.1f}"
+
+
 # ── Criterios individuales ──────────────────────────────────────
 
 
@@ -66,9 +71,17 @@ def score_surface(parcel: Parcel, cfg: dict) -> tuple[CriterionScore, float | No
     if ha < min_ha:
         score = _lerp_score(ha, min_ha, 0) * 0.5
         hard = ha < (min_ha * 0.5)
-        detail = f"{ha:.1f} ha → ~{potential_mw:.1f} MW (insuficiente, mín {min_ha:.0f} ha)"
+        mw = _short(potential_mw, min_mw)
+        detail = f"{_short(ha, min_ha)} ha → ~{mw} MW (insuficiente, mín {min_ha:.0f} ha)"
         return CriterionScore(
-            "Superficie", round(score, 1), round(ha, 1), "ha", detail, hard_fail=hard, meta=meta
+            "Superficie",
+            round(score, 1),
+            round(ha, 1),
+            "ha",
+            detail,
+            hard_fail=hard,
+            needs_review=not hard,  # por debajo de la potencia mínima no hay VIABLE
+            meta=meta,
         ), potential_mw
     # De min_ha (umbral viable) a ideal_ha: 50 → 100. Arranca en 50 para
     # enlazar de forma continua con la rama < min_ha (que tiende a 50⁻) y
@@ -158,7 +171,7 @@ def grid_criterion(res: dict, cfg: dict) -> CriterionScore:
     reutiliza con distancias recalculadas sobre otro catálogo)."""
     th = cfg["thresholds"]["grid"]
     outside = res.get("outside_andalusia", False)
-    meta = {"outside_andalusia": True} if outside else {}
+    meta = {"outside_andalusia": True, "not_firm": True} if outside else {}
     no_catalogue = "fuera de Andalucía o en su límite, sin catálogo oficial completo"
     ask = "pregunta a la distribuidora por un punto de conexión antes de avanzar."
     if not res.get("ok"):
@@ -174,7 +187,7 @@ def grid_criterion(res: dict, cfg: dict) -> CriterionScore:
     source = res.get("source", "")
     # Sin ninguna en el radio de búsqueda, la más cercana está más allá: se puntúa con ese mínimo.
     dist = OSM_RADIUS_KM if sub is None else sub
-    how_far = f"a más de {dist:.0f} km" if sub is None else f"a {dist:.1f} km"
+    how_far = f"a más de {dist:.0f} km" if sub is None else f"a {_short(dist, th['max_km'])} km"
     score = _lerp_score(dist, th["excellent_km"], th["max_km"])
     hard = sub is None or dist > th["max_km"]
     name = res.get("substation_name", "")
@@ -216,6 +229,8 @@ def grid_criterion(res: dict, cfg: dict) -> CriterionScore:
         )
     if review_note:
         meta["review_note"] = review_note
+    if res.get("fallback") or "near_line_error" in res:
+        meta["not_firm"] = True
     return CriterionScore(
         "Conexión a red",
         round(score, 1),
@@ -267,6 +282,7 @@ def score_protected(parcel: Parcel, cfg: dict, prot: dict) -> CriterionScore:
             None,
             "",
             detail,
+            needs_review=source == OSM_SOURCE,  # ve un borde cerca, no de qué lado se está
             source=source,
             meta={"name": name, "code": code, "type": ptype, "status": "cercano"},
         )
@@ -335,7 +351,7 @@ def score_flood(cfg: dict, flood: dict, slope_res: dict, context: dict) -> Crite
             f"⚠ Zona inundable{by_sea}: {depth:.1f} m de agua con periodo de retorno de {years} años",
             needs_review=years <= 100,
             source=source,
-            meta={"status": f"inundable {years}"},
+            meta={"status": f"inundable {years}", "sea": flood["sea"]},
         )
     if flood["studied"]:
         detail = "Zona estudiada y seca, incluso con periodo de retorno de 500 años"
@@ -453,7 +469,7 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
             "Nadie ha estudiado oficialmente si aquí se inunda, y la puntuación no lo cuenta: "
             f"pregunta al organismo de cuenca.{clue}"
         )
-    elif flood_c.needs_review:
+    elif flood_c.needs_review and not flood_c.meta["sea"]:
         result.notes.append(
             "Si cae en la zona de flujo preferente, no se admiten instalaciones nuevas de media "
             "o alta tensión (RDPH, art. 9 bis)."
@@ -512,36 +528,37 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
                 f"Score de VIABLE ({result.overall_score}) con datos incompletos: "
                 "se marca REVISAR hasta disponer de todos los criterios."
             )
-        elif held:
+        for c in held:
             result.verdict = "REVISAR"
-            for c in held:
-                result.notes.append(
-                    f"Score de VIABLE ({result.overall_score}), pero {c.name} lo deja en REVISAR."
-                )
-        elif land_hold:
+            result.notes.append(
+                f"Score de VIABLE ({result.overall_score}), pero {c.name} lo deja en REVISAR."
+            )
+        if land_hold:
             result.verdict = "REVISAR"
             result.notes.append(
                 f"Score de VIABLE ({result.overall_score}), pero sin saber la clase del suelo se "
                 "queda en REVISAR."
             )
-        elif parcel.doubt:
+        if parcel.doubt:
             # Se ha puntuado una parcela que puede no ser la que se vende.
             result.verdict = "REVISAR"
             result.notes.append(
                 f"Score de VIABLE ({result.overall_score}), pero se queda en REVISAR hasta "
                 "aclarar qué parcela se vende."
             )
-        else:
-            result.verdict = "VIABLE"
+        result.verdict = result.verdict or "VIABLE"
     elif (
         result.overall_score >= v["review_min_score"]
         or result.provisional
-        or grid_c.meta.get("outside_andalusia")
+        or grid_c.meta.get("not_firm")
     ):
-        # Con ubicación aproximada, o sin catálogo de la red, una puntuación baja tampoco descarta.
+        # Con ubicación aproximada, o sin datos firmes de la red, una nota baja tampoco descarta.
         result.verdict = "REVISAR"
     else:
         result.verdict = "DESCARTAR"
+        result.notes.append(
+            f"Descarte por puntuación: {result.overall_score}, menos de {v['review_min_score']}."
+        )
     if parcel.doubt:
         result.notes.insert(0, f"📍 Veredicto provisional: {parcel.doubt}")
     elif result.provisional:
