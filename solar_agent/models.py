@@ -124,7 +124,7 @@ class Parcel:
     # Por qué la parcela de ``ref_catastral`` puede no ser lo que se vende (otro
     # municipio, otra superficie). Con duda, el veredicto es provisional aunque la
     # coordenada sea exacta. ``listed_m2`` es la superficie que da el anuncio cuando
-    # ``size_m2`` es ya la oficial.
+    # ``size_m2`` es ya la oficial (0 si no da ninguna).
     doubt: str = ""
     listed_m2: float | None = None
     province: str = ""  # la del anuncio, si la da

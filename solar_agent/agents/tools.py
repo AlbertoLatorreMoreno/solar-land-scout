@@ -32,6 +32,7 @@ from ..geo.geolocate import (
     parcels_near,
     poligono_parcela_to_ref,
     service_failures,
+    wrong_control,
 )
 from ..geo.plan_shape import load_image
 
@@ -91,6 +92,9 @@ class Toolbox:
 
         def run():
             rc = normalize_ref(ref_catastral)
+            if wrong_control(ref_catastral):
+                why = "las letras de control no cuadran: la referencia está mal copiada"
+                return {"found": False, "ref_catastral": rc, "reason": why}
             before = service_failures()
             det = local_parcel(rc, self.cfg) if has_cat(rc, self.cfg) else None
             det = det or cadastral_ref_details(rc, self.cfg)

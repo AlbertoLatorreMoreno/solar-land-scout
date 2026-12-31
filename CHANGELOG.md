@@ -60,6 +60,15 @@ Three more in the location of the parcel:
 - **The map server answers only its own page**, two verifications at once no longer lose one,
   and its CSV may use `;`. Plots whose analysis failed are listed as "SIN ANALIZAR" instead
   of vanishing. A server that asks for hours of waiting no longer stalls the run.
+- **Auctions:** when the Catastro has the record but not the point, the doubt and the official
+  area are kept; verifying from the map compares with the auction's area, not with the official
+  one; and the doubt is shown in `results.csv` and on the map.
+- **Fixed: "95.000" in a comma-separated CSV was read as 95 m²**, and the plot was discarded. A
+  latitude such as 36.721 is no longer taken for thousands.
+- A 20-character reference whose control letters do not match is never used, and the built area
+  of a rustic parcel is no longer taken for its land.
+- **Power grid:** with the official catalogue down, OpenStreetMap still scores but the verdict is
+  not firm, village transformers do not count as substations, and a broken answer is not "none".
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 

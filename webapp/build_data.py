@@ -194,6 +194,8 @@ def precision_of(parcel: dict, source: str, ov: dict | None) -> tuple[str, str]:
         if lvl == "paraje":
             return ("mejorada", "Mejorada (paraje del anuncio)")
         return ("mejorada", "Mejorada por el agente")
+    if parcel.get("coord_precision") == "exacta" and parcel.get("doubt"):
+        return ("exacta", "Exacta, pero puede no ser la parcela que se vende")
     if parcel.get("coord_precision") == "exacta":
         return ("exacta", "Exacta (coordenada de la parcela)")
     if source in ("fotocasa", "pisos.com"):
@@ -273,6 +275,8 @@ def to_property(r: dict) -> dict:
         "source": source_of(p),
         "coord_precision": p.get("coord_precision", ""),
         "ref_catastral": p.get("ref_catastral", ""),
+        "doubt": p.get("doubt", ""),
+        "listed_m2": p.get("listed_m2"),
         "score": r.get("overall_score"),
         "verdict": r.get("verdict", ""),
         "provisional": bool(r.get("provisional")),
@@ -313,6 +317,8 @@ OVERRIDE_KEYS = (
     "mw",
     "coord_precision",
     "ref_catastral",
+    "doubt",
+    "listed_m2",
     "criteria",
     "score",
     "verdict",

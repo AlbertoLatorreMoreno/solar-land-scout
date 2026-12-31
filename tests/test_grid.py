@@ -146,10 +146,10 @@ def test_ninguna_subestacion_en_el_radio_es_estar_lejos(engine, layers):
     assert any("está a más de 20 km" in n for n in res.notes)
 
 
-def test_ninguna_subestacion_ni_linea_cerca_descarta(engine, layers):
+def test_con_el_oficial_caido_ni_lejos_de_todo_se_descarta(engine, layers):
     layers[1].add(OFFICIAL_DOWN)
     res, c = engine(LAT + 8 * KM_LAT)
-    assert res.verdict == "DESCARTAR" and c.hard_fail and c.value == 20
+    assert res.verdict == "REVISAR" and not c.hard_fail and c.value is None
 
 
 def test_una_linea_de_osm_no_hace_de_subestacion(cfg):
@@ -221,7 +221,7 @@ def test_en_la_franja_vale_lo_mas_cercano_que_se_conozca(cfg, layers, osm):
     official = grid.haversine_km(*ROSAL, 36.8, -4.5)
     for km, expected in (([3.0], 3.0), ([], official), (None, official)):
         osm["km"] = km
-        cache._path(cfg, f"grid:osm:{ROSAL[0]:.5f}:{ROSAL[1]:.5f}").unlink(missing_ok=True)
+        cache._path(cfg, f"grid:osm:v2:{ROSAL[0]:.5f}:{ROSAL[1]:.5f}").unlink(missing_ok=True)
         res = grid.get_grid(*ROSAL, cfg)
         assert res["substation_km"] == pytest.approx(expected, abs=0.01)
         c = grid_criterion(res, cfg)

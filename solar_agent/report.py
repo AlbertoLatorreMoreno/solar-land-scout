@@ -90,6 +90,8 @@ def write_csv(results: list[ViabilityResult], path: str) -> None:
         "verification",
         "ref_catastral",
         "url",
+        "listed_ha",
+        "doubt",
     ]
     crit_names = CRITERIA_NAMES
     with open(path, "w", encoding="utf-8-sig", newline="") as f:
@@ -115,6 +117,8 @@ def write_csv(results: list[ViabilityResult], path: str) -> None:
                 r.verification.get("status", ""),
                 p.ref_catastral,
                 p.url,
+                round(p.listed_m2 / 10_000, 1) if p.listed_m2 else "",
+                p.doubt,
             ]
             by_name = {c.name: c.score for c in r.criteria}
             row += [by_name.get(n, "") for n in crit_names] + [r.error]

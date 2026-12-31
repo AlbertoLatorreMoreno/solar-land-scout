@@ -22,6 +22,8 @@ log = logging.getLogger(__name__)
 OFFICIAL_SOURCE = "Agencia Andaluza de la Energía (oficial)"
 # Radio en el que se buscan subestaciones en OpenStreetMap.
 OSM_RADIUS_KM = 20.0
+# Los centros de transformación de un pueblo, que en OpenStreetMap también son «substation».
+_VILLAGE = {"minor_distribution", "transformer"}
 # Hasta esta distancia del contorno puede llegar la franja en la que region.py no sabe si es
 # Andalucía; más allá, el catálogo andaluz no se mira.
 BORDER_KM = 5.0
@@ -200,14 +202,21 @@ def _osm_grid(lat: float, lon: float, cfg: dict) -> dict:
     );
     out center;
     """
-    data = overpass_query(query, cfg)
-    best_d, best = None, None
-    for e in data.get("elements", []):
+    elements = overpass_query(query, cfg).get("elements")
+    if elements is None:
+        raise ValueError("Overpass contesta sin la lista de subestaciones")
+    best_d, best, placed = None, None, 0
+    for e in elements:
         c = e.get("center") or e
         if "lat" in c and "lon" in c:
+            placed += 1
+            if e.get("tags", {}).get("substation") in _VILLAGE:
+                continue
             d = haversine_km(lat, lon, c["lat"], c["lon"])
             if best_d is None or d < best_d:
                 best_d, best = d, e
+    if elements and not placed:  # no saber dónde están no es que no haya
+        raise ValueError("Overpass contesta sin coordenadas")
     line_km = (
         _osm_powerline_km(lat, lon, cfg)
         if cfg.get("providers", {}).get("include_powerlines", False)
@@ -235,10 +244,12 @@ def _osm_grid(lat: float, lon: float, cfg: dict) -> dict:
 # ── API pública del módulo ──────────────────────────────────────
 
 
-def get_grid(lat: float, lon: float, cfg: dict) -> dict:
+def get_grid(lat: float, lon: float, cfg: dict, andalusian: bool = False) -> dict:
     """Distancia a la subestación más cercana (datos oficiales si es posible) y, si está
-    demasiado lejos, a la línea oficial que evitaría el descarte (:func:`with_near_line`)."""
-    res = _nearest_substation(lat, lon, cfg)
+    demasiado lejos, a la línea oficial que evitaría el descarte (:func:`with_near_line`).
+
+    ``andalusian``: el municipio es andaluz, aunque el contorno no lo asegure en ese punto."""
+    res = _nearest_substation(lat, lon, cfg, andalusian)
     if cfg.get("providers", {}).get("grid", "official") != "official" or not is_far(res, cfg):
         return res
     try:
@@ -269,17 +280,21 @@ def _official_grid(lat: float, lon: float, cfg: dict) -> dict:
     }
 
 
-def _nearest_substation(lat: float, lon: float, cfg: dict) -> dict:
+def _nearest_substation(lat: float, lon: float, cfg: dict, andalusian: bool = False) -> dict:
     """Subestación más cercana y, si se pide, la línea más cercana de OSM. Cacheado por parcela.
 
     Con el proveedor oficial, fuera del contorno de Andalucía el resultado lleva
-    ``outside_andalusia``: no hay catálogo completo y no es firme.
+    ``outside_andalusia``: no hay catálogo completo y no es firme. Tampoco con
+    ``fallback``: el oficial no contesta y lo dice OpenStreetMap.
     """
     providers = cfg.get("providers", {})
     provider = providers.get("grid", "official")
     official = provider == "official"
-    inside = in_andalusia(lat, lon)
-    key = f"grid:{provider}:{lat:.5f}:{lon:.5f}"
+    inside = in_andalusia(lat, lon) or (
+        andalusian and shapes.boundary_distance_m(lon, lat, [_OUTLINE]) <= BORDER_KM * 1000
+    )
+    # «v2»: lo guardado antes contaba los transformadores de los pueblos.
+    key = f"grid:{provider if official else 'osm:v2'}:{lat:.5f}:{lon:.5f}"
     cached = _cache.get_json(cfg, key, ttl_days=30)
     # Como oficial solo vale lo que dijo el catálogo dentro de Andalucía: hasta la 2.3.0 se
     # guardaban así también el respaldo y los puntos de fuera.
@@ -307,8 +322,8 @@ def _nearest_substation(lat: float, lon: float, cfg: dict) -> dict:
         return catalogue
     # El respaldo se guarda en su propia caché, nunca como oficial.
     osm = _nearest_substation(lat, lon, {**cfg, "providers": {**providers, "grid": "osm"}})
-    if inside:
-        return osm
+    if inside:  # sin el catálogo oficial no se da por seguro que esté cerca ni lejos
+        return {**osm, "fallback": True}
     # Fuera del contorno vale la más cercana que se conozca, venga de donde venga.
     known = [r for r in (catalogue, osm) if r and r.get("substation_km") is not None]
     best = min(known, key=lambda r: r["substation_km"]) if known else osm

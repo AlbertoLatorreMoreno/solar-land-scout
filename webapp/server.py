@@ -207,6 +207,8 @@ def _parcel_from_prop(prop: dict, extras: dict) -> Parcel:
     # Lo mismo con la superficie: una vez verificada, ``size_m2`` es la oficial.
     ver = prop.get("verification") or {}
     size = ver.get("listing_surface_m2") if ver.get("surface_checked") else prop.get("size_m2")
+    if prop.get("listed_m2") is not None:
+        size = prop["listed_m2"] or None
     return Parcel(
         id=prop["id"],
         title=prop["title"],

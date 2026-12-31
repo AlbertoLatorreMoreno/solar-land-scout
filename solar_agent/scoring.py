@@ -14,7 +14,9 @@ from .geo.context import get_context
 from .geo.flood import get_flood
 from .geo.grid import OSM_RADIUS_KM, get_grid
 from .geo.irradiation import get_pv_yield
+from .geo.municipios import municipio_exacto
 from .geo.protected import get_protected
+from .geo.region import in_andalusia
 from .geo.terrain import get_slope
 from .models import (
     POINT_INDEPENDENT,
@@ -144,7 +146,10 @@ def irradiation_criterion(res: dict, cfg: dict) -> CriterionScore:
 
 
 def score_grid(parcel: Parcel, cfg: dict) -> CriterionScore:
-    return grid_criterion(get_grid(parcel.lat, parcel.lon, cfg), cfg)
+    # En la franja de la frontera, donde el contorno no basta, decide el municipio.
+    border = municipio_exacto(parcel.municipality) and not in_andalusia(parcel.lat, parcel.lon)
+    where = {"andalusian": True} if border else {}
+    return grid_criterion(get_grid(parcel.lat, parcel.lon, cfg, **where), cfg)
 
 
 def grid_criterion(res: dict, cfg: dict) -> CriterionScore:
@@ -202,12 +207,18 @@ def grid_criterion(res: dict, cfg: dict) -> CriterionScore:
         review_note = f"La distancia a la red no es firme ({no_catalogue}): {ask}"
         if hard:
             review_note = f"{far_note}, pero el dato no es firme ({no_catalogue}): {ask}"
+    elif res.get("fallback"):
+        detail += "; dato de OpenStreetMap, el catálogo oficial no contesta"
+        review_note = (
+            f"La subestación más cercana está {how_far} según OpenStreetMap, porque el catálogo "
+            "oficial no contesta. El dato no es firme: vuelve a analizarla más tarde."
+        )
     if review_note:
         meta["review_note"] = review_note
     return CriterionScore(
         "Conexión a red",
         round(score, 1),
-        round(dist, 1),
+        None if sub is None else round(dist, 1),  # el radio de búsqueda no es una distancia
         "km",
         detail,
         hard_fail=hard and not review_note,

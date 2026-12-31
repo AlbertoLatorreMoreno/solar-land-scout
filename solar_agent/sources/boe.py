@@ -23,7 +23,7 @@ import time
 from ..geo import get_session
 from ..geo.cache import get_json, put_json
 from ..geo.geocode import geocode
-from ..geo.geolocate import normalize_ref
+from ..geo.geolocate import normalize_ref, wrong_control
 from ..models import PRECISION_APPROX, PRECISION_EXACT, Parcel
 from ..pii import redact
 from ..textparse import surface_m2_from_text, toponyms_from_text
@@ -338,6 +338,8 @@ def reference_doubt(val: dict, municipality: str, listed_m2: float | None) -> st
     Lo que no se puede comparar (la subasta no da superficie) no cuenta como duda.
     """
     out = []
+    if val.get("unavailable"):
+        out.append(f"{val['reasons'][0]}. Vuelve a comprobarlo más tarde.")
     if val["checks"].get("municipality") is False:
         out.append(
             f"la referencia catastral es de {val['municipality']} y la subasta dice "
@@ -377,7 +379,12 @@ def load_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) ->
         precision, size, cls, doubt = PRECISION_APPROX, listed, "", ""
         rc = normalize_ref(row.get("ref_catastral"))
         val = {}
-        if len(rc) == 14:
+        if wrong_control(row.get("ref_catastral")):
+            doubt = (
+                "las letras de control de la referencia catastral no cuadran: está mal copiada. "
+                "Pide la buena."
+            )
+        elif len(rc) == 14:
             val = validate_location(
                 rc,
                 municipality=row["municipality"],
@@ -392,12 +399,10 @@ def load_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) ->
             cls = val["cls"]
             if cls == "UR":
                 log.info("%s: el Catastro la clasifica como urbana; se descartará", row["id"])
+            size = val["surface_m2"] or listed
+            doubt = reference_doubt(val, row["municipality"], listed)
             if val["lat"] is not None:
                 lat, lon, precision = val["lat"], val["lon"], PRECISION_EXACT
-                size = val["surface_m2"] or listed
-                doubt = reference_doubt(val, row["municipality"], listed)
-            elif not listed:
-                size = val["surface_m2"]
         if lat is None:
             lat, lon, level = geocode(
                 cfg,
@@ -429,7 +434,7 @@ def load_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) ->
                 coord_precision=precision,
                 catastro_class=cls,
                 doubt=doubt,
-                listed_m2=listed,
+                listed_m2=listed or 0.0,
             )
         )
     return parcels

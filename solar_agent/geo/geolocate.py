@@ -75,10 +75,11 @@ def _deaccent_upper(s: str) -> str:
     return s.upper().strip()
 
 
-def _wrong_control(ref: str) -> bool:
+def wrong_control(ref: str | None) -> bool:
     """¿Es una referencia de 20 caracteres cuyas letras de control no cuadran? Avisa."""
     from .ocr import control_letters  # (ocr importa este módulo)
 
+    ref = re.sub(r"[\s.\-–/]+", "", ref or "").upper()
     if not re.fullmatch(r"[0-9A-Z]{20}", ref) or control_letters(ref) == ref[18:]:
         return False
     log.warning("La referencia %s no cuadra con sus letras de control: está mal copiada", ref)
@@ -102,7 +103,7 @@ def check_refs(up: str, found: list[tuple[str, int]]) -> tuple[list[str], list[s
     for rc, end in dict.fromkeys(found):  # dos patrones pueden dar la misma
         seen = checks.setdefault(rc, set())
         if tail := _RC_TAIL.match(up, end):
-            seen.add(_wrong_control(rc + "".join(filter(None, tail.groups()))))
+            seen.add(wrong_control(rc + "".join(filter(None, tail.groups()))))
     wrong = [rc for rc, seen in checks.items() if seen == {True}]
     return [rc for rc in checks if rc not in wrong], wrong
 
@@ -435,8 +436,9 @@ def cadastral_ref_details(rc14: str, cfg: dict) -> dict | None:
     for el in root.iter():
         if _localname(el.tag) == "dcc" and el.text and el.text.strip() not in crops:
             crops.append(el.text.strip())
-    sfc = _first_text(root, "sfc")
     cls = _first_text(root, "cn") or ("RU" if _RUSTIC_REF.match(rc) else "UR")
+    # En rústica, ``sfc`` es lo construido: sin subparcelas no se sabe la del terreno.
+    sfc = None if cls == "RU" else _first_text(root, "sfc")
     res = {
         "ref": rc,
         "cls": cls,
@@ -636,7 +638,7 @@ def geolocate_listing(
     # (solar_agent.agents.verifier), solo para los candidatos.
 
     # 0) Referencia catastral explícita del CSV — gratis, 0 tokens.
-    wrong = _wrong_control(re.sub(r"[\s.\-–/]+", "", ref_catastral or "").upper())
+    wrong = wrong_control(ref_catastral)
     if ref_catastral and not wrong:
         res = cadastral_ref_to_coords(ref_catastral, cfg)
         if res:

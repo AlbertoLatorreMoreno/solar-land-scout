@@ -48,6 +48,7 @@ from .geo.geolocate import (
     geolocate_listing,
     normalize_ref,
     service_failures,
+    wrong_control,
 )
 from .geo.municipios import (
     PROVINCIA,
@@ -146,6 +147,10 @@ def validate_location(
     tol = float(cfg.get("verifier", {}).get("area_tolerance", DEFAULT_AREA_TOLERANCE))
     rc = normalize_ref(ref)
     out: dict = {"ok": False, "ref": rc, "checks": {}, "reasons": []}
+    if wrong_control(ref):
+        out["checks"]["exists"] = None
+        out["reasons"].append(f"las letras de control de {ref} no cuadran: está mal copiada")
+        return out
     before = service_failures()
     near = province or cfg.get("geolocate", {}).get("province", "")
     # Primero la descarga CAT: son los mismos datos y no gasta el límite de la web.
@@ -492,6 +497,8 @@ def verify_result(
     ``known``: uno de ellos, ya verificado; su parcela vale para este sin volver a buscar.
     """
     p = result.parcel
+    if p.listed_m2 is not None:  # se compara con lo que dice el anuncio, no con lo oficial
+        p = replace(p, size_m2=p.listed_m2 or None)
     province, origin = listing_province(p, cfg)
     twins = twins or []
     src_from = from_source_label(p.source)
@@ -661,6 +668,8 @@ def verify_result(
         point_kind="",  # lat/lon ya no son el punto del anuncio, sino la parcela
         ref_catastral=val["ref"],
         catastro_class=val.get("cls", ""),
+        doubt="",  # se acaba de comprobar la parcela, y su superficie, abajo
+        listed_m2=p.size_m2 or 0.0,
     )
     r2 = evaluate_parcel(p2, cfg)
     r2.candidate = list(result.candidate)

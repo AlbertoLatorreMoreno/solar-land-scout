@@ -39,23 +39,36 @@ def _detect_delimiter(sample: str) -> str:
         return ","
 
 
-def _to_float(value: str | None, decimal_comma: bool):
-    """Convierte un número de CSV, tolerando el formato español de Excel.
+def _to_coordinate(value: str | None) -> float | None:
+    """Una latitud o longitud, con punto o coma decimal. Nunca lleva miles: ``36.721``."""
+    v = (value or "").strip()
+    return float(v.replace(",", ".")) if v else None
 
-    Con separador ``;`` (Excel en español) se admiten ``1.234,56`` y
-    ``-4,4214``; un valor solo con puntos se interpreta como miles si todos los
-    grupos tras el punto tienen 3 cifras (``95.000``) y, si no, como decimal
-    (``36.72``), para no convertir una latitud en 3672.
+
+_THOUSANDS = re.compile(r"[1-9]\d{0,2}(?:([.,])\d{3})(?:\1\d{3})*")
+_EMPTY = {"", "-", "nan", "inf", "-inf", "n/d", "n/a", "s/d", "none", "null"}
+
+
+def _to_quantity(value: str | None, column: str, row: int) -> float | None:
+    """Una superficie o un precio, escriba como escriba los miles y los decimales.
+
+    Un solo separador seguido de tres cifras son miles (``95.000``, ``95,000``), y se avisa
+    de cómo se ha leído; con los dos, el último es el decimal.
     """
     v = (value or "").strip()
-    if not v:
+    if v.lower() in _EMPTY:
         return None
-    if decimal_comma:
-        if "," in v:
-            v = v.replace(".", "").replace(",", ".")  # 1.234,56 -> 1234.56
-        elif re.fullmatch(r"-?\d{1,3}(\.\d{3})+", v):
-            v = v.replace(".", "")  # 95.000 -> 95000
-    return float(v)
+    if _THOUSANDS.fullmatch(v):
+        n = float(re.sub(r"[.,]", "", v))
+        if len(re.findall(r"[.,]", v)) == 1:
+            log.warning("Fila %d: «%s» en %s se lee como %.0f", row, v, column, n)
+        return n
+    decimal = max(v.rfind("."), v.rfind(","))
+    whole = re.sub(r"[.,]", "", v[:decimal]) if decimal >= 0 else v
+    try:
+        return float(f"{whole}.{v[decimal + 1 :]}" if decimal >= 0 else v)
+    except ValueError:
+        raise ValueError(f"«{v}» en {column} no es un número") from None
 
 
 def _valid_coords(lat: float, lon: float) -> bool:
@@ -67,15 +80,14 @@ def load_csv(path: str) -> list[Parcel]:
         sample = f.read(4096)
         f.seek(0)
         delim = _detect_delimiter(sample)
-        decimal_comma = delim == ";"
         reader = csv.DictReader(f, delimiter=delim)
         parcels: list[Parcel] = []
         for i, row in enumerate(reader):
             # Normaliza claves (quita espacios/may.) para tolerar cabeceras sucias.
             row = {(k or "").strip().lower(): v for k, v in row.items()}
             try:
-                lat = _to_float(row.get("lat"), decimal_comma)
-                lon = _to_float(row.get("lon"), decimal_comma)
+                lat = _to_coordinate(row.get("lat"))
+                lon = _to_coordinate(row.get("lon"))
                 if lat is None or lon is None or not _valid_coords(lat, lon):
                     log.warning("Fila %d sin lat/lon válidas; se omite", i + 1)
                     continue
@@ -91,8 +103,8 @@ def load_csv(path: str) -> list[Parcel]:
                         title=(row.get("title") or "Terreno manual").strip(),
                         lat=lat,
                         lon=lon,
-                        size_m2=_to_float(row.get("size_m2"), decimal_comma),
-                        price_eur=_to_float(row.get("price_eur"), decimal_comma),
+                        size_m2=_to_quantity(row.get("size_m2"), "size_m2", i + 1),
+                        price_eur=_to_quantity(row.get("price_eur"), "price_eur", i + 1),
                         municipality=(row.get("municipality") or "").strip(),
                         province=(row.get("provincia") or row.get("province") or "").strip(),
                         url=(row.get("url") or "").strip(),
