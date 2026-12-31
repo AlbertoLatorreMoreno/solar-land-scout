@@ -116,15 +116,16 @@ Los demás anuncios pasan por los pasos gratuitos, hasta gastar 500 peticiones a
    a igualdad, el menor precio por m²). Se verifica la unión, sin rellenar; una
    parcela que está en las dos se verifica una vez y se marca como doble
    candidata. 5 + 5 por defecto (`verifier` en `config.yaml`).
-2. **Ficha de pruebas** ([AGENTS.md](AGENTS.md#the-evidence-card-code-decides-not-the-model),
-   en inglés): el texto se compara con todas las parcelas del municipio
-   (superficie, distancia a sus topónimos y al paraje que los lleva oficialmente,
-   linderos, cultivo y construcciones; y, si el anuncio los trae, el punto de su
-   mapa y la forma y los alrededores de la finca en sus planos y capturas, cotejados
-   con la ortofoto del PNOA o con las lindes del Catastro, y la referencia catastral
-   impresa en sus fotos, leída con Tesseract) y solo se acepta una si
-   llega al 90 % de probabilidad. Si la finca está en varios anuncios, la parcela
-   encontrada en uno vale para los demás.
+2. **Ficha de pruebas** ([AGENTS.md](AGENTS.md#the-evidence-card-code-decides-not-the-model), en
+   inglés): el texto se compara con todas las parcelas del municipio (superficie, distancia a
+   sus topónimos y al paraje que los lleva oficialmente, linderos, cultivo y construcciones; y,
+   si el anuncio los trae, el punto de su mapa y la forma y los alrededores de la finca en sus
+   planos y capturas, cotejados con la ortofoto del PNOA o con las lindes del Catastro, y la
+   referencia catastral impresa en sus fotos, leída con Tesseract) y solo se acepta una si llega
+   al 90 % de probabilidad, o si la señala una coincidencia que el azar no explica, como una
+   superficie idéntica al metro. Una que el anuncio no cita tiene además que medir lo que él
+   dice (±10 %) o, si no da superficie, contener su punto exacto. Si la finca está en varios
+   anuncios, la parcela encontrada en uno vale para los demás.
 3. **Cascada determinista y gratuita:** referencia catastral en el CSV o en el
    texto → Catastro OVC (`Consulta_CPMRC`); «polígono X, parcela Y» →
    (`Consulta_DNPPP`).
@@ -136,7 +137,9 @@ Los demás anuncios pasan por los pasos gratuitos, hasta gastar 500 peticiones a
 5. **Comprobación determinista** de lo encontrado: la referencia existe, el
    municipio coincide con el del anuncio y, si viene de la cascada o del agente,
    la superficie está a ±25 % (la ficha de pruebas ya la ha sopesado).
-6. **Recalificación en la parcela real**, donde ya descartan todas las reglas.
+6. **Recalificación en la parcela real**, con su superficie oficial, donde ya descartan
+   todas las reglas. El veredicto solo es firme si el anuncio da una superficie y cuadra con
+   esa (±25 %); si no da ninguna, el tamaño solo no descarta.
    El aviso conserva el veredicto provisional anterior para que quede trazado.
    Si la parcela no aparece, sigue provisional y nunca se descarta por eso; si
    hay varias posibles, la ubicación queda *ambigua* y se listan las tres mejores
@@ -175,6 +178,11 @@ Las filas marcadas como `exacta` se saltan este paso.
 
 ## Limitaciones
 
+- **Una parcela localizada puede no ser la buena.** Las menos seguras son las que se aceptan
+  sin que el anuncio las cite y sin una superficie que coincida al metro: una estimación gruesa
+  es que esté mal entre 1 de cada 10 y 1 de cada 4
+  ([benchmark](BENCHMARK.md#how-sure-is-an-accepted-parcel), en inglés). Compruébala antes de
+  fiarte.
 - Es una herramienta de cribado. **No** sustituye al estudio geotécnico, la
   evaluación ambiental, el informe urbanístico ni la solicitud de acceso a red.
 - **Distancia a una subestación no es capacidad disponible.** El aviso de

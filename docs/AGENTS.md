@@ -119,12 +119,14 @@ question is which pair describes the same thing.
 | class | — | rustic or urban reference format |
 
 An area copied to the metre can also settle it alone
-([`exact_area.py`](../solar_agent/exact_area.py)): the only parcel of the town with that area, or
-one parcel for each area the text gives, within 2 km of each other. If a part is missing, the one
-that makes up at least 90 % of the total is enough. It counts only if fewer than 0.01 parcels
-(0.001 for the parts) would match by chance, given how many have a similar size, and not if its
-polygon is another or the listing's point is over 5 km away. The point does not matter if the
-parcel bears the place name in the text; chance is then counted among those that bear it.
+([`exact_area.py`](../solar_agent/exact_area.py)): the only parcel of the town with that area,
+or one parcel for each area the text gives, within 2 km of each other. If a part is missing, the
+one that makes up at least 90 % of the total is enough. It counts only if fewer than 0.01
+parcels (0.001 for the parts) would match by chance, given how many have a similar size, and not
+if its polygon is another or the listing's point is over 5 km away. The point does not matter if
+the parcel bears the place name in the text; chance is then counted among those that bear it.
+When the portal's approximate point is within 1 km, the two together may take a parcel over the
+threshold.
 
 So can the way a property is split among crops: if the text gives the area of three or more («1.8 ha
 arable, 1.4 ha fruit trees and the rest olive grove»), the only parcel of the town of that size (±10 %)
@@ -137,21 +139,20 @@ Portal listings can add six more, from their map point, their plans and their ph
 
 | Evidence | From the listing | From the parcel |
 |---|---|---|
-| exact point | the point the advertiser declares exact (`punto=exacto`) | metres to the point, 0 if it falls inside |
+| exact point | the point the advertiser declares exact (`punto=exacto`), or coordinates written in the text | metres to the point, 0 if it falls inside |
 | area of the point | the approximate point of a portal that hides the address (`punto=oculto`) | metres from its centre |
 | shape | the property in a plan, filled or outlined in colour, or traced in black on a grid ([`plan_shape.py`](../solar_agent/geo/plan_shape.py), Pillow, no model) | overlap of both outlines, centred and scaled |
 | neighbours | the parcel numbers the clue agent copies from the plan | its own number and those around it |
 | surroundings | what is seen around the property in a plan or a screenshot ([`plan_context.py`](../solar_agent/geo/plan_context.py), Pillow, no model) | the orthophoto or the boundaries around it; only for the finalists |
 | printed reference | the cadastral reference on a photo of a Catastro certificate, a SIGPAC sheet or an agency's sketch ([`ocr.py`](../solar_agent/geo/ocr.py), Tesseract, no model) | its own reference |
 
-Their `m` values are **set by hand** and conservative: there are not enough
-listings with a known answer to fit them. The approximate point only sorts
-candidates; it cannot be what takes a parcel over the threshold, because portals
-usually derive it from the same place name the text already gives. Nor is a parcel
-accepted when the listing's own area and its own point both contradict it, however
-similar the outline: plans often show one parcel out of several. A point
-declared exact is evidence, not truth: in the first sample, 2 of 6 were over
-2 km away from the parcel cited in the same listing.
+Their `m` values are **set by hand** and conservative: there are not enough listings with a
+known answer to fit them. Except with an area identical to the metre, the approximate point only
+sorts candidates; it cannot be what takes a parcel over the threshold, because portals usually
+derive it from the same place name the text already gives. Nor is a parcel accepted when the
+listing's own area and its own point both contradict it, however similar the outline: plans
+often show one parcel out of several. A point declared exact is evidence, not truth: in the
+first sample, 2 of 6 were over 2 km away from the parcel cited in the same listing.
 
 Each piece of evidence multiplies the odds by `m / u`:
 
@@ -181,19 +182,19 @@ alike in outline, plus the six best of the card.
   reached 0.50 in 53 of the 75 screenshots where it could be placed.
 * **If nothing matches, nothing is subtracted.** The image may be a topographic map, a
   sketch or several parcels together, which it does not recognise.
-* **The photo gallery is searched too**, because portals do not label every plan: 42 of
-  the 97 galleries looked at had a map or an aerial view with the property marked. A mark
-  is a vivid colour found almost only there. **It finds few of them:** the colour sees the
-  mark in 17 of those 42 and the surroundings confirm 5. The rest are thin or pale lines,
-  the light green of Catastro certificates, a colour repeated elsewhere in the map, several
-  parcels, or photos after the 40th, where no marks are looked for (3 galleries).
-  **Its benefit is small:** in the 41 listings that have a gallery and cite their parcel
-  (citation hidden), 13 are accepted with it and 12 without it. One of them is wrong in
-  both cases: the portal's "exact" point falls in another parcel more than 1 km away (with
-the citation in view it is placed correctly). The
-  right parcel comes first in 20 instead of 18. One ordinary photo, a swimming pool, passed
-  as a screenshot of a 140 m² urban plot (0.507); the area kept it from being accepted. It
-  adds about 2 seconds per listing (up to 12), not counting the photo downloads.
+* **The photo gallery is searched too**, because portals do not label every plan: 42 of the 97
+  galleries looked at had a map or an aerial view with the property marked. A mark is a vivid
+  colour found almost only there. **It finds few of them:** the colour sees the mark in 17 of
+  those 42 and the surroundings confirm 5. The rest are thin or pale lines, the light green of
+  Catastro certificates, a colour repeated elsewhere in the map, several parcels, or photos
+  after the 40th, where no marks are looked for (3 galleries). **Its benefit is small:** in the
+  41 listings of December's sample that have a gallery and cite their parcel (citation hidden,
+  measured before the current rules), 13 are accepted with it and 12 without it. One of them is
+  wrong in both cases: the portal's "exact" point falls in another parcel more than 1 km away
+  (with the citation in view it is placed correctly). The right parcel comes first in 20 instead
+  of 18. One ordinary photo, a swimming pool, passed as a screenshot of a 140 m² urban plot
+  (0.507); the area kept it from being accepted. It adds about 2 seconds per listing (up to 12),
+  not counting the photo downloads.
 * If the IGN does not answer, it neither adds nor subtracts.
 
 "Place" is a distance and not a yes/no because the Land Registry and the Catastro
@@ -206,14 +207,14 @@ names of every parcel of the municipality, public roads and streams included.
 With them, everything except "boundary" is evaluated over the whole municipality
 instead of a shortlist.
 
-A listing may sell several parcels as one property. If the text cites two or more
-and their official areas add up to the listing's (within 5 %), they are accepted
-as a group. If it cites the *bordering* parcels instead (three or more, with their
-polygon), the one or two parcels that touch them all and have the stated area are
-accepted (`enclosed_by`); in some 1,000 deeds simulated from the
-real parcels of three municipalities, complete, with one neighbour missing or (in one of
-them) misquoted, no wrong parcel was accepted. If the text cites none, the plans can point to them
-(`plan_group` in [`listing_signals.py`](../solar_agent/listing_signals.py)):
+A listing may sell several parcels as one property. If the text cites two or more and their
+official areas add up to the listing's (within 5 %, or 25 % if the text gives the full reference
+of them all), they are accepted as a group. If it cites the *bordering* parcels instead (three
+or more, with their polygon), the one or two parcels that touch them all and have the stated
+area are accepted (`enclosed_by`); in some 1,000 deeds simulated from the real parcels of three
+municipalities, complete, with one neighbour missing or (in one of them) misquoted, no wrong
+parcel was accepted. If the text cites none, the plans can point to them (`plan_group` in
+[`listing_signals.py`](../solar_agent/listing_signals.py)):
 
 * **one plan per parcel:** each parcel looks like the outline of a different plan
   (0.85 or more, or 0.80 if the agent also read its polygon and number there);
@@ -253,16 +254,30 @@ one the other listing cites.
 
 A citation of the parcel (reference, or polygon and parcel) is a strong prior,
 not a verdict: if everything else contradicts it, it is not accepted. Lists are read
-too ("polígono 2, parcelas 94, 150 y 151"), but not ranges ("94 a 97") or the parcels a
+too ("polígono 7, parcelas 21, 22 y 30"), but not ranges ("21 a 24") or the parcels a
 text gives as boundaries. **A parcel the text does not cite cannot beat the ones it
 does:** if the cited ones add up to the listing's area, they are the property; if not,
-the location is ambiguous. In the 41 portal listings that cite their parcel, with the
-citation in view and without the gallery, 29 are placed and none wrongly; before these
-two rules, 24 and one wrong. The
+the location is ambiguous. With the citation in view, 30 of the 31 development listings
+that give their parcel are placed and none wrongly
+([benchmark](BENCHMARK.md#portal-listings)). The
 probabilities include the hypothesis "none of the candidates" and the parcels
 left out of the shortlist. A parcel is accepted at a probability of 0.90 or more
 (`verifier.accept_p`). When the Catastro does not answer, the evidence that
 depends on it neither adds nor subtracts.
+
+**A high probability is not always enough.** These cases stay in doubt whatever the score:
+
+* **A parcel the listing does not cite** must measure what it says (±10 %). If the listing
+  gives no area, the parcel must contain its exact point and not be a house. An exact point
+  makes up for a different area only if a plan shows that parcel.
+* **The listing cites a parcel that does not exist in the town:** no other takes its place.
+* **It is cited only by polygon and number**, which exist in almost every town, its area is
+  over 50 % off, and neither the place name, the roads nor the point put it there.
+* **The town is in doubt**, because the text names another one or the listing's point falls
+  more than 1 km outside it. Only a full cadastral reference settles that.
+
+What is accepted without a citation and without an area identical to the metre is still the
+least certain ([how much](BENCHMARK.md#how-sure-is-an-accepted-parcel)).
 
 This replaces the ±25 % area filter as the way to choose. That filter rejected
 right parcels, because registry and Catastro areas often differ, and accepted
@@ -303,9 +318,10 @@ locally and without a model. If the program is missing, one warning says so.
 * If the text already cites the parcel, the photos are not read. The text found in them is
   neither stored nor logged: a certificate carries the owner's name, ID number and address.
 
-**What it adds.** By eye, 13 of the 97 galleries looked at carry a legible reference, 8 of
-them with check letters. The program reads 12 right and one wrong, a "parcela 40" taken for
-49 in a copy reduced to 640 px; at full size it reads that one right too. In the 41
+**What it adds** (December's sample of 97 listings with their photos, measured before the
+current rules). By eye, 13 of the 97 galleries looked at carry a legible reference, 8 of them
+with check letters. The program reads 12 right and one wrong, a parcel number with one digit
+misread in a copy reduced to 640 px; at full size it reads that one right too. In the 41
 listings that cite their parcel, with the citation hidden:
 
 | | accepted, right | accepted, wrong | right parcel first | in the top 3 |
@@ -335,10 +351,10 @@ so it stays at 0.5.
 and the official names of the municipality that resemble something in it, and a
 tool to look up others (`nombres_oficiales`). It answers with typed clues:
 
-| Clue | Example |
+| Clue | Example (invented) |
 |---|---|
-| `linda_con` | "carretera de Jerez de la Frontera" → `CR.JEREZ F.-TREBUJEN` |
-| `esta_en` | "pago del Hoyo de Montoya" → `MONTOYA` |
+| `linda_con` | "carretera de Villaltiva de la Encina" → `CR.VILLALTIVA E.-POZO AMARGO` |
+| `esta_en` | "pago del Hoyo de Albar" → `ALBAR` |
 | `cerca_de` | a farmhouse or landmark to look up in the gazetteers |
 | `poligono_parcela`, `referencia` | read on a photo of a plan or a sign |
 

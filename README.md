@@ -36,7 +36,7 @@ than none.
 This is the engine's real output on an invented town. The
 [**Localizador** tab of the demo](https://albertolatorremoreno.github.io/solar-land-scout/?view=locator)
 shows the evidence behind each decision; [real results](docs/BENCHMARK.md) are measured
-on land auctions.
+on land auctions and portal listings.
 
 ![Localizador tab: a listing, what is read in it, and the three most likely parcels](docs/img/locator.jpg)
 
@@ -48,11 +48,14 @@ on land auctions.
   proposes a parcel instead. Either way the code checks and decides. It runs on the
   user's own Claude subscription, with no paid API ([design](docs/AGENTS.md)).
 - **Measured, not claimed.** On 75 real development auctions, with the official cadastral
-  reference as the hidden answer, 13 parcels accepted and none wrong; 12 of the 13 were
-  cited in the text. Those auctions were used to design it, so the figure is optimistic:
-  on 41 portal listings with the citation hidden, 14 are placed right and 1 wrong
-  ([benchmark](docs/BENCHMARK.md)). The scoring is tested against the
-  [454 solar plants already built](docs/CALIBRATION.md) in Andalusia.
+  reference as the hidden answer, 14 parcels accepted and none wrong; 12 of the 14 were cited in
+  the text. Of 31 portal listings that give their parcel, 30 are located, and 15 when that
+  citation is hidden, none wrong and without using photos or plans. The rules were written
+  looking at this data, so the figures are optimistic. The least certain is what is accepted
+  without a citation or an area that matches to the metre: perhaps 1 in 10 to 1 in 4 of those
+  are wrong, a very rough estimate
+  ([benchmark](docs/BENCHMARK.md#how-sure-is-an-accepted-parcel)). The scoring is tested against
+  the [454 solar plants already built](docs/CALIBRATION.md) in Andalusia.
 - **Honest about uncertainty.** With an approximate location the verdict is
   *provisional* and nothing that depends on the point can discard. A parcel is only
   VIABLE with real data for every criterion that counts. The one exception: irradiation
@@ -62,7 +65,7 @@ on land auctions.
   Agency, Natura 2000, the government's flood maps, PVGIS solar yield and the Catastro.
 - **Resilient to flaky public APIs.** Disk cache, retries, mirror rotation and
   fallback sources; if one fails, the result says so.
-- **Tested without the network.** Over 2,700 tests with simulated APIs and a stand-in
+- **Tested without the network.** Over 2,900 tests with simulated APIs and a stand-in
   for Claude Code, CI on Python 3.10–3.13, ruff.
 - **Privacy by design.** A rule-based redactor removes owners' names and ID numbers
   from registry texts before anything is stored or shown to the agent (it reduces
@@ -149,10 +152,13 @@ check accepted them; that tool is now off in automatic mode
 <!-- PILOT:END -->
 
 <!-- CARD:START -->
-**Evidence card + clue agent** (75 development lots, cross-validated): 13
-parcels accepted, none wrong, 12 of them cited in the text; in 13 more lots the
-right parcel is one of the three proposed. The clue agent accounts for 1 of
-those 13: on registry texts it adds little ([details](docs/BENCHMARK.md)).
+**Evidence card** (75 development lots, cross-validated, without the agent): 14 parcels
+accepted, none wrong, 12 of them cited in the text; in 12 more lots the right parcel is one of
+the three proposed. When it was measured, the clue agent added 1 more lot to those: on registry
+texts it helps little ([details](docs/BENCHMARK.md)). **Stress test:** with a fact spoiled on
+purpose, in auctions that do not cite their parcel, a wrong one was accepted in 0 of 56 trials
+with the right parcel off the map, 2 of 295 in another town and 2 of 205 with another area
+([details](docs/BENCHMARK.md#what-it-accepts-when-it-should-not)).
 <!-- CARD:END -->
 
 ## Quickstart
@@ -294,7 +300,7 @@ solar_agent/            Python package (CLI: solar-agent)
 webapp/                 static web map + optional local server
 examples/               sample, demo and template CSVs
 docs/                   methodology (EN/ES), calibration, agent, benchmark and product vision
-tests/                  over 2,700 tests, no network
+tests/                  over 2,900 tests, no network
 .mcp.json               the MCP server for Claude Code (manual mode)
 .claude/commands/       /verificar-ubicacion (manual mode)
 ```

@@ -23,7 +23,7 @@ landowners can afford.
 | Must | PDF report per parcel, the document a developer takes to an investment committee |
 | Must | Email alerts when a new parcel scores above a threshold |
 | Must | Side-by-side comparison of 2–4 parcels (the data is already in each result) |
-| Should | **Grid capacity layer** from the operators' official capacity maps: the biggest differentiator |
+| Should | **Grid capacity layer** from the operators' official capacity maps: the biggest differentiator (today, only a note with e-Distribución's file) |
 | Should | Draw a polygon on the map and analyse the whole area on demand |
 | Should | Official flood zones (SNCZI) over the whole parcel instead of one point, and the agricultural layer (SIGPAC) |
 | Should | Price history per listing (a falling price signals a motivated seller) |

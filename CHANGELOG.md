@@ -2,223 +2,163 @@
 
 ## Unreleased
 
-The rules that score or discard a parcel, each change checked first against the calibration
-points ([docs/CALIBRATION.md](docs/CALIBRATION.md#rules-reviewed-on-31-december-2026)):
+Mostly about finding the right parcel, and about leaving the location in doubt before accepting a
+wrong one. On development data, looked at while the rules were written and therefore optimistic:
 
-- **A service that is down no longer empties the `VIABLE` list.** PVGIS is closed from 23
-  December to 3 January, so nothing could be `VIABLE`. If only irradiation or access is missing
-  and the score still reaches 70 with their worst value to be expected, the verdict stands and
-  a note says so. Simulated: 94 % of the `VIABLE` come back without PVGIS and 90 % without
-  OpenStreetMap, none of them wrong. A low score no longer discards if the missing data could
-  save the parcel.
-- **Fixed: an exact point on urban land passed for rustic if nobody gave its class.** The
-  Catastro is now asked. Urban → `DESCARTAR`; no answer, a track, a street or an isolated
-  building → `REVISAR` at most. 52 of the 80 urban calibration points used to be `VIABLE`; now
-  none. Of the 454 real plants, 4 stand on urban parcels and are discarded, and one more goes
-  to `REVISAR`.
-- **Fixed: the distance to a river or livestock route was measured to the centre of its box.**
-  A river passing at 50 m could be reported kilometres away. 167 of 1,148 points have one
-  within 200 m and only 30 of them were warned. The cap a river put on the access score is
-  gone: it told nothing apart.
-- **Fixed: 1 to 2 ha could be `VIABLE`** while the detail said it fell short of the minimum
-  power. `REVISAR` at most.
-- **Fixed: with OpenStreetMap as the only source, protected land could be `VIABLE`.** It sees
-  nearby edges, not whether the point is inside.
-- **Fixed: a low score discarded even if the grid data was not firm** (official catalogue or
-  power lines down), or with only OpenStreetMap for protected areas. It is now `REVISAR`.
-- **Fixed: a parcel refined with the map button kept its old verdict** after a later analysis
-  of the same plot. If the button had chosen another plot, that one stays and a note says so.
-- **Fixed: near the border, a plot was discarded for being over 10 km from a substation** without
-  looking at the other side. OpenStreetMap is now asked when the border is nearer than the
-  official substation; if it knows a closer one, or does not answer, the distance is not firm.
-- **Fixed: OpenStreetMap alone could discard for "inside Natura 2000"**, from the centre of a
-  protected area's box. It is now `REVISAR`.
-- **Fixed: a broken answer passed for good news.** A reply without its list of protected areas,
-  settlements or land covers, or with elevations missing, meant "nothing here" or "flat" and was
-  cached. The Junta's layer, chosen by hand, no longer says "clean" outside Andalusia.
-- **New notes, which do not score:** free capacity for generation (e-Distribución's monthly
-  file), livestock routes from the official inventory, and other plants within 3 km or more
-  than 150 ha (*Instrucción 1/2025*). The first analysis downloads 24 MB, once.
-- The preferential-flow note no longer appears for sea flooding, discards by score say so,
-  every reason that holds a parcel is listed, the livestock-route layer is read whole if the server
-  sends shorter pages, a long straight route in OpenStreetMap is no longer missed, the dashboard counts the plots that failed, and
-  figures next to a limit get two decimals.
+| | Located, right | Located, wrong |
+|---|---|---|
+| 75 land auctions | 14 | 0 |
+| 31 portal listings that give their parcel, without photos or plans | 30 | 0 |
+| The same 31 with that citation hidden | 15 | 0 |
 
-Four faults in `--source boe`, found in two reviews and checked against the live portal:
+What is accepted without a citation and without an area that matches to the metre is the least
+certain ([docs/BENCHMARK.md](docs/BENCHMARK.md#how-sure-is-an-accepted-parcel)).
 
-- **Fixed: registry texts were cached with personal data in them.** The description now goes
-  through the redactor as soon as it is read, before the disk cache. The place-name lookups
-  (Nominatim, Overpass) used to get any run of words from it, neighbours' names included; now
-  they get only what the text introduces as a place ("paraje…", "al sitio de…"). The redactor
-  is still a heuristic, so some names may remain in the cached text. Lists cached by earlier
-  versions are not reused; delete `.cache/` to remove them.
-- **Fixed: about one rustic property in five was skipped without a word.** Land was recognised
-  by words such as "rústica" or "olivar", which many registry texts never use. The BOE's own
-  category now counts too: 176 of those 176 lots are kept, up from 144. The console says how
-  many auctions are left out and why, and warns about unread lots and about pages that fail
-  (an incomplete list is not cached).
-- **Fixed: long descriptions were lost or cut.** Fields are read from the page's table instead
-  of being guessed from its text: 14 of those 176 descriptions were lost and 8 cut, now none.
-- **Fixed: an auction could be firmly `VIABLE` on a parcel that did not match it.** With a
-  cadastral reference, the parcel was taken as the real one without comparing anything. Now
-  another municipality, or a surface more than 25 % off, makes the verdict provisional and
-  `REVISAR` at most, says
-  so with both figures, and keeps the parcel from being discarded unless it is too small by
-  both. Of the 75 development auctions with a reference, the surface does not match in 20;
-  another 17 state none, so there is nothing to compare.
+### New ways to find the parcel
 
-Three more in the location of the parcel:
-
-- **Fixed: a parcel number the agent read in a photo or plan counted as if the text cited it.**
-  It now follows the same rules as the OCR: alone it cannot get a parcel accepted. Marking a
-  wrong candidate as read, in 54 development auctions, it was accepted in 136 of 288 cases
-  with a surface more than 50 % off, now in none. The price: 16 of 27 right parcels are
-  accepted on such a reading instead of 26; the rest are left to choose by hand. A number
-  the agent says comes from the text must be in its quote.
-- **Fixed: with several parcels cited and no clear winner, the first one was taken.** The
-  location is now ambiguous, with the best three to choose from.
-- **Fixed: some surfaces were read from the middle of a number or a word** ("cuarenta ycinco
-  metros" gave 5 m²). Three of the 236 development auction texts change, none for the worse.
-
-- **Fixed: no parcel was found in eight towns of Cádiz** (Arcos, Jerez, Villamartín, Algar,
-  Bornos, Espera, Prado del Rey and San José del Valle). The Catastro lists them in a separate
-  index, with codes starting with 53.
-- **Fixed: a polygon and parcel were always looked up in the configured province.** Now the
-  province comes from the official town, then from the listing (new optional CSV column
-  `provincia`; auctions carry it), then from the village if there is only one with that name.
-  If the name exists in several provinces, the parcel is left for you to choose.
-- **Every listing with an approximate location is now looked up**, not only the ten best: the
-  evidence card and the cascade are free. It stops at 500 Catastro requests per run
+- **An area copied to the metre** (`solar_agent/exact_area.py`): the only parcel of the town with
+  the listing's area, or one for each area the text gives, if chance cannot explain the match. The
+  listing's point must not be far, unless the parcel bears the place name in the text. The part that
+  makes up 90 % of the property is enough. In the evidence card, an identical area within 1 km of a
+  portal's approximate point can now tip the balance.
+- **The bordering parcels:** when a deed cites three or more by polygon and number, the one or two
+  parcels that touch them all and have the stated area are accepted.
+- **The split among crops:** three or more crops with their area, and only one parcel of that size
+  in the town with the same proportions. Needs the bulk CAT files. One more auction is located.
+- **More clues in the evidence card:** a polygon given without its parcel, and coordinates written in
+  the listing (decimal, degrees or UTM), which count as its exact point.
+- **Every listing with an approximate location is looked up**, not only the ten best: the evidence
+  card and the cascade are free. It stops at 500 Catastro requests per run
   (`verifier.rest_requests`) and says how many listings are left.
-- **The agent stops at the first plan limit.** "You've hit your session limit" was not
-  recognised, and the agent was launched again for every remaining candidate.
-- The cascade no longer accepts a cited parcel that the evidence card finds unlikely.
-- If the Catastro does not answer, the result says so instead of "the listing has no
-  reference"; if the town could be several, it names them; and "Terreno en Colmenar" in the
-  town column is read as Colmenar.
-- **Personal data:** phones written "6.5. 3. 9.1…", lower-case NIFs and more ways of naming
-  people and companies are removed before the text reaches the agent. In 225 real texts no
-  place name was lost.
-- **The map server answers only its own page**, two verifications at once no longer lose one,
-  and its CSV may use `;`. Plots whose analysis failed are listed as "SIN ANALIZAR" instead
-  of vanishing. A server that asks for hours of waiting no longer stalls the run.
-- **Auctions:** when the Catastro has the record but not the point, the doubt and the official
-  area are kept; verifying from the map compares with the auction's area, not with the official
-  one; and the doubt is shown in `results.csv` and on the map.
-- **Fixed: "95.000" in a comma-separated CSV was read as 95 m²**, and the plot was discarded. A
-  latitude such as 36.721 is no longer taken for thousands.
-- A 20-character reference whose control letters do not match is never used, and the built area
-  of a rustic parcel is no longer taken for its land.
-- **Power grid:** with the official catalogue down, OpenStreetMap still scores but the verdict is
-  not firm, village transformers do not count as substations, and a broken answer is not "none".
-- When a village name exists in several provinces, the candidates come from the one nearest to
-  the listing's point. If the listing cites a polygon and parcel that do not exist in the town,
-  the result says so.
-- **Auctions with several lots:** each lot with land is now a plot of its own, with its value and
-  link; only the first one was read. Auctions that sell a share or a right (half undivided, bare
-  ownership) say so and never go above REVISAR.
-- **Fixed: photos given as relative paths never reached the agent**, which starts in another folder.
-- Ambiguous locations show their three candidates in order, without percentages: on development
-  auctions the first one averaged 27 % and was right 14 % of the time.
-- **Fixed: "terreno de olivar" no longer counts as the place name EL OLIVAR** unless the text gives
-  it as a place.
-- Map: the location filter is refreshed after a verification, a plot that failed shows no empty
-  criteria, the list's row buttons are always visible, and on phones the zoom is not covered and
-  `dashboard.html` puts the map above full-width cards. Notes say "by the evidence" or "by the
-  agent" instead of internal names.
-- Map: on phones the grid layers open from a button instead of covering the map; a rejected
-  proposal no longer says "high confidence"; areas read 5.832 m², not 5,832.
-- **Coordinates written in the listing** (decimal, degrees or UTM) now count in the evidence card
-  as the exact point; they were ignored there, and only decimals were read.
-- **More ways of citing a parcel are read:** "pol 23 parc 12", "polígono: 5 / parcela: 7",
-  "parcela catastral 118 del polígono 4", and portal addresses such as "Polígono 2, 47."; the
-  last ones count as a hint, not as a statement.
-- **Located by its neighbours:** when a deed gives three or more bordering parcels by polygon and
-  number, the parcel (or two parcels) that touches them all and has the stated area is accepted.
-- **A parcel the listing does not cite is no longer accepted on its place name alone:** it must
-  measure what the listing says (±10 %) or contain its exact point. A live auction of a flat, with
-  no area, had been matched to a 501 ha parcel of the same place name.
-- **Fixed: rustic auctions that give the farmhouse's cadastral reference** were discarded as urban,
-  with the built area as their size. The house's position is now used to look for the parcel.
-- If the listing cites a parcel that does not exist in the town, no other parcel is accepted in
-  its place: the candidates are left for a person to choose.
-- Two new clues in the evidence card: the polygon, when the listing gives it without the parcel
-  ("Polígono 37. Finca…"), and an area that matches the Catastro's to the square metre.
-- An area identical to the metre within 1 km of a portal's approximate point is now enough to accept
-  a parcel; on its own, without a place, it is not.
-- Parcels are now found by areas copied to the metre: the only parcel of the town with the
-  listing's area, or one parcel for each of the areas the text gives, when chance cannot explain
-  the match (`solar_agent/exact_area.py`). The listing's point can be anywhere if the parcel
-  bears the place name in the text, and the part that makes up 90 % of the property is enough.
-- **Fixed: a parcel with no crop on record outranked the right one.** That is rare in most towns,
-  so it weighed over 1,000 to 1 for some houses and tiny plots. It now counts neither way.
-- **Fixed: "7.342 m²Parcela 61" was not read as an area.** Portals drop the space between lines.
-- Parcels are also found by how they are split among crops: three or more crops with their area
-  in the text, and only one parcel of that size in the town with the same proportions. Needs the
-  bulk CAT files. In the 75 development auctions it accepts one more (14, none wrong).
-- **Fixed: the neighbour's data could pass for the property's own.** Surfaces and cadastral
-  references given as a border, and the surface of the estate it was split from, no longer count.
-  More wordings are recognised: "N: … S: …", "frente… derecha entrando…", "junto a la parcela",
-  "con acceso por la parcela", "se segrega de", "antiguo polígono… hoy…". The agent's clues obey
-  the same rule, and polygon and parcel must be in the order of the quote.
-- **More surfaces are read:** "12 500 m2", "1-36-71 ha", "1'36 ha", "dos hectáreas y media", "un
-  millón de metros cuadrados", "2 has y 3500 m2"; and in "45.678 m2 (4,56 ha)" the exact one wins.
-  In the 154 development texts, six totals become exact; no surface, reference or parcel is lost.
-- **Another town in the text** ("en el término de X", "situada en X"): the parcel is looked for in
-  both towns and stays in doubt, unless the text gives its cadastral reference. The same if the
-  listing's point falls more than 1 km outside its town. Tried on towns that were not the
-  listing's, this removes about two thirds of the parcels accepted by mistake.
+- **The right province and town.** The province comes from the official town, then from the listing
+  (new optional CSV column `provincia`; auctions carry it), then from the village if only one has
+  that name; it used to be always the configured one. **Fixed: no parcel was ever found in eight
+  towns of Cádiz** (Arcos, Jerez, Villamartín, Algar, Bornos, Espera, Prado del Rey and San José del
+  Valle), which the Catastro lists apart.
+- **More ways of writing a citation or an area are read:** "pol 7 parc 21", "polígono: 7 / parcela:
+  21", "7-21-05 ha", "7'5 ha", "tres hectáreas y media", "4 has y 2100 m2", and figures glued to the
+  next word. If the text also gives a rounded area, the exact one wins.
 - **Several parcels cited with their full reference** may add up to 25 % more or less than the
-  listing says, like a single one; and when one stands out, the others are no longer dropped.
-- A parcel cited only by polygon and number, which exist in almost every town, stays in doubt when
-  its area contradicts the listing and neither the place name, the roads nor the point fit it.
-- In a list of candidates, a house much smaller than the land for sale gives up its place.
+  listing says, like a single one. By polygon and number the margin is still 5 %.
+
+### When it stays in doubt
+
+The best three are then left for a person to choose, in order and without percentages: on
+development auctions the first one averaged 27 % and was right 14 % of the time.
+
+- **A parcel the listing does not cite** must measure what it says (±10 %). If it gives no area, the
+  parcel must contain its exact point. A place name alone is no longer enough.
+- **If the parcel it cites does not exist in the town**, no other is accepted in its place.
+- **A parcel cited only by polygon and number**, which exist in almost every town, is not accepted if
+  its area is over 50 % off and neither the place name, the roads nor the point fit it.
+- **If the text names another town**, both are searched, and only a full cadastral reference settles
+  it. The same if the listing's point falls more than 1 km outside its town. Tried on towns that were
+  not the listing's, this removes about two thirds of the parcels accepted by mistake.
+- **Fixed: with several parcels cited and no clear winner, the first one was taken.**
+- **Fixed: a number the agent read in a photo or plan counted as if the text cited it.** Alone it
+  cannot get a parcel accepted now. Marking a wrong candidate as read, it was accepted in 136 of 288
+  tests with an area more than 50 % off, now in none. The price: 16 of 27 right parcels are accepted
+  on such a reading, instead of 26.
+- **Fixed: a neighbour's area or reference, or the parent estate's, could pass for the property's.**
+  The agent's clues obey the same rule, and what it says comes from the text must be in its quote.
+- **Fixed: a common crop word passed for a place name** ("olivar" for EL OLIVAR), and a parcel with
+  no crop on record outranked the right one.
+- The cascade no longer accepts a cited parcel that the card finds unlikely, nor a reference whose
+  control letters do not match. In the list of candidates, a house much smaller than the land for
+  sale gives up its place.
+- **No answer is not "no".** If the Catastro is down, the result says so instead of "the listing has
+  no reference". **Fixed: with the gazetteer down, a village became a town with a similar name.**
+
+### Scoring and discards
+
+Each change was checked first against the calibration points
+([docs/CALIBRATION.md](docs/CALIBRATION.md#rules-reviewed-on-31-december-2026)).
+
+- **A service that is down no longer empties the `VIABLE` list.** If only irradiation or access is
+  missing and the score still reaches 70 with their worst value to be expected, the verdict stands
+  and a note says so. Simulated: 94 % of the `VIABLE` come back without PVGIS and 90 % without
+  OpenStreetMap, none of them wrong. Nor does a low score discard if the missing data could save the
+  parcel.
+- **Fixed: an exact point on urban land passed for rustic if nobody gave its class.** The Catastro is
+  now asked. Urban → `DESCARTAR`; no answer, a track, a street or an isolated building → `REVISAR` at
+  most. 52 of the 80 urban calibration points used to be `VIABLE`; now none. Of the 454 real plants,
+  4 stand on urban parcels and are discarded, and one more goes to `REVISAR`.
+- **`REVISAR` at most, where it could be `VIABLE`:** from 1 to 2 ha, which falls short of the minimum
+  power, and protected areas seen only by OpenStreetMap, which knows nearby edges and not whether
+  the point is inside.
+- **`REVISAR`, where it was discarded without firm data:** for "inside Natura 2000" according to
+  OpenStreetMap alone, for a low score with the official grid catalogue down, and for being over
+  10 km from a substation near the border, where OpenStreetMap is now asked about the other side.
+- **Fixed: the distance to a river or livestock route was measured to the centre of its box.** 167 of
+  1,148 points have one within 200 m and only 30 of them were warned. The cap a river put on the
+  access score is gone: it told nothing apart.
+- **Fixed: a broken answer passed for good news.** A reply without its list of protected areas or
+  settlements, or with elevations missing, meant "nothing here" or "flat", and was cached.
+- **With the official grid catalogue down**, OpenStreetMap still scores, but the distance is not firm
+  and village transformers do not count as substations.
+- **New notes, which do not score:** free capacity for generation (e-Distribución's monthly file),
+  livestock routes from the official inventory, and other plants within 3 km or more than 150 ha
+  (*Instrucción 1/2025*). The first analysis downloads 24 MB, once.
+
+### BOE auctions
+
+- **Fixed: about one rustic property in five was skipped without a word.** The BOE's own category now
+  counts too: 176 of 176 lots are kept, up from 144. The console says how many auctions are left out
+  and why, and warns about lots and pages that could not be read.
+- **Fixed: long descriptions were lost or cut.** They are read from the page's table: 14 of those 176
+  were lost and 8 cut, now none.
+- **Every lot with land is a plot of its own**, with its value and link; only the first was read.
+- **Fixed: an auction could be firmly `VIABLE` on a parcel that did not match it.** Another
+  municipality, or an area more than 25 % off, makes the verdict provisional and `REVISAR` at most,
+  with both figures in a note. In 20 of the 75 development auctions the area does not match, and
+  another 17 state none.
+- **A share or a right for sale** (half undivided, bare ownership) is reported and never goes above
+  `REVISAR`.
+- **Fixed: rustic land auctioned under its farmhouse's reference was discarded as urban.** The house's
+  position is now used to look for the parcel.
+- The reference field may hold two references or a polygon and parcel; they were called miscopied.
+
+### Personal data
+
+- **Fixed: registry texts were cached before being anonymised.** The redactor now runs as soon as a
+  text is read. Lists cached by earlier versions are not reused; delete `.cache/` to remove them.
+- **The redactor removes more:** phones with stray dots, lower-case ID numbers, IBANs and more ways
+  of naming people and companies. Full names were left in 9 of the 75 development auctions; now only
+  a title of nobility in one. It is still a heuristic. Bordering plots and streams are kept.
+- **Place-name services no longer get people's names.** They used to be sent any run of words; now,
+  only what the text introduces as a place, unless it may be a person.
+
+### Agent, map and reports
+
+- **Fixed: with an API key in the environment, the agent was billed to it** instead of using the
+  subscription. Paid credentials are no longer passed to it.
+- **The agent stops at the first plan limit**, instead of being launched for every candidate left.
+  Photos given as relative paths now reach it.
+- **New Localizador tab**, which explains the location verifier with one plot advertised in four ways:
+  two are accepted and two are not. The town is invented; the decisions come from the real engine, and
+  a test fails if they change (`python webapp/build_locator_demo.py` regenerates it).
+- **Every parcel is on the map and in the reports.** Those whose analysis failed used to vanish; now
+  they are grey, or "SIN ANALIZAR". Markers that overlap are spread out, with a line to their real
+  point.
+- **Fixed: two parcels with the same number were mixed up.** A CSV without an `id` column numbers its
+  rows, so the second file's parcel was dropped, or got a location verified for the first one's.
+- **Fixed: a parcel refined with the map button kept its old verdict** after a later analysis.
+- **Fixed: "95.000" in a comma-separated CSV was read as 95 m²**, and the plot was discarded.
+- **Fixed in the map:** the search and price filters changed what you typed, "Ver en mapa" failed
+  after resizing the window, a verification could be launched twice or take over another parcel's
+  panel, markers ignored the keyboard, and panels and layers covered small screens.
+- The list shows, filters and exports how reliable each location is, `dashboard.html` marks
+  provisional verdicts, and the MW in the header are those of the viable parcels only.
+- **The map server answers only its own page**, and two verifications at once no longer lose one.
+- A server that asks for hours of waiting no longer stalls the run.
+
+### Benchmark and documentation
+
+- **`solar-bench esfuerzo`** counts the wrong parcels accepted when a fact is spoiled. On development
+  auctions that do not cite their parcel: with no right parcel on the map, 0 of 56 trials; in another
+  town, 2 of 295; with another area, 2 of 205 ([docs/BENCHMARK.md](docs/BENCHMARK.md)).
 - The benchmark no longer takes a reference with wrong control letters as the right answer.
-- A parcel the listing does not cite is no longer accepted because it contains the listing's exact
-  point when its area is over 10 % off.
-- **Personal data, again:** full names were left in 9 of the 75 development auctions ("plot 7 of X",
-  "land of X's widow", "X and a track"…); now only a title of nobility in one. IBANs are removed too. Bordering
-  plots, reservoirs and streams that used to go with the names are kept. A place name that may be
-  a person is no longer sent to Nominatim or the gazetteer: 2 of 188 are held back. Auction lists
-  cached by earlier versions are not reused.
-- **Fixed: with the gazetteer down, a village became a town with a similar name** ("San José" was
-  looked up in San José del Valle). The province is now in doubt and nothing is taken for verified.
-- **Auctions:** the cadastral reference field may hold two references, "RC …" or a polygon and
-  parcel. Two references are now reported and looked up together; they were called miscopied, or only
-  the first was read. Text that is not a reference no longer blocks the search. An urban reference
-  whose town cannot be checked no longer discards the plot, and "half of the property" is read as a
-  partial sale.
-- **`solar-bench esfuerzo`** counts the wrong parcels accepted when a fact is spoiled: no right
-  parcel on the map, another town or another area. On development auctions that do not cite their
-  parcel: 0 of 56, 2 of 295 and 2 of 205 trials ([docs/BENCHMARK.md](docs/BENCHMARK.md)).
-- **Fixed: with an API key in the environment, the agent was billed to it** instead of using
-  the subscription. Paid credentials are no longer passed to it.
-
-The web map, the demo and the documentation:
-
-- **New Localizador tab.** The public demo never showed the location verifier. Now it
-  explains it with one plot advertised in four ways: two are accepted and two are not. The
-  town is invented; the decisions come from the real engine, and a test fails if they change
-  (`python webapp/build_locator_demo.py` regenerates it).
-- **Every parcel is on the map.** Those that could not be analysed were hidden from the map
-  and the list; now they are grey. Markers that share a point or overlap are spread out at
-  every zoom, with a line to their real point: with 25 listings on one town centre, 24 were
-  partly covered. Two exact parcels at the same point were drawn 660 m away from it.
-- **Fixed: two parcels with the same number were mixed up.** A CSV without an `id` column
-  numbers its rows, so `manual-1` exists in all of them. The second file's parcel was dropped,
-  and a location verified for one was applied to the other.
-- **Fixed: the filters changed what you typed.** Spaces disappeared from the search, and 0.85
-  became 850 in "€/m²".
-- **Fixed in the web map:** "Ver en mapa" failed after resizing the window from the list; a
-  verification that finished took over the panel you were reading and could be launched twice;
-  "Copiar enlace" copied but asked again; the verdict was cut off the list on laptops; the panels
-  ran off small screens; the address kept an old parcel; the markers ignored the keyboard; and
-  a property made of several parcels showed only one.
-- The header adds up the MW of the viable parcels, not of the discarded ones too. The list
-  shows and filters by how reliable the location is, and the CSV export includes it.
-- `dashboard.html` shows the parcels that could not be analysed, and marks provisional verdicts.
-- **READMEs:** the location verifier comes first, the Spanish diagram includes it, and 14
-  statements that no longer matched the code are corrected, methodology included.
+- **READMEs:** the location verifier comes first, and what no longer matched the code is corrected.
 
 ## 2.3.0 — December 2026 · criteria tested against real plants
 
@@ -369,7 +309,7 @@ The web map, the demo and the documentation:
   boundaries without punctuation («…GARCIA LOPEZ SUR, FINCA DE…»), boundaries
   split by full stops and «DON» in capitals. On the 327 stored auction texts, a
   pattern check for leftover names went from 39 flagged texts to 5, all of them
-  false alarms («SUERTE DE TIERRA DE SECANO…»); it is still a heuristic.
+  false alarms; it is still a heuristic.
 - **Search by area** (`catastro_parcelas_por_superficie`, Catastro INSPIRE WFS):
   available in the MCP server and in manual mode, **off in automatic mode**
   (`verifier.area_search`). In the development pilot it took the agent from 0 to
@@ -400,8 +340,8 @@ The web map, the demo and the documentation:
     misread, and the text's figure (sometimes a shed's) overrode the listing's;
   - polygon and parcel written in words («parcela número dos del polígono
     diecisiete»), with typos or without the word *polígono* were not read;
-  - several parcels cited together («polígono 2, parcelas 94, 150 y 151») and
-    numbers glued to the next word («parcela 54hoya») were not read; «parcela 5
+  - several parcels cited together («polígono 7, parcelas 21, 22 y 30») and
+    numbers glued to the next word («parcela 21huerta») were not read; «parcela 5
     del polígono 8 y parcela 3 del polígono 9» also gave parcel 3 of polygon 8;
   - a parcel the text does not cite could be accepted over the ones it does, if
     the portal's point fell on it;
