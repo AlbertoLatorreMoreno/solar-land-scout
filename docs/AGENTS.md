@@ -118,6 +118,12 @@ question is which pair describes the same thing.
 | building | mentions a house or warehouse, or none | has buildings, or none |
 | class | — | rustic or urban reference format |
 
+An area copied to the metre can also settle it alone
+([`exact_area.py`](../solar_agent/exact_area.py)): the only parcel of the town with that area, or
+one parcel for each area the text gives, within 2 km of each other. It counts only if fewer than
+0.01 parcels (0.001 for the parts) would match by chance, given how many have a similar size, and
+not if the listing's point is over 5 km away or its polygon is another.
+
 Portal listings can add six more, from their map point, their plans and their photos
 ([`listing_signals.py`](../solar_agent/listing_signals.py)):
 

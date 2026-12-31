@@ -294,6 +294,7 @@ def test_la_finca_que_rodean_las_vecinas_citadas(cfg, mundo):
     [
         ("Poligono 37. OLIVAR DE SECANO EN VENTA", {37}),
         ("Diseminado Poligono 45. Vendo olivar", {45}),
+        ("poligono, 7. Vendemos tres fincas", {7}),
         ("poligono 9 parce3la 138 Camino s/n", {9}),
         ("Polígono 5, parcela 7", set()),  # ya se busca por la parcela
         ("Terreno en el polígono industrial 3", set()),

@@ -100,6 +100,9 @@ Three more in the location of the parcel:
   ("Polígono 37. Finca…"), and an area that matches the Catastro's to the square metre.
 - An area identical to the metre within 1 km of a portal's approximate point is now enough to accept
   a parcel; on its own, without a place, it is not.
+- Parcels are now found by areas copied to the metre: the only parcel of the town with the
+  listing's area, or one parcel for each of the areas the text gives, when chance cannot explain
+  the match (`solar_agent/exact_area.py`).
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 

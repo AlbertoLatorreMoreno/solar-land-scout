@@ -60,6 +60,7 @@ from itertools import combinations
 from pathlib import Path
 
 from . import listing_signals as signals
+from .exact_area import same_areas
 from .geo import haversine_km
 from .geo.catastro_atom import (
     Municipality,
@@ -76,6 +77,7 @@ from .geo.ocr import printed_refs
 from .geo.plan_context import Scenes
 from .geo.plan_shape import captures, read_plans
 from .textparse import (
+    areas_from_text,
     linderos_from_text,
     neighbours_from_text,
     polygon_parcel_from_text,
@@ -196,6 +198,7 @@ class Clues:
     crops: set[str]
     built: bool
     hints: Hints = field(default_factory=Hints)
+    areas: list[float] = field(default_factory=list)  # todas las superficies del texto
     signals: signals.Signals = field(default_factory=signals.Signals)  # punto y planos
     said: set[str] = field(default_factory=set)  # palabras que el texto da como lugar
     beside: list[tuple[str, str]] = field(default_factory=list)  # (polígono, parcela) linderas
@@ -216,6 +219,7 @@ def read_clues(text: str, municipality: str = "", area_m2: float | None = None) 
         built=bool(_BUILT.search(up)),
         said=set(_SAID_PLACE.findall(up)),
         beside=neighbours_from_text(text),
+        areas=areas_from_text(text),
         signals=signals.Signals(polygons=polygons_from_text(text)),
     )
 
@@ -390,6 +394,7 @@ class Dossier:
     text_area: float | None = None
     plan_group: list[str] = field(default_factory=list)  # las que señalan juntas los planos
     enclosed: list[str] = field(default_factory=list)  # las que encierran los linderos citados
+    same_area: list[str] = field(default_factory=list)  # miden lo mismo al metro, y no por azar
     unfound: bool = False  # el texto cita polígono y parcela, y ninguna existe en el municipio
 
     @property
@@ -672,8 +677,16 @@ def shortlist(clues: Clues, muni: Municipality, anchors: dict[str, list], *,
             ranked += _pointed_at(pool, levels, counts, from_listing)
     group = signals.plan_group(muni, clues.signals, clues.area_m2, GROUP_TOLERANCE)
     inside = [] if "explicita" in direct.values() else enclosed_by(muni, clues)
+    spot = clues.signals.point if clues.signals.point_kind else None
+    same = (
+        []
+        if direct
+        else same_areas(
+            muni, clues.area_m2, clues.areas, point=spot, polygons=clues.signals.polygons, cat=cat
+        )
+    )
     seen = [ref for ref, level in clues.signals.around.items() if level != "no"]
-    chosen = list(dict.fromkeys([*direct, *(p.ref for p in ranked), *group, *inside, *seen]))
+    chosen = list(dict.fromkeys([*direct, *(p.ref for p in ranked), *group, *inside, *same, *seen]))
     kept = set(chosen)
     features = [f for f in ZONE_FEATURES + CAT_FEATURES + signals.FEATURES if f in counts]
     rest = Counter(tuple(lv.get(f) for f in features) for r, lv in levels.items() if r not in kept)
@@ -687,6 +700,7 @@ def shortlist(clues: Clues, muni: Municipality, anchors: dict[str, list], *,
         text_area=clues.area_m2,
         plan_group=group,
         enclosed=inside,
+        same_area=same,
         unfound=any(sure for *_, sure in clues.direct) and "explicita" not in direct.values(),
     )
     for ref in chosen:
@@ -823,7 +837,8 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
     ``group``: si se acepta un conjunto de parcelas, sus referencias; la mayor va
     primera en ``ranking`` y es la que sitúa la finca. ``group_from`` dice quién las
     señala: ``texto`` (las cita), ``planos`` (:func:`listing_signals.plan_group`) o
-    ``linderos`` (:func:`enclosed_by`; puede ser una sola).
+    ``linderos`` (:func:`enclosed_by`) o ``superficies`` (:func:`.exact_area.same_areas`);
+    en estas dos puede ser una sola.
 
     ``zona`` ordena, pero no basta para aceptar: el punto aproximado de un portal
     suele salir del mismo paraje que nombra el texto y sería contarlo dos veces. Sí
@@ -905,6 +920,11 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
         if sure and ranking[0]["ref"] not in dossier.enclosed:
             return out  # los linderos dicen una parcela y lo demás otra
         refs, source, sure = dossier.enclosed, "linderos", False
+    if not refs and dossier.same_area and not explicit and not dossier.unfound:
+        if sure and ranking[0]["ref"] not in dossier.same_area:
+            return out  # la superficie dice una parcela y lo demás otra
+        if not sure or len(dossier.same_area) > 1:
+            refs, source, sure = dossier.same_area, "superficies", False
     if sure:
         out["status"] = "aceptada"
     elif refs:

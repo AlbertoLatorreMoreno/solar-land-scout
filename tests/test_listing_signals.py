@@ -209,8 +209,8 @@ def test_punto_y_forma_juntos_bastan(cfg, mundo, monkeypatch, tmp_path, con_cat)
 
 
 def test_un_punto_equivocado_no_basta(cfg, mundo):
-    """El punto cae en otra finca, de superficie muy distinta: queda para revisar a mano."""
-    res = _locate(cfg, area_m2=7950, point=_at(945, 920), point_kind="exacto")
+    """El punto cae en otra finca, de superficie muy distinta: a mano, si la superficie no es idéntica."""
+    res = _locate(cfg, area_m2=7960, point=_at(945, 920), point_kind="exacto")
     assert res["status"] == "ambigua"
 
 

@@ -465,11 +465,21 @@ def polygon_parcel_from_text(text: str) -> list[tuple[str, str, bool]]:
     return _cites(_without_borders(text or ""))
 
 
+def areas_from_text(text: str, least: float = 2000.0) -> list[float]:
+    """Todas las superficies en m² o hectáreas del texto, sin repetir y sin sumarlas."""
+    found = []
+    for m in _QTY_RE.finditer(_deaccent(" ".join((text or "").split()))):
+        value = _num(m["n"])
+        if value and value * _FACTOR[_unit_kind(m["u"])] >= least:
+            found.append(round(value * _FACTOR[_unit_kind(m["u"])], 2))
+    return list(dict.fromkeys(found))
+
+
 def polygons_from_text(text: str) -> set[int]:
     """Los polígonos que da el texto cuando no dice la parcela («Polígono 37. Finca…»)."""
     if polygon_parcel_from_text(text):
         return set()
-    found = re.findall(rf"{_POL_RE}\s*{_NUM_RE}", _without_borders(text or ""))
+    found = re.findall(rf"{_POL_RE}[\s,]*{_NUM_RE}", _without_borders(text or ""))
     return {int(n) for x in found if (n := _num(x)) and 0 < n < 1000}
 
 
