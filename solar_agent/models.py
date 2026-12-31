@@ -56,6 +56,8 @@ POINT_INDEPENDENT = {"Superficie"}
 VERDICT_ORDER = {"VIABLE": 0, "REVISAR": 1, "DESCARTAR": 2}
 # La que ha fallado al analizarse: no es un veredicto, va al final y sin nota.
 NOT_ANALYZED = "SIN ANALIZAR"
+# Así empieza la duda de una subasta que no vende la finca entera: verificarla no la quita.
+PARTIAL_SALE = "solo se vende"
 
 
 def rank_key(result) -> tuple:

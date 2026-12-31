@@ -58,7 +58,7 @@ from .geo.municipios import (
     trozos_municipio,
 )
 from .geo.nomenclator import nearest_home, settlement_municipalities
-from .models import PRECISION_EXACT, Parcel, ViabilityResult, from_source_label
+from .models import PARTIAL_SALE, PRECISION_EXACT, Parcel, ViabilityResult, from_source_label
 from .pii import redact
 from .scoring import evaluate_parcel, select_candidates
 from .textparse import polygon_parcel_from_text, refs_from_text, surface_m2_from_text
@@ -686,7 +686,8 @@ def verify_result(
         point_kind="",  # lat/lon ya no son el punto del anuncio, sino la parcela
         ref_catastral=val["ref"],
         catastro_class=val.get("cls", ""),
-        doubt="",  # se acaba de comprobar la parcela, y su superficie, abajo
+        # La parcela se acaba de comprobar, y su superficie, abajo; lo que se vende, no.
+        doubt=p.doubt.split(". Además, ")[0] if p.doubt.startswith(PARTIAL_SALE) else "",
         listed_m2=p.size_m2 or 0.0,
     )
     r2 = evaluate_parcel(p2, cfg)

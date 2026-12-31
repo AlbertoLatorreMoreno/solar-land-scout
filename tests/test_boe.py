@@ -182,7 +182,51 @@ def test_no_se_pierden_fincas_rusticas_y_se_dice_cuantas_se_omiten(cfg, portal, 
     assert "3 subastas de inmuebles" in caplog.text and "1 que no lo parecen" in caplog.text
 
 
-def test_avisa_del_tope_y_de_los_lotes_que_no_se_miran(cfg, portal, caplog):
+def test_cada_lote_de_suelo_es_un_terreno_con_su_valor(cfg, portal):
+    price = "<p>Valor Subasta 6.596,90 €</p>"
+    fake = portal({"SUB-1": ("Varios", goods(("Vivienda", "Piso")))}, rustic=["SUB-1"])
+    lots = {
+        "1": goods(("Vivienda", "Piso")),
+        "2": price + goods((RUSTIC, "Mitad indivisa de olivar de 3 ha")),
+        "3": price + goods((RUSTIC, "Olivar de 4 ha")),
+    }
+    one = fake.get
+
+    def get(url, params=None, timeout=None):
+        if "idLote=" in url:
+            html = lots[url.rsplit("=", 1)[1]]
+        elif "ver=1" in url:
+            html = "<p>Lotes</p><p>3</p><p>Forma adjudicación Separada</p>"
+        else:
+            return one(url, params, timeout)
+        return SimpleNamespace(text=html, raise_for_status=lambda: None)
+
+    fake.get = get
+    rows = boe.fetch_auctions(cfg, "malaga", max_details=1)
+    assert [r["id"] for r in rows] == ["boe-SUB-1-lote-2", "boe-SUB-1-lote-3"]
+    assert [r["price_eur"] for r in rows] == [6596, 6596] and rows[0]["url"].endswith("idLote=2")
+    assert "solo se vende una parte: mitad indivisa" in rows[0]["title"]
+    assert rows[1]["parcial"] == ""
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ("50 % del pleno dominio de olivar", "el 50 %"),
+        ("SOCIEDADES CITADAS.17,36% DEL PLENO DOMINIO", "el 17,36 %"),
+        ("Una tercera parte indivisa de la finca", "parte indivisa"),
+        ("Nuda propiedad de una suerte de tierra", "nuda propiedad"),
+        ("100 % del pleno dominio de olivar", ""),
+        ("Olivar que ocupa el 30 % de la finca", ""),
+        ("Finca con una mitad indivisa del pozo", ""),
+    ],
+)
+def test_lo_que_no_vende_la_finca_entera(text, said):
+    found = boe.partial_right(text)
+    assert said in found and bool(found) == bool(said)
+
+
+def test_avisa_del_tope(cfg, portal, caplog):
     portal(
         {
             "SUB-1": ("SUBASTA SUB-1 (9 lotes)", goods((RUSTIC, "Olivar de 3 ha"))),
@@ -194,8 +238,6 @@ def test_avisa_del_tope_y_de_los_lotes_que_no_se_miran(cfg, portal, caplog):
     )
     rows = boe.fetch_auctions(cfg, "malaga", max_details=2)
     assert [r["id"] for r in rows] == ["boe-SUB-1", "boe-SUB-3"]
-    assert "SUB-1 tiene 9 lotes y solo se evalúa uno" in caplog.text
-    assert "SUB-2 tiene una finca rústica en otro lote" in caplog.text
     assert "quedan 1 subastas sin mirar" in caplog.text
 
 

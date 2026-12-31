@@ -226,6 +226,7 @@ def _parcel_from_prop(prop: dict, extras: dict) -> Parcel:
         plans=extras["plans"],
         point_kind=extras["point_kind"],
         coord_precision=PRECISION_APPROX,
+        doubt=prop.get("doubt", ""),
     )
 
 

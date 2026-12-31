@@ -24,9 +24,15 @@ from ..geo import get_session
 from ..geo.cache import get_json, put_json
 from ..geo.geocode import geocode
 from ..geo.geolocate import normalize_ref, wrong_control
-from ..models import PRECISION_APPROX, PRECISION_EXACT, Parcel
+from ..models import PARTIAL_SALE, PRECISION_APPROX, PRECISION_EXACT, Parcel
 from ..pii import redact
-from ..textparse import surface_m2_from_text, toponyms_from_text
+from ..textparse import (
+    _WORDS_RE,
+    _deaccent,
+    surface_m2_from_text,
+    toponyms_from_text,
+    words_to_number,
+)
 from ..verification import validate_location
 
 log = logging.getLogger(__name__)
@@ -62,8 +68,55 @@ _BUILT_RE = re.compile(
     re.I,
 )
 _RUSTIC_RE = re.compile(r"\br[úu]stic", re.I)
-# «SUBASTA SUB-JA-2026-000001 (9 lotes)» en los resultados del buscador.
-_LOTS_RE = re.compile(r"\((\d+) lotes\)", re.I)
+# «Lotes 9» en la información general («Sin lotes» si no los tiene).
+_LOTS_RE = re.compile(r"\bLotes\s+(\d{1,3})\b(?=\s+[A-ZÁÉÍÓÚ])")
+MAX_LOTS = 30  # una ficha por lote, con su pausa
+
+# Se vende una parte de la finca o un derecho sobre ella (texto sin tildes y en minúsculas).
+_OWN = r"(?:pleno\s+dominio|dominio(?!\s+public)|nuda\s+propiedad|usufructo|propiedad)"
+_ORDINAL = r"(?:tercio|(?:tercer|cuart|quint|sext|septim|octav|noven|decim)as?\s+partes?)"
+_PERCENT = (  # «50 %», «cincuenta (50) por ciento»
+    rf"(?<![\d,])(?<!\d\.)(\d{{1,3}}(?:[.,]\d+)?|\b(?:{_WORDS_RE}))\s*(?:\([^)]{{0,40}}\)\s*)?"
+    r"(?:enteros\s+)?(?:%|por\s+(?:cien(?:to)?|100)\b)"
+)
+_FRACTION = r"(?<![\d/.,])(\d{1,3}\s*/\s*\d{1,4})(?![\d/])"
+# «50 % (…) del pleno dominio», «1/3 partes indivisas».
+_THEN_OWN = (
+    r"[\s)]*(?:\([^)]{0,40}\)\s*)?(?:partes?\s+)?"
+    r"(?:(?:con\s+caracter\s+)?(?:privativ[oa]|ganancial(?:es)?)\s+)?"
+    rf"(?:(?:de|del|en)\s+)?(?:(?:la|el)\s+)?(?:{_OWN}|(?:pro[\s-]*)?indivis)"
+)
+# «50 % de finca…». Con artículo («el 30 % de la finca») puede ser lo que ocupa el olivar.
+_THEN_FINCA = r"[\s)]*(?:de:?\s*)?(?:finca|parcela)\b"
+# Una cuota que abre la descripción es lo que se vende.
+_AT_START = r"^[\s.:-]*(?:descripcion[\s.:-]*)?(?:el\s+)?"
+# «pleno dominio: 50 %», «una participación del 25 %» (la «cuota de participación» es otra cosa).
+_OWN_THEN = (
+    rf"\b(?:{_OWN}|titularidad|(?<!cuota de )participacion)\s*[:(-]?\s*"
+    r"(?:(?:de|del|al|en)\s+)?(?:(?:el|un)\s+)?"
+)
+# «por mitad y proindiviso» dice cómo la tienen los dueños, no que se venda la mitad.
+_INDIVISA = (
+    rf"(?<!\bpor )\b(?:mitad|{_ORDINAL}|partes?|cuotas?|participacion(?:es)?|porcion)\s+"
+    r"(?:(?:parte|intelectual|y|en)\s+){0,2}(?:pro[\s-]*)?indivis[ao]s?\b|\bindivisa\s+mitad\b"
+)
+_HALF_OF = (
+    rf"(?<!\bpor )\b(?:mitad|{_ORDINAL})\s+(?:(?:de|del)\s+)?(?:(?:la|su)\s+)?{_OWN}"
+    rf"|\b{_OWN}\s+de\s+(?:una|la)\s+(?:mitad|{_ORDINAL})"
+)
+# La parte es de un anejo (el pozo, el camino), no de la finca.
+_ANNEX_RE = re.compile(
+    r"[\s,)]*(?:\(?(?:de\s+)?(?:un[ao]?\s+)?(?:[\d.,]+\s*(?:%|por\s+ciento)|\d+\s*/\s*\d+)\)?\s*)?"
+    r"(?:partes?\s+)?(?:del|de|en|sobre)\s+(?:(?:el|la|los|las|un|una)\s+)?"
+    r"(?:pozo|sondeo|alberca|balsa|camino|carril|era\b|aguas?\b|manantial|fuente|caudal|"
+    r"elementos?\s+comunes|zonas?\s+comunes|transformador)"
+)
+# «usufructo», salvo extinguido o ya unido a la nuda propiedad.
+_RIGHT_RE = re.compile(r"\b(?:nuda\s+propiedad|usufructo)\b")
+_NO_RIGHT_RE = re.compile(
+    r"(?:(?:extinci|extinguid|consolida|cancela)\w*\s+(?:(?:de|del)\s+)?(?:el\s+)?"
+    r"|libre\s+de\s+|usufructo\s+(?:con|y)\s+la\s+)$"
+)
 
 
 # ── Parseo (funciones puras, testeables sin red) ────────────────────
@@ -202,8 +255,54 @@ def parse_detail(html: str) -> dict:
         "localidad": lot_field(fields, "Localidad").title(),
         "ref_catastral": ref.group() if ref else "",
         "descripcion": redact(raw),
+        "parcial": partial_right(raw),
         "size_m2": int(size) if size else None,
     }
+
+
+def _shares(text: str):
+    """Las partes de la finca que nombra el texto, de la más precisa a la menos."""
+
+    def found(pattern: str):
+        return (m for m in re.finditer(pattern, text) if not _ANNEX_RE.match(text, m.end()))
+
+    percents = (_PERCENT + _THEN_OWN, _OWN_THEN + _PERCENT, _PERCENT + _THEN_FINCA)
+    for pattern in (*percents, _AT_START + _PERCENT):
+        for m in found(pattern):
+            raw = m[1]
+            if raw[0].isdigit():
+                value = float(raw.replace(",", "."))
+            else:
+                value = words_to_number(re.sub(r"^una?\s+", "", raw))
+            if value and value < 100:
+                yield f"el {value:g} %".replace(".", ",")
+    for pattern in (_FRACTION + _THEN_OWN, _OWN_THEN + _FRACTION, _AT_START + _FRACTION):
+        for m in found(pattern):
+            num, den = (int(x) for x in m[1].split("/"))
+            if 0 < num < den:
+                yield f"{num}/{den}"
+    for m in found(_INDIVISA):
+        yield "mitad indivisa" if "mitad" in m[0] else "parte indivisa"
+    for m in found(_HALF_OF):
+        yield "la mitad" if "mitad" in m[0] else "una parte"
+
+
+def partial_right(text: str) -> str:
+    """Aviso de que no se vende la finca entera, con palabras nuestras; '' si no lo dice.
+
+    No copia la frase de la ficha, que suele llevar el nombre del dueño.
+    """
+    t = " ".join(_deaccent(text or "").replace("\u2044", "/").split())  # «½»
+    share = next(_shares(t), "")
+    rights = [
+        " ".join(m[0].split())
+        for m in _RIGHT_RE.finditer(t)
+        if not _NO_RIGHT_RE.search(t, max(0, m.start() - 40), m.start())
+    ]
+    found = [share] * bool(share) + list(dict.fromkeys(rights))
+    if not found:
+        return ""
+    return f"{PARTIAL_SALE} {'una parte' if share else 'un derecho'}: {' y '.join(found)}"
 
 
 def place_names(description: str) -> list[str]:
@@ -242,6 +341,43 @@ def _search(session, base: str, province_code: str, subtype: str = "") -> list[t
     return parse_search(_get(session, base + "subastas_ava.php", params))
 
 
+def _read_lots(session, url: str, general: str) -> list[tuple[int, int | None, dict]]:
+    """``[(nº de lote o 0, valor, datos del bien)]`` de una subasta.
+
+    Cada lote se subasta aparte y tiene su ficha, con su valor. La de bienes, sin decir
+    lote, solo enseña el primero.
+    """
+    lots = _LOTS_RE.search(_plain(general))
+    total = int(lots[1]) if lots else 0
+    if total < 2:
+        return [(0, parse_value(general), parse_detail(_get(session, url + "&ver=3")))]
+    if total > MAX_LOTS:
+        log.warning("BOE: solo se miran %d de los %d lotes de %s", MAX_LOTS, total, url)
+    out = []
+    for n in range(1, min(total, MAX_LOTS) + 1):
+        page = _get(session, f"{url}&ver=3&idLote={n}")
+        out.append((n, parse_value(page), parse_detail(page)))
+    return out
+
+
+def _row(ref: str, url: str, province: str, lot: int, value: int | None, det: dict) -> dict:
+    loc = det["localidad"]
+    title = f"Subasta de terreno en {loc or province} ({ref})"
+    extras = [f"lote {lot}" if lot else "", det["parcial"]]
+    return {
+        "id": f"boe-{ref}-lote-{lot}" if lot else f"boe-{ref}",
+        "title": " · ".join([title, *filter(None, extras)]),
+        "size_m2": det["size_m2"],
+        "price_eur": value,
+        "municipality": loc,
+        "url": f"{url}&ver=3&idLote={lot}" if lot else url,
+        "descripcion": det["descripcion"],
+        "ref_catastral": det["ref_catastral"],
+        "parcial": det["parcial"],
+        "source": "subastas-boe",
+    }
+
+
 def fetch_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) -> list[dict]:
     """Subastas de suelo en curso en una provincia andaluza (cacheado 1 día).
 
@@ -257,7 +393,7 @@ def fetch_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) -
         raise ValueError(f"Provincia desconocida: {province!r}. Opciones: {', '.join(PROVINCES)}")
     code, name = PROVINCES[province]
     # v2: descripción anonimizada. La v1 la guardaba tal cual: no se reutiliza.
-    key = f"boe_subastas:v2:{province}:{max_details}"
+    key = f"boe_subastas:v3:{province}:{max_details}"
     cached = get_json(cfg, key, ttl_days=1)
     if cached:  # una lista vacía no se da por buena
         return cached
@@ -281,9 +417,9 @@ def fetch_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) -
     )
 
     out: list[dict] = []
-    failed = 0
+    failed = entered = 0
     for n, ref in enumerate(picks):
-        if len(out) >= max_details:
+        if entered >= max_details:
             log.warning(
                 "BOE: quedan %d subastas sin mirar por el tope de %d (--max-subastas)",
                 len(picks) - n,
@@ -293,39 +429,22 @@ def fetch_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) -
         url = f"{base}detalleSubasta.php?idSub={ref}"
         try:
             # ver=1: información general (valor); ver=3: bienes (todo lo demás)
-            value = parse_value(_get(session, url + "&ver=1"))
-            det = parse_detail(_get(session, url + "&ver=3"))
+            general = _get(session, url + "&ver=1")
+            pages = _read_lots(session, url, general)
         except Exception as e:  # noqa: BLE001
             log.warning("BOE: no se pudo leer la ficha %s (%s)", ref, e)
             failed += 1
             continue
-        if not det:
+        if not all(det for _, _, det in pages):
             log.warning("BOE: la ficha %s no trae la tabla de bienes; se omite: %s", ref, url)
             failed += 1
             continue
-        if ref in rustic and not det["rustica"]:
-            # La finca rústica va en otro lote y la ficha solo enseña el primero.
-            log.warning("BOE: %s tiene una finca rústica en otro lote; mírala en %s", ref, url)
-        if det["tipo"] != "terreno":
+        land = [page for page in pages if page[2]["tipo"] == "terreno"]
+        if not land:
             log.info("BOE: la ficha de %s no describe suelo; se omite", ref)
             continue
-        lots = _LOTS_RE.search(everything[ref])
-        if lots:
-            log.warning("BOE: %s tiene %s lotes y solo se evalúa uno: %s", ref, lots.group(1), url)
-        loc = det["localidad"]
-        out.append(
-            {
-                "id": f"boe-{ref}",
-                "title": f"Subasta de terreno en {loc or name} ({ref})",
-                "size_m2": det["size_m2"],
-                "price_eur": value,
-                "municipality": loc,
-                "url": url,
-                "descripcion": det["descripcion"],
-                "ref_catastral": det["ref_catastral"],
-                "source": "subastas-boe",
-            }
-        )
+        entered += 1
+        out += [_row(ref, url, name, *page) for page in land]
     if out and not failed:
         put_json(cfg, key, out)
     return out
@@ -406,7 +525,7 @@ def load_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) ->
         if lat is None:
             lat, lon, level = geocode(
                 cfg,
-                row["title"],
+                row["title"].split(" · ")[0],  # los avisos no son parajes
                 row["municipality"],
                 province=name,
                 places=place_names(row["descripcion"]),
@@ -417,6 +536,8 @@ def load_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) ->
                 )
                 continue
             log.debug("%s geocodificada a nivel %s", row["id"], level)
+        if row.get("parcial"):  # delante: verificar la parcela no quita esta duda
+            doubt = ". Además, ".join(filter(None, [row["parcial"], doubt]))
         parcels.append(
             Parcel(
                 id=row["id"],

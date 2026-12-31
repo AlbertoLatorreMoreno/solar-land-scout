@@ -72,6 +72,9 @@ Three more in the location of the parcel:
 - When a village name exists in several provinces, the candidates come from the one nearest to
   the listing's point. If the listing cites a polygon and parcel that do not exist in the town,
   the result says so.
+- **Auctions with several lots:** each lot with land is now a plot of its own, with its value and
+  link; only the first one was read. Auctions that sell a share or a right (half undivided, bare
+  ownership) say so and never go above REVISAR.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 
