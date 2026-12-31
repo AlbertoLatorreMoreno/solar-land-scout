@@ -170,6 +170,7 @@ def _download_ways(cfg: dict) -> list[list]:
     log.info("Descargando las vías pecuarias de la Junta (24 MB, solo la primera vez)…")
     url = cfg["apis"].get("natura_junta_wfs", DEFAULT_JUNTA_WFS)
     features: list[dict] = []
+    full = 0  # lo que trae una página llena: el servicio puede dar menos de lo que se le pide
     while True:
         params = {
             "service": "WFS",
@@ -182,8 +183,11 @@ def _download_ways(cfg: dict) -> list[list]:
             "startIndex": len(features),
         }
         page = http_get(url, params, cfg, timeout=_TIMEOUT_S).json()["features"]
+        if page and page[0] in features[:1]:
+            raise ValueError("el servicio repite la primera página")
         features += page
-        if len(page) < _WAYS_PAGE:
+        full = full or len(page)
+        if len(page) < full or not page:
             return parse_ways(features)
 
 

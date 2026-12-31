@@ -33,6 +33,8 @@ def get_slope(lat: float, lon: float, cfg: dict, step_m: float = 150.0) -> dict:
     try:
         r = http_get(cfg["apis"]["elevation_base"], {"latitude": lats, "longitude": lons}, cfg)
         elevs = r.json()["elevation"]
+        if not all(math.isfinite(e) for e in elevs):  # NaN en un punto daría pendiente 0
+            raise ValueError("faltan elevaciones")
         center_elev = elevs[4]
         max_slope = 0.0
         for i, (plat, plon) in enumerate(pts):

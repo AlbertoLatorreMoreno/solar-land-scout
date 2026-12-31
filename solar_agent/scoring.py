@@ -11,7 +11,7 @@ import logging
 from dataclasses import replace
 
 from .geo.catastro_clase import land_class
-from .geo.context import get_context
+from .geo.context import VIAS_RADIUS_M, get_context
 from .geo.entorno import capacity_note, nearest_plant, nearest_way
 from .geo.flood import get_flood
 from .geo.grid import OSM_RADIUS_KM, get_grid
@@ -176,7 +176,7 @@ def grid_criterion(res: dict, cfg: dict) -> CriterionScore:
     th = cfg["thresholds"]["grid"]
     outside = res.get("outside_andalusia", False)
     meta = {"outside_andalusia": True, "not_firm": True} if outside else {}
-    no_catalogue = "fuera de Andalucía o en su límite, sin catálogo oficial completo"
+    no_catalogue = "fuera de Andalucía o cerca de su límite, sin catálogo oficial completo"
     ask = "pregunta a la distribuidora por un punto de conexión antes de avanzar."
     if not res.get("ok"):
         why = f"No disponible ({res.get('error', '')[:40]})"
@@ -269,7 +269,7 @@ def score_protected(parcel: Parcel, cfg: dict, prot: dict) -> CriterionScore:
     code = prot.get("code", "")
     ptype = prot.get("type", "")
     label = name + (f" [{code}]" if code else "")
-    if prot.get("inside"):
+    if prot.get("inside") and source != OSM_SOURCE:  # OSM solo ve que hay un borde cerca
         detail = f"⛔ DENTRO de Red Natura: {label} — {ptype}"
         return CriterionScore(
             "Espacios protegidos",
@@ -290,7 +290,7 @@ def score_protected(parcel: Parcel, cfg: dict, prot: dict) -> CriterionScore:
             None,
             "",
             detail,
-            needs_review=source == OSM_SOURCE,  # ve un borde cerca, no de qué lado se está
+            needs_review=source == OSM_SOURCE,
             source=source,
             meta={
                 "name": name,
@@ -509,7 +509,9 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
         via = f"Vía pecuaria {way['name']} a ~{way['m']} m (inventario oficial, trazado aproximado)"
     elif way is None and context.get("ok") and context.get("via_m") is not None:
         nm = f" «{context['via_name']}»" if context.get("via_name") else ""
-        via = f"Posible vía pecuaria{nm} a ~{context['via_m']} m (OSM)"
+        near = context["via_m"] < VIAS_RADIUS_M
+        how_far = f"~{context['via_m']} m" if near else f"menos de {VIAS_RADIUS_M} m"
+        via = f"Posible vía pecuaria{nm} a {how_far} (OSM)"
     if via:
         result.notes.append(f"{via}: dominio público con servidumbre de paso — confirmar en REVPA.")
 

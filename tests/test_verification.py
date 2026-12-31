@@ -94,7 +94,7 @@ def test_cascada_verifica_y_recalifica_en_la_parcela_real(cfg, fake_geo, catastr
     v = r2.verification
     assert v["status"] == "verificada" and v["method"] == "cascada"
     assert v["previous"]["verdict"] == "REVISAR" and v["moved_km"] > 0
-    assert r2.notes[0].startswith("📍 Ubicación verificada por cascada")
+    assert r2.notes[0].startswith("📍 Ubicación verificada por la cita del anuncio")
 
 
 def test_parcela_verificada_urbana_se_descarta(cfg, fake_geo, catastro, monkeypatch):
@@ -251,7 +251,8 @@ def test_propuesta_rechazada_conserva_las_candidatas(cfg, fake_geo, catastro, fi
     v = r2.verification
     assert v["status"] == "ambigua" and r2.provisional and "no existe" in v["reasons"][0]
     assert [c["ref"] for c in v["candidates"]] == [x["ref"] for x in rows]
-    assert "no pasa la validación" in r2.notes[-1] and "14021A00500101" in r2.notes[-1]
+    assert "La parcela propuesta por el agente (RC 14021A09999999) no pasa" in r2.notes[-1]
+    assert "14021A00500101" in r2.notes[-1]
 
 
 def test_elegida_a_mano_se_comprueba_y_recalifica(cfg, fake_geo, catastro, ficha):
@@ -265,6 +266,7 @@ def test_elegida_a_mano_se_comprueba_y_recalifica(cfg, fake_geo, catastro, ficha
         evaluate_parcel(_parcel(municipality="Cabra"), cfg), cfg, chosen_ref=FakeCatastro.REF
     )
     assert bad.verification["status"] == "rechazada"
+    assert "La parcela elegida a mano (RC" in bad.notes[-1]
 
 
 def test_la_ficha_prueba_fuera_de_la_provincia_configurada(cfg, fake_geo, catastro, ficha):
@@ -419,6 +421,7 @@ def test_sin_cifra_tampoco_descarta_una_nota_baja_por_tamano(cfg, fake_geo, cata
     r2 = _verified(cfg, size_m2=None)
     assert r2.overall_score < cfg["verdict"]["review_min_score"]
     assert r2.verdict == "REVISAR" and r2.provisional and _surface_note(r2)
+    assert not any("por debajo del mínimo" in n for n in r2.notes)
 
 
 def test_sin_cifra_lo_que_descarta_otro_criterio_sigue_descartado_sin_firmeza(

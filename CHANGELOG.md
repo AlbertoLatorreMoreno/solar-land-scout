@@ -28,11 +28,20 @@ points ([docs/CALIBRATION.md](docs/CALIBRATION.md#rules-reviewed-on-31-december-
   power lines down), or with only OpenStreetMap for protected areas. It is now `REVISAR`.
 - **Fixed: a parcel refined with the map button kept its old verdict** after a later analysis
   of the same plot. If the button had chosen another plot, that one stays and a note says so.
+- **Fixed: near the border, a plot was discarded for being over 10 km from a substation** without
+  looking at the other side. OpenStreetMap is now asked when the border is nearer than the
+  official substation; if it knows a closer one, or does not answer, the distance is not firm.
+- **Fixed: OpenStreetMap alone could discard for "inside Natura 2000"**, from the centre of a
+  protected area's box. It is now `REVISAR`.
+- **Fixed: a broken answer passed for good news.** A reply without its list of protected areas,
+  settlements or land covers, or with elevations missing, meant "nothing here" or "flat" and was
+  cached. The Junta's layer, chosen by hand, no longer says "clean" outside Andalusia.
 - **New notes, which do not score:** free capacity for generation (e-Distribución's monthly
   file), livestock routes from the official inventory, and other plants within 3 km or more
   than 150 ha (*Instrucción 1/2025*). The first analysis downloads 24 MB, once.
 - The preferential-flow note no longer appears for sea flooding, discards by score say so,
-  every reason that holds a parcel is listed, the dashboard counts the plots that failed, and
+  every reason that holds a parcel is listed, the livestock-route layer is read whole if the server
+  sends shorter pages, a long straight route in OpenStreetMap is no longer missed, the dashboard counts the plots that failed, and
   figures next to a limit get two decimals.
 
 Four faults in `--source boe`, found in two reviews and checked against the live portal:
@@ -113,6 +122,10 @@ Three more in the location of the parcel:
   auctions the first one averaged 27 % and was right 14 % of the time.
 - **Fixed: "terreno de olivar" no longer counts as the place name EL OLIVAR** unless the text gives
   it as a place.
+- Map: the location filter is refreshed after a verification, a plot that failed shows no empty
+  criteria, the list's row buttons are always visible, and on phones the zoom is not covered and
+  `dashboard.html` puts the map above full-width cards. Notes say "by the evidence" or "by the
+  agent" instead of internal names.
 - Map: on phones the grid layers open from a button instead of covering the map; a rejected
   proposal no longer says "high confidence"; areas read 5.832 m², not 5,832.
 - **Coordinates written in the listing** (decimal, degrees or UTM) now count in the evidence card

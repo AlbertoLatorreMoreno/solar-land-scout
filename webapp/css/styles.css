@@ -385,6 +385,12 @@ select:focus, .num-field input:focus { border-color: var(--accent); box-shadow: 
 .props-table tbody tr { cursor: pointer; transition: background .12s; }
 .props-table tbody tr:hover { background: #f6f9ff; }
 .props-table tbody tr:last-child td { border-bottom: 0; }
+@media (max-width: 1500px) { .props-table th, .props-table td { padding-inline: 6px; } }
+@media (min-width: 601px) { /* si aun así no cabe, los botones de la fila no se pierden */
+  .props-table th:last-child, .props-table td:last-child { position: sticky; right: 0; }
+  .props-table td:last-child { background: var(--surface); }
+  .props-table tbody tr:hover td:last-child { background: #f6f9ff; }
+}
 
 .score-pill {
   display: inline-grid; place-items: center;
@@ -695,7 +701,7 @@ select:focus, .num-field input:focus { border-color: var(--accent); box-shadow: 
   .footer { padding: 7px 14px; gap: 2px 14px; font-size: 11px; }
   .footer details:not([open]) summary { color: var(--accent); cursor: pointer; }
   .footer details:not([open]) summary::after { content: " ▸"; }
-  .map-actions { bottom: 48px; } /* libre la atribución, que aquí ocupa dos líneas */
+  .map-actions { bottom: 48px; right: 60px; flex-wrap: wrap; } /* libres el zoom y la atribución, de dos líneas */
   .leaflet-bottom.leaflet-right { max-width: 100%; }
   .list-wrap { padding: 12px 12px 30px; }
   #btn-toolbar { display: block; }
@@ -709,6 +715,8 @@ select:focus, .num-field input:focus { border-color: var(--accent); box-shadow: 
   .stat b { font-size: 14px; }
   .stat span { font-size: 9px; }
 }
+
+@media (max-width: 350px) { .map-actions { left: 10px; gap: 6px; } .map-actions .chip-btn { padding: 8px 9px; } }
 
 /* ───────── Mapa base atenuado (IGN) y aviso de demo ───────── */
 .basemap-muted { filter: grayscale(1) brightness(1.08) contrast(0.85); }

@@ -509,3 +509,15 @@ def test_precarga_reintenta_y_abandona_lotes_rotos(cfg, monkeypatch):
     )
     assert len(calls) == 3
     assert res == {"needed": 1, "points": 0, "failed_batches": 3, "dropped_points": 1}
+
+
+def test_corine_sin_la_lista_de_poligonos_no_es_fuera_de_cobertura(cfg, monkeypatch):
+    replies = [{"status": "error"}, {"features": [{"attributes": {"Code_18": "211"}}]}]
+
+    class Reply:
+        def json(self):
+            return replies.pop(0)
+
+    monkeypatch.setattr(landcover, "http_get", lambda *a: Reply())
+    assert not landcover.get_land_cover(37.0, -5.0, cfg)["ok"]
+    assert landcover.get_land_cover(37.0, -5.0, cfg)["code"] == "211"  # no quedó guardado

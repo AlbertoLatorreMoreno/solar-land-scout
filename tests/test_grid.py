@@ -235,3 +235,36 @@ def test_fuera_de_andalucia_sin_dato_no_es_viable_ni_admitiendo_huecos(cfg, engi
     res, c = engine(38.42, -6.42)
     assert res.overall_score >= 60 and res.verdict == "REVISAR" and c.needs_review
     assert any("catálogo oficial" in n for n in res.notes)
+
+
+# ── Cerca de la frontera, dentro de Andalucía ───────────────────
+
+# Al norte de Aracena: dentro del contorno, a unos 7 km de él y a más de 200 de la oficial.
+NEAR_BORDER = (37.95, -6.60)
+
+
+@pytest.mark.parametrize(
+    ("km", "firm", "value"),
+    [
+        ([3.0], False, 3.0),  # al otro lado hay una más cerca
+        ([12.0], False, 12.0),  # y aunque también pase de 10 km
+        (None, False, None),  # OSM no contesta: no se sabe
+        ([], True, None),  # OSM tampoco ve ninguna: el dato oficial vale
+    ],
+)
+def test_cerca_de_la_frontera_se_mira_al_otro_lado(engine, osm, km, firm, value):
+    osm["km"] = km
+    res, c = engine(*NEAR_BORDER)
+    official = round(grid.haversine_km(*NEAR_BORDER, 36.8, -4.5), 1)
+    assert c.value == (value or official)
+    assert (c.hard_fail, c.needs_review) == (firm, not firm)
+    assert res.verdict == ("DESCARTAR" if firm else "REVISAR")
+
+
+def test_lejos_de_la_frontera_no_se_pregunta_a_osm(cfg, layers, monkeypatch):
+    monkeypatch.setattr(grid, "overpass_query", lambda *a: pytest.fail("ha usado Overpass"))
+    assert _score(cfg, 8).hard_fail
+    lat, lon = NEAR_BORDER  # ni junto a ella si la oficial está a menos de 10 km
+    near = {"ok": True, "substation_km": 9.0, "source": grid.OFFICIAL_SOURCE}
+    cache.put_json(cfg, f"grid:official:{lat:.5f}:{lon:.5f}", near)
+    assert grid.get_grid(lat, lon, cfg) == near

@@ -126,6 +126,24 @@ def test_las_vias_pecuarias_se_piden_por_paginas_y_se_miden_al_trazado(cfg, monk
     assert entorno.nearest_way(40.0, -3.7, cfg) is None  # Madrid: el inventario no lo sabe
 
 
+@pytest.mark.parametrize("n", [3, 4])  # la última página, a medias y llena
+def test_las_vias_se_piden_todas_aunque_el_servicio_recorte_la_pagina(cfg, monkeypatch, n):
+    ways = [_way(f"VEREDA {i}", 0.05) for i in range(n - 1)] + [_way("COLADA", 0.001)]
+
+    def get(url, params, cfg, timeout=None):
+        start = params["startIndex"]
+        return Resp(data={"features": ways[start : start + 2]})
+
+    monkeypatch.setattr(entorno, "http_get", get)
+    assert entorno.nearest_way(LAT, LON, cfg)["name"] == "Colada"
+
+
+def test_si_el_servicio_repite_la_pagina_no_se_pide_sin_fin(cfg, monkeypatch):
+    page = Resp(data={"features": [_way("COLADA", 0.001)]})
+    monkeypatch.setattr(entorno, "http_get", lambda *a, **k: page)
+    assert entorno.nearest_way(LAT, LON, cfg) is None
+
+
 def test_solo_cuentan_las_plantas_fotovoltaicas_de_un_megavatio(cfg, monkeypatch):
     def plant(name, dlat, mw, tech="Fotovoltaica"):
         props = {"NOMBRE": name, "POTENCIA": mw, "TECNOLOGIA": tech}

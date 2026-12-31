@@ -116,6 +116,13 @@ def test_la_medida_no_depende_de_la_regla_que_tenga_el_motor(cfg, rows):
     assert grid.measure(rows, LINES, cfg, n_boot=20) == before
 
 
+def test_cerca_pero_sin_dato_firme_no_cuenta_como_lejos(cfg):
+    r = row(cfg, 0, 1, far=False)
+    r["criteria"]["grid_distance"]["needs_review"] = True  # fuera de Andalucía, o sin catálogo
+    assert not grid._is_far(r)
+    assert grid._after(r, False, cal.current_weights(cfg), cfg)[0] == "REVISAR"
+
+
 def test_la_alternativa_solo_toca_lo_no_estudiado(cfg):
     unstudied, dry = row(cfg, 0, 1, far=False), row(cfg, 1, 1, far=False)
     unstudied["criteria"]["flood"]["score"] = None

@@ -119,6 +119,8 @@ def parse_context(lat: float, lon: float, elements: list[dict]) -> dict:
     river_km, _ = _nearest_named(lat, lon, rivers)
     urban_km, urban_name = _nearest_named(lat, lon, places)
     via_km, via_name = _nearest_named(lat, lon, vias)
+    if via_km is None and vias:  # un tramo recto cruza la caja sin ningún vértice en ella
+        via_km, via_name = VIAS_RADIUS_M / 1000, vias[0].get("tags", {}).get("name", "")
     return {
         "ok": True,
         "river_km": river_km,
@@ -151,10 +153,12 @@ def get_context(lat: float, lon: float, cfg: dict) -> dict:
 
     try:
         data = overpass_query(build_context_query(lat, lon, urban_radius_m(cfg)), cfg)
+        if "elements" not in data:
+            raise ValueError("Overpass contesta sin la lista de elementos")
     except Exception as e:  # noqa: BLE001
         log.debug("Contexto OSM no disponible: %s", e)
         return {"ok": False, "error": str(e)}
-    result = parse_context(lat, lon, data.get("elements", []))
+    result = parse_context(lat, lon, data["elements"])
     _cache.put_json(cfg, key, result)
     return result
 
