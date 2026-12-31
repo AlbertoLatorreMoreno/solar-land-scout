@@ -1,5 +1,7 @@
 """Tests de las funciones puras del motor (sin red)."""
 
+import socket
+
 from solar_agent.config import load_config
 from solar_agent.geo import haversine_km
 from solar_agent.models import Parcel
@@ -34,3 +36,9 @@ def test_surface_scoring_and_potential_mw():
     tiny = Parcel(id="y", title="pequeña", lat=37, lon=-4, size_m2=3000)
     c2, mw2 = score_surface(tiny, cfg)
     assert c2.hard_fail is True  # 0.3 ha -> descartable por tamaño
+
+
+def test_un_test_que_deshace_sus_parches_sigue_sin_red(monkeypatch):
+    cut = socket.getaddrinfo
+    monkeypatch.undo()
+    assert socket.getaddrinfo is cut

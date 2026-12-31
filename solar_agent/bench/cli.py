@@ -47,20 +47,27 @@ def _cfg(args) -> dict:
     return cfg
 
 
-def select_cases(cases, *, split=None, all_classes=False, limit=None, seed=None, ids=None):
-    """Lotes con verdad de localización; por defecto solo los rústicos.
+def select_cases(cases, *, split="dev", all_classes=False, limit=None, seed=None, ids=None):
+    """Lotes con verdad de localización; por defecto solo los rústicos de desarrollo.
 
     El producto solo criba suelo rústico (lo urbano se descarta con el
-    Catastro), así que la tarea se mide sobre fincas rústicas.
+    Catastro), así que la tarea se mide sobre fincas rústicas. El test se mide
+    una sola vez: solo entra con ``split="test"``, también si se dan ``ids``.
     """
-    out = [c for c in cases if c.gold.get("ref_catastral")]
-    if ids:  # lotes concretos (p. ej. los de un piloto anterior), en ese orden
+    out = [c for c in cases if c.gold.get("ref_catastral") and c.tags.get("split") == split]
+    if ids is not None:  # lotes concretos (p. ej. los de un piloto anterior), en ese orden
         by_id = {c.id: c for c in out}
+        if left := [i for i in ids if i not in by_id]:
+            log.warning(
+                "--ids: quedan fuera %d lotes (no son del split «%s», no existen "
+                "o no tienen referencia catastral): %s",
+                len(left),
+                split,
+                ", ".join(left),
+            )
         return [by_id[i] for i in ids if i in by_id]
     if not all_classes:
         out = [c for c in out if c.gold.get("is_rustic")]
-    if split:
-        out = [c for c in out if c.tags.get("split") == split]
     if seed is not None:  # muestra aleatoria reproducible (el fichero va por provincias)
         random.Random(seed).shuffle(out)
     return out[:limit] if limit else out
@@ -130,6 +137,8 @@ def cmd_pistas(args) -> int:
     from .clues_eval import run_clues
 
     cases = select_cases(load_cases(args.cases), split="dev", ids=_ids(args.ids))
+    if not cases:
+        sys.exit("No hay casos que cumplan el filtro.")
     print("Aviso: el agente consume la suscripción de Claude (sin coste por API).")
     cfg = _cfg(args)
     cfg["verifier"]["model"] = args.modelo
@@ -248,7 +257,9 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument(
         "--split",
         choices=["dev", "test"],
-        help="dev para iterar; test (sin mirar sus fallos) una sola vez, para el titular",
+        default="dev",
+        help="dev (por defecto) para iterar; test (sin mirar sus fallos) una sola vez, "
+        "para el titular",
     )
     r.add_argument(
         "--todas",

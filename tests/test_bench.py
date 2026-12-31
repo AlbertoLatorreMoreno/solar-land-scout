@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 
 import pytest
@@ -10,7 +11,7 @@ from test_extract import FakeCatastro
 from solar_agent.agents import ParcelFacts
 from solar_agent.agents import tools as tools_mod
 from solar_agent.bench import dataset as ds
-from solar_agent.bench.cli import select_cases
+from solar_agent.bench.cli import main, select_cases
 from solar_agent.bench.dataset import Case, parse_lot, polpar_in_text
 from solar_agent.bench.report import bootstrap_ci, leaderboard_md, summarize, wilson, write_report
 from solar_agent.bench.runner import grade, make_system, run_benchmark
@@ -173,3 +174,71 @@ def test_cli_run_acepta_lotes_concretos(tmp_path):
         "\n".join(json.dumps({"case_id": c}) for c in ("x", "y", "x")), encoding="utf-8"
     )
     assert _ids(str(tmp_path)) == ["x", "y"] and _ids("a, b") == ["a", "b"]
+
+
+# ── El test se mide una sola vez ──────────────────────────────────────
+
+
+def _dev_y_test(tmp_path):
+    """Fichero con lotes inventados: «a» y «c» de desarrollo, «b» de test y «n» sin etiqueta."""
+    tags = {"a": {"split": "dev"}, "b": {"split": "test"}, "c": {"split": "dev"}, "n": {}}
+    path = tmp_path / "cases.jsonl"
+    ds.save_cases(
+        path,
+        [
+            Case(id=i, url="", input={"text": "x", "municipality": "Baena", "province": "Córdoba"},
+                 gold=dict(GOLD), tags=t)
+            for i, t in tags.items()
+        ],
+    )  # fmt: skip
+    return str(path)
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ([], ["a", "c"]),  # sin --split, desarrollo
+        (["--ids", "c,b,n,zz,a"], ["c", "a"]),
+        (["--split", "dev", "--ids", "b,a"], ["a"]),
+        (["--split", "test"], ["b"]),
+        (["--split", "test", "--ids", "a,b"], ["b"]),
+    ],
+)
+def test_run_solo_gasta_el_test_si_se_pide(tmp_path, args, expected):
+    out = tmp_path / "runs"
+    main(["run", "--cases", _dev_y_test(tmp_path), "--systems", "null", "--out", str(out), *args])
+    (results,) = out.glob("*/results.jsonl")
+    rows = results.read_text(encoding="utf-8").splitlines()
+    assert [json.loads(x)["case_id"] for x in rows] == expected
+
+
+@pytest.mark.parametrize(
+    ("command", "module", "function"),
+    [
+        (["etapas"], "stages", "run_stages"),
+        (["pruebas"], "evidence_eval", "run_evidence"),
+        (["pistas", "--fichas", "x"], "clues_eval", "run_clues"),
+    ],
+)
+def test_ids_no_se_salta_el_split(tmp_path, monkeypatch, caplog, command, module, function):
+    class Stop(Exception):
+        pass
+
+    seen = []
+
+    def fake(cases, *a, **k):
+        seen.extend(c.id for c in cases)
+        raise Stop
+
+    monkeypatch.setattr(importlib.import_module(f"solar_agent.bench.{module}"), function, fake)
+    path = _dev_y_test(tmp_path)
+    with pytest.raises(Stop):
+        main([*command, "--cases", path, "--ids", "b,a,zz"])
+    assert seen == ["a"]
+    (aviso,) = [r.getMessage() for r in caplog.records if r.name == "solar_agent.bench"]
+    assert aviso.endswith(": b, zz")  # dice cuáles deja fuera
+    # Si no queda ninguno, no se sigue adelante (ni se gasta nada).
+    for ids in ("b", ","):
+        with pytest.raises(SystemExit):
+            main([*command, "--cases", path, "--ids", ids])
+    assert seen == ["a"]

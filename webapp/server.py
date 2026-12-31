@@ -154,12 +154,15 @@ def _parcel_from_prop(prop: dict, extras: dict) -> Parcel:
     # El punto del anuncio, no el del mapa: si la finca ya se movió a una parcela,
     # usar ese sería darle la razón a la verificación anterior.
     lat, lon = extras["point"] if extras["point_kind"] else (prop["lat"], prop["lon"])
+    # Lo mismo con la superficie: una vez verificada, ``size_m2`` es la oficial.
+    ver = prop.get("verification") or {}
+    size = ver.get("listing_surface_m2") if ver.get("surface_checked") else prop.get("size_m2")
     return Parcel(
         id=prop["id"],
         title=prop["title"],
         lat=lat,
         lon=lon,
-        size_m2=prop.get("size_m2"),
+        size_m2=size,
         price_eur=prop.get("price_eur"),
         municipality=prop.get("municipality", ""),
         url=prop.get("url", ""),
@@ -187,6 +190,8 @@ def geolocate_property(pid: str, *, ref: str = "", runner=None) -> dict:
         verdict=prop.get("verdict", ""),
         provisional=True,
         candidate=list(prop.get("candidate") or []),
+        # Lo que ya se leyó del texto y si ahora falta: sin él no habrá veredicto firme.
+        verification={**(prop.get("verification") or {}), "text_unread": not parcel.description},
     )
     twins = _csv_twins(parcel)
     try:
@@ -229,6 +234,19 @@ def _write_local_props(props: list[dict]) -> None:
         f.write("window.SOLAR_PROPERTIES = ")
         json.dump(props, f, ensure_ascii=False, separators=(",", ":"))
         f.write(";\n")
+
+
+def _flag_old_props() -> None:
+    """Marca los datos locales que generó una versión anterior: el navegador los lee tal cual."""
+    if not os.path.exists(build_data.LOCAL_OUT):
+        return
+    try:
+        props = _load_props()
+    except (OSError, ValueError, IndexError) as e:
+        log.warning("No se han podido revisar los datos locales: %s", e)
+        return
+    if sum(map(build_data.flag_unchecked, props)):
+        _write_local_props(props)
 
 
 # ── HTTP ────────────────────────────────────────────────────────────
@@ -338,6 +356,7 @@ def main(argv=None) -> int:
         except Exception:  # noqa: BLE001
             pass
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    _flag_old_props()
     srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(
         f"Webapp + verificador de ubicación en http://localhost:{args.port} "

@@ -21,6 +21,7 @@ import time
 
 from . import get_session, haversine_km, overpass_query
 from .cache import get_json, put_json
+from .municipios import clave_municipio, municipality_matches
 
 log = logging.getLogger(__name__)
 
@@ -109,7 +110,6 @@ _STOP = {
 
 # Vocales → clase insensible a tildes (OSM suele tildar: «Antón», no «Anton»).
 _ACCENT = {"a": "[aá]", "e": "[eé]", "i": "[ií]", "o": "[oó]", "u": "[uúü]", "n": "[nñ]"}
-_DEACC = str.maketrans("áàäéèëíìïóòöúùüñç", "aaaeeeiiiooouuunc")
 
 _last_call = [0.0]
 
@@ -186,8 +186,8 @@ def osm_name_regex(name: str) -> str | None:
 
 
 def normalize_muni(s: str) -> str:
-    """Nombre de municipio comparable: minúsculas, sin tildes ni espacios."""
-    return re.sub(r"[^a-z]", "", (s or "").lower().translate(_DEACC))
+    """Nombre de municipio comparable, en minúsculas."""
+    return clave_municipio(s).lower()
 
 
 # ── Servicios externos (con caché) ──────────────────────────────────
@@ -314,11 +314,7 @@ def same_municipality(cfg: dict, lat: float, lon: float, muni: str) -> bool:
     """
     if not muni:
         return True  # sin municipio de referencia no se puede comprobar
-    want = normalize_muni(muni)
-    got = normalize_muni(reverse_municipality(cfg, lat, lon))
-    if not got:
-        return True
-    return want == got or want in got or got in want
+    return municipality_matches(reverse_municipality(cfg, lat, lon), muni) is not False
 
 
 def overpass_place(

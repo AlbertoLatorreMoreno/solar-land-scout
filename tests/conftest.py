@@ -21,7 +21,8 @@ def sin_red(monkeypatch):
     """Corta internet, y el test que lo intente falla aunque el programa siga adelante.
 
     Sin esto no se nota: aquí el Catastro contesta y en los servidores de GitHub no, y
-    cinco tests esperaban allí 25 minutos antes de darse por buenos.
+    cinco tests esperaban allí 25 minutos antes de darse por buenos. El corte lleva su
+    propio parche: un ``monkeypatch.undo()`` del test no debe devolver la red.
     """
     tried, real = [], socket.getaddrinfo
 
@@ -31,11 +32,12 @@ def sin_red(monkeypatch):
         tried.append(str(host))
         raise socket.gaierror(f"sin red en los tests: {host}")
 
-    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
     monkeypatch.setattr(catastro_atom, "_down_until", [0.0])  # que un test no calle a otro
     monkeypatch.setattr(protected, "_down_until", {})
     monkeypatch.setattr(protected, "_junta_areas", None)
-    yield
+    with pytest.MonkeyPatch.context() as cut:
+        cut.setattr(socket, "getaddrinfo", getaddrinfo)
+        yield
     assert not tried, f"el test ha salido a internet: {', '.join(sorted(set(tried)))}"
 
 

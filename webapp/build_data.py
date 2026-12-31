@@ -221,13 +221,38 @@ def load_results(patterns: list[str]) -> list[dict]:
     return list(merged.values())
 
 
+_UNCHECKED = (
+    "⚠ Superficie: esta ubicación se verificó antes de contrastar la superficie oficial, así "
+    "que el veredicto no es firme. Vuelve a verificarla: analiza de nuevo el anuncio con "
+    "solar-agent (si la afinaste con el botón, borra antes su entrada de "
+    "webapp/data/geo_overrides.json)."
+)
+
+
+def _not_firm(prop: dict, note: str) -> None:
+    notes = list(prop.get("notes") or [])
+    if note not in notes:
+        notes.insert(1, note)
+    prop.update(notes=notes, provisional=True)
+
+
+def flag_unchecked(prop: dict) -> bool:
+    """Quita la firmeza a lo que se verificó sin contrastar la superficie oficial."""
+    ver = prop.get("verification") or {}
+    verified = ver.get("status") == "verificada" or prop.get("refined") == "catastro"  # 2.1
+    if not verified or ver.get("surface_checked"):
+        return False
+    _not_firm(prop, _UNCHECKED)
+    return True
+
+
 def to_property(r: dict) -> dict:
     """Resultado del agente → registro compacto que consume la webapp."""
     p = r["parcel"]
     grid = _criterion(r, "Conexión a red")
     slope = _criterion(r, "Pendiente")
     irr = _criterion(r, "Irradiación")
-    return {
+    prop = {
         "id": str(p["id"]),
         "title": p.get("title", ""),
         "lat": p["lat"],
@@ -267,12 +292,18 @@ def to_property(r: dict) -> dict:
             for c in r.get("criteria", [])
         ],
     }
+    flag_unchecked(prop)
+    return prop
 
 
 # Campos que cambia una verificación de ubicación (botón del servidor local).
 OVERRIDE_KEYS = (
     "lat",
     "lon",
+    "size_m2",
+    "size_ha",
+    "price_m2",
+    "mw",
     "coord_precision",
     "ref_catastral",
     "criteria",
@@ -296,7 +327,8 @@ def _verification(v: dict) -> dict:
     keep = (
         "status", "method", "source", "ref_catastral", "confidence", "evidence", "checks",
         "reasons", "moved_km", "model", "usage", "tool_calls", "agent_status", "error_kind",
-        "candidates",
+        "candidates", "catastro_surface_m2", "listing_surface_m2", "listing_text_m2",
+        "surface_checked",
     )  # fmt: skip
     out = {k: v[k] for k in keep if v.get(k) not in (None, "", [], {})}
     prev = v.get("previous") or {}
@@ -312,9 +344,28 @@ def apply_overrides(props: list[dict], overrides: dict) -> int:
         ov = overrides.get(prop["id"])
         if not ov:
             continue
+        old = "size_m2" not in ov  # guardada sin la superficie oficial
+        # Si los resultados ya traen una verificación nueva, manda esa: lo antiguo se
+        # calculó con la superficie anunciada.
+        superseded = old and (prop.get("verification") or {}).get("surface_checked")
         if "verification" in ov:  # formato 2.2: la ficha verificada completa
+            if superseded:
+                ref = ov.get("ref_catastral")
+                by_hand = ov["verification"].get("method") == "a mano"
+                if by_hand and ref != prop.get("ref_catastral"):
+                    _not_firm(
+                        prop,
+                        f"📍 A mano habías elegido la parcela RC {ref}, pero se guardó sin su "
+                        "superficie oficial y ya no se aplica. Confirma cuál es la buena.",
+                    )
+                continue
             prop.update({k: ov[k] for k in OVERRIDE_KEYS if k in ov})
+            if not old:  # el precio puede haber cambiado desde que se guardó
+                price, size = prop.get("price_eur"), prop.get("size_m2")
+                prop["price_m2"] = price / size if price and size else None
         else:  # formato 2.1 (afinado sin verificación)
+            if superseded:
+                continue
             prop.update({k: ov[k] for k in OVERRIDE_KEYS if k in ov and k != "notes"})
             prop["refined"] = ov.get("level", "agente")
             prop["moved_km"] = ov.get("moved_km")
@@ -322,6 +373,7 @@ def apply_overrides(props: list[dict], overrides: dict) -> int:
             prop["notes"] = ([note] if note else []) + [
                 x for x in prop.get("notes", []) if not x.startswith("📍")
             ]
+        flag_unchecked(prop)
         n += 1
     return n
 
