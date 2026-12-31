@@ -214,9 +214,14 @@ def _palabras(texto: str) -> list[str]:
     return re.findall(r"[A-ZÑ0-9]+", texto)
 
 
+def palabras_municipio(nombre: str) -> list[str]:
+    """Las palabras del nombre, sin tildes ni signos y con el artículo delante."""
+    return _palabras(_llano(nombre))
+
+
 def clave_municipio(nombre: str) -> str:
     """El nombre sin tildes, signos ni espacios y con el artículo delante."""
-    return "".join(_palabras(_llano(nombre)))
+    return "".join(palabras_municipio(nombre))
 
 
 def _sin_articulo(palabras: list[str]) -> list[str]:
@@ -352,10 +357,44 @@ def municipio_oficial(nombre: str) -> str | None:
     return opciones[0] if len(opciones) == 1 else None
 
 
-def mismo_salvo_articulo(uno: str, otro: str) -> bool:
-    """¿Se escriben igual quitando el artículo? Como «La Cala» y «Cala»."""
-    a, b = (_sin_articulo(_palabras(_llano(n))) for n in (uno, otro))
-    return a == b
+def municipio_exacto(nombre: str) -> str | None:
+    """El municipio que se llama justo así, sin mirar tildes, ñ ni dónde va el artículo."""
+    clave = clave_municipio(nombre)
+    oficial = _ENTEROS.get(clave)
+    if oficial and clave_municipio(oficial).replace("Ñ", "N") == clave.replace("Ñ", "N"):
+        return oficial
+    return None
+
+
+def trozos_municipio(nombre: str) -> tuple[list[str], str]:
+    """Los nombres que puede haber en uno compuesto, y su provincia si la dice al final.
+
+    «Albendín, Córdoba» es Albendín, en Córdoba. Si hay municipios enteros, solo esos: en
+    «San José, Níjar» no vale otro San José. El guion separa si a un lado hay un municipio;
+    si no, es parte del nombre («Hernán-Valle»).
+    """
+    s = _llano(nombre)
+    trozos, provincia = [], ""
+    for parte in re.split(r"[(),;/|]", s):
+        piezas, junto = re.split(r"[-–—]", parte), municipio_oficial(parte)
+        if len(piezas) > 1 and junto:  # «Vélez-Málaga», «Antequera - Málaga»
+            piezas = [junto]
+        elif not any(municipio_oficial(p) for p in piezas):
+            piezas = [parte]
+        for pieza in piezas:
+            propias, nombrada = _sin_genericos(pieza)
+            provincia = nombrada or provincia
+            if propias:
+                trozos.append(" ".join(_palabras(pieza)))
+    if len(trozos) > 1 and trozos[-1] in _LISTA:
+        provincia = trozos.pop()
+    enteros = {t: PROVINCIA[m] for t in trozos if (m := municipio_exacto(t))}
+    enteros = {t: p for t, p in enteros.items() if provincia in ("", p)}
+    # En «Málaga, Antequera» la provincia va delante.
+    solo = [t for t in enteros if t not in [p for o, p in enteros.items() if o != t]]
+    if solo or len(trozos) > 1 or provincia:
+        return solo or trozos or [nombre], provincia
+    return [nombre], ""
 
 
 def municipality_matches(uno: str, otro: str) -> bool | None:

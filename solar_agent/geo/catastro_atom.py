@@ -393,7 +393,7 @@ def resolve_municipality(cfg: dict, province: str, municipality: str) -> tuple[s
 
     Si lo que da el anuncio es un núcleo («Castell de Ferro»), los de su municipio
     (Gualchos). Si puede ser varios municipios, no se elige: ``(None, "UNO / OTRO")``. Si
-    no se encuentra, ``(None, el mismo nombre)``.
+    no se encuentra, o el nomenclátor no contesta, ``(None, el mismo nombre)``.
     """
     if not municipality:
         return None, municipality
@@ -422,8 +422,16 @@ def resolve_municipality(cfg: dict, province: str, municipality: str) -> tuple[s
         return None, municipality
     # Cuentan los municipios que dice el nomenclátor, estén o no en el índice: el que falta
     # (los de la gerencia de Jerez, un índice caído) sigue siendo una opción.
+    towns = settlement_municipalities(cfg, municipality)
+    if towns is None:
+        log.warning(
+            "No se sabe de qué municipio es «%s» y no se busca: el nomenclátor de Andalucía no "
+            "contesta o su lista viene cortada",
+            municipality,
+        )
+        return None, municipality
     homes = {}  # municipio oficial → como lo escribe el nomenclátor
-    for said in sorted(settlement_municipalities(cfg, municipality) - {""}):
+    for said in sorted(towns - {""}):
         official = municipio_oficial(said) or said
         if not prov or official not in PROVINCIA or PROVINCE_CODES[PROVINCIA[official]] == prov:
             homes[official] = said

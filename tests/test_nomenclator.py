@@ -93,10 +93,13 @@ def test_municipio_de_un_nucleo(cfg, monkeypatch):
             ("Álora", "Población", "Gualchos"),
         ]
     )
-    monkeypatch.setattr(nga, "http_get", lambda url, params, cfg: Resp(xml))
+    xml = f"<wfs:FeatureCollection>{xml}</wfs:FeatureCollection>"
+    asked = []
+    monkeypatch.setattr(nga, "http_get", lambda url, p, cfg: asked.append(p) or Resp(xml))
     monkeypatch.setattr(atom, "atom_municipalities", lambda cfg, p: index.get(p, {}))
     resolve = atom.resolve_municipality
     assert resolve(cfg, "Granada", "Castell de Ferro") == ("18095", "Gualchos")
+    assert "app:tipo" in asked[0]["FILTER"]  # solo núcleos: con los parajes no caben en 500
     assert resolve(cfg, "", "Castell de Ferro") == ("18095", "Gualchos")
     assert atom.find_municipality(cfg, "Granada", "Castell de Ferro") == "18095"
     assert resolve(cfg, "Málaga", "Castell de Ferro") == (None, "Castell de Ferro")

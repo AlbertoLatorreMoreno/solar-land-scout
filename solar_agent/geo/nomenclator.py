@@ -18,7 +18,13 @@ from xml.sax.saxutils import escape
 
 from . import http_get
 from .cache import get_json, put_json
-from .municipios import municipality_matches
+from .municipios import (
+    PROVINCIA,
+    municipality_matches,
+    municipio_oficial,
+    municipios_oficiales,
+    palabras_municipio,
+)
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +33,12 @@ _NS = "http://www.deegree.org/app"
 _FEATURE = re.compile(r"<app:Entidad\b.*?</app:Entidad>", re.S)
 _POS = re.compile(
     r"<gml:pos[^>]*>\s*([-\d.]+)\s+([-\d.]+)\s*<|<gml:coordinates[^>]*>([-\d.]+),([-\d.]+)"
+)
+# La respuesta entera: con el cierre, que una cortada a medias no lleva.
+_COLLECTION = re.compile(
+    r"[^<]*(?:<\?.*?\?>\s*|<!--.*?-->\s*)*"
+    r"<((?:\w+:)?)FeatureCollection\b(?:[^>]*/>|.*</\1FeatureCollection>)\s*",
+    re.S,
 )
 _last_call = [0.0]
 
@@ -39,9 +51,19 @@ def plain(s: str) -> str:
 
 
 def _pattern(word: str) -> str:
-    """Patrón LIKE tolerante a tildes: las vocales pasan a comodín de un carácter."""
+    """Patrón LIKE tolerante a tildes: vocales y ñ pasan a comodín de un carácter."""
     w = escape(re.sub(r"[*.!]", "", word))
-    return re.sub(r"[AEIOUÁÉÍÓÚÜaeiouáéíóúü]", ".", w)
+    return re.sub(r"[AEIOUÁÉÍÓÚÜÑaeiouáéíóúüñ]", ".", w)
+
+
+def _with_enye(word: str, name: str) -> str:
+    """``word``, que sale de ``plain(name)``, con la ñ que tuviera: «CANADA» → «CAÑADA»."""
+    # plain() quita la ñ, pero respeta las cifras: se marca con un 0.
+    marked = plain(re.sub("ñ", "0", unicodedata.normalize("NFC", name), flags=re.I))
+    for w in marked.split():
+        if w.replace("0", "N") == word:
+            return w.replace("0", "Ñ")
+    return word
 
 
 def _like(prop: str, value: str) -> str:
@@ -77,24 +99,52 @@ def key_word(name: str) -> str:
 SETTLEMENTS = {"Entidad Singular INE", "Población", "EATIM, ELA", "Capital de Municipio"}
 
 
+ARTICLES = {"EL", "LA", "LOS", "LAS"}
+
+
 def bare(name: str) -> tuple[str, ...]:
     """Las palabras de un nombre sin artículos ni orden: «Rinconada (La)» = «La Rinconada»."""
-    return tuple(sorted(w for w in plain(name).split() if w not in {"EL", "LA", "LOS", "LAS"}))
+    return tuple(sorted(w for w in plain(name).split() if w not in ARTICLES))
 
 
-def settlement_municipalities(cfg: dict, name: str) -> set[str]:
-    """Municipios que tienen un núcleo de población llamado así.
+def settlement_municipalities(cfg: dict, name: str) -> set[str] | None:
+    """Municipios que tienen un núcleo de población llamado así; None si no se sabe.
 
     Los portales ponen a veces el núcleo donde va el municipio: «Castell de Ferro» es
-    de Gualchos. Si el nombre ya es el de un municipio, solo devuelve ese.
+    de Gualchos. Si el nombre ya es el de un municipio, solo devuelve ese. No se sabe si el
+    nomenclátor no contesta o si su lista puede venir cortada.
     """
-    target = bare(name)
-    homes = {
-        h["municipio"]
-        for h in nga_search(cfg, name, limit=500)
-        if h["tipo"] in SETTLEMENTS and bare(h["nombre"]) == target
+    items = _search(cfg, name, "", 500, whole=True)
+    if items is None:
+        return None
+    target, said = bare(name), palabras_municipio(name)
+    towns = [(h["nombre"], h["municipio"]) for h in items if h["tipo"] in SETTLEMENTS]
+    homes = {m for n, m in towns if bare(n) == target}
+    own = {m for m in homes if bare(m) == target}
+    exact = {m for m in own if palabras_municipio(m) == said}
+    if exact:
+        return exact
+    # Al municipio que solo cambia en el artículo no se le toma por otro: «La Granada» es, en
+    # la lista oficial, La Granada de Riotinto, y los sitios que empiezan por «La Cala» están
+    # en otra provincia que Cala. «La Pizarra» no tiene otro, y es Pizarra.
+    listed = municipios_oficiales(name)
+    extra_article = said[0] in ARTICLES
+    rivals = {
+        _province(m)
+        for n, m in towns
+        if extra_article and m not in own and palabras_municipio(n)[: len(said)] == said
     }
-    return {m for m in homes if bare(m) == target} or homes
+    other = {
+        m
+        for m in own
+        if (listed and municipio_oficial(m) not in listed)
+        or (rivals and _province(m) not in rivals)
+    }
+    return (homes if extra_article else own or homes) - other
+
+
+def _province(municipality: str) -> str:
+    return PROVINCIA.get(municipio_oficial(municipality) or "", "")
 
 
 def _parse(xml: str) -> list[dict]:
@@ -133,19 +183,36 @@ def nga_search(cfg: dict, name: str, municipality: str = "", limit: int = 30) ->
 
     Si se da ``municipality``, filtra en el servidor por su palabra más larga y
     luego comprueba el municipio sin tildes. Devuelve ``[{nombre, tipo,
-    municipio, lat, lon}]`` (WGS84). Un fallo de red devuelve ``[]`` sin cachear.
+    municipio, lat, lon}]`` (WGS84). Un fallo devuelve ``[]`` sin cachear.
+    """
+    return _search(cfg, name, municipality, limit) or []
+
+
+def _search(
+    cfg: dict, name: str, municipality: str, limit: int, whole: bool = False
+) -> list[dict] | None:
+    """Lo de :func:`nga_search`, o None si no contesta.
+
+    Con ``whole`` se piden solo los núcleos (los parajes llamados «San José» pasan de 500), y
+    también es None si trae tantos como se pidieron: puede faltar alguno.
     """
     kw = key_word(name)
     if not kw:
-        return []
-    key = f"nga:v2:{kw}|{plain(municipality)}|{limit}"
+        return None
+    query = f"{kw}|{plain(municipality)}|{limit}"
+    key = f"nga:{'nucleos' if whole else 'v3'}:{query}"
     cached = get_json(cfg, key, ttl_days=180)
-    if cached is not None:
+    if cached is None:  # las vacías de la v2 pudieron ser un fallo
+        cached = get_json(cfg, f"nga:v2:{query}", ttl_days=180) or None
+    if cached is not None and not (whole and len(cached) >= limit):
         return _in_municipality(cached, municipality)
-    conds = [_like("nombre", _pattern(kw))]
+    conds = [_like("nombre", _pattern(_with_enye(kw, name)))]
     mwords = [w for w in plain(municipality).split() if len(w) >= 4]
     if mwords:
-        conds.append(_like("municipio", _pattern(_longest(mwords))))
+        conds.append(_like("municipio", _pattern(_with_enye(_longest(mwords), municipality))))
+    if whole:
+        kinds = "".join(_like("tipo", _pattern(t)) for t in sorted(SETTLEMENTS))
+        conds.append(f"<ogc:Or>{kinds}</ogc:Or>")
     body = conds[0] if len(conds) == 1 else "<ogc:And>" + "".join(conds) + "</ogc:And>"
     flt = (
         f'<ogc:Filter xmlns:ogc="http://www.opengis.net/ogc" xmlns:app="{_NS}">{body}</ogc:Filter>'
@@ -172,10 +239,13 @@ def nga_search(cfg: dict, name: str, municipality: str = "", limit: int = 30) ->
         text = r.text
     except Exception as e:  # noqa: BLE001
         log.warning("Nomenclátor de Andalucía falló para %r: %s", name, e)
-        return []
-    if "ServiceException" in text[:500]:
-        log.warning("Nomenclátor de Andalucía: %s", text[:200])
-        return []
+        return None
+    if not _COLLECTION.fullmatch(text):
+        log.warning("Nomenclátor de Andalucía, respuesta inesperada: %s", text[:200])
+        return None
+    if whole and len(_FEATURE.findall(text)) >= limit:
+        log.warning("Nomenclátor de Andalucía: más de %d topónimos para %r", limit - 1, name)
+        return None
     items = _parse(text)
     # El nombre debe contener la palabra clave (el servidor la compara sin tildes).
     items = [i for i in items if kw in plain(i["nombre"]).split()]

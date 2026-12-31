@@ -10,7 +10,7 @@ from test_extract import FakeCatastro
 
 from solar_agent import evidence
 from solar_agent import verification as ver
-from solar_agent.geo import geocode, municipios
+from solar_agent.geo import catastro_atom, geocode, municipios
 from solar_agent.geo import nomenclator as nga
 from solar_agent.geo.cache import put_json
 
@@ -292,9 +292,9 @@ def test_un_nombre_corto_es_un_solo_municipio(corto, oficial):
 def test_otura_en_las_tres_comparaciones(cfg, monkeypatch):
     """El portal escribe «Otura»; el Catastro y el nomenclátor, «Villa de Otura»."""
     xml = (
-        "<app:Entidad><app:nombre>Cañada del Almirez</app:nombre>"
+        "<wfs:FeatureCollection><app:Entidad><app:nombre>Cañada del Almirez</app:nombre>"
         "<app:municipio>Villa de Otura</app:municipio>"
-        "<gml:pos>-3.63 37.09</gml:pos></app:Entidad>"
+        "<gml:pos>-3.63 37.09</gml:pos></app:Entidad></wfs:FeatureCollection>"
     )
     monkeypatch.setattr(nga, "http_get", lambda *a, **k: SimpleNamespace(text=xml))
     found = nga.nga_search(cfg, "El Almirez", "Otura")
@@ -388,9 +388,9 @@ def test_un_nucleo_con_el_nombre_de_su_municipio(cfg, monkeypatch, nucleo):
     """Los portales los ponen como municipio, y el Catastro dice solo el municipio."""
     town = NUCLEOS[nucleo].title()
     xml = (
-        "<app:Entidad><app:nombre>Cerro Perdigón</app:nombre>"
+        "<wfs:FeatureCollection><app:Entidad><app:nombre>Cerro Perdigón</app:nombre>"
         f"<app:municipio>{town}</app:municipio>"
-        "<gml:pos>-4.56 37.02</gml:pos></app:Entidad>"
+        "<gml:pos>-4.56 37.02</gml:pos></app:Entidad></wfs:FeatureCollection>"
     )
     monkeypatch.setattr(nga, "http_get", lambda *a, **k: SimpleNamespace(text=xml))
     found = evidence.find_anchors(cfg, ["Cerro Perdigón"], nucleo, "Málaga", None, use_osm=False)
@@ -517,7 +517,7 @@ def test_fuera_de_la_lista_solo_casa_lo_igual(uno, otro, expected):
     ("catastro_name", "listing", "expected", "asks"),
     [
         ("LA GRANADA DE RIOTINTO", "La Granada", True, False),
-        ("GRANADA", "La Granada", False, False),  # los dos oficiales: no se pregunta
+        ("GRANADA", "El Valle", False, False),  # el nombre exacto de otro: no se pregunta
         ("BAENA", "Albendín", True, True),  # un núcleo: lo dice el nomenclátor
         ("ALHAMA DE GRANADA", "Alhama", True, True),  # hay dos: decide el nomenclátor
     ],
@@ -625,9 +625,12 @@ def test_el_nombre_largo_de_un_municipio(cfg, monkeypatch, written, oficial):
 
 
 def test_el_nomenclator_no_quita_el_articulo(cfg, monkeypatch):
-    """El nomenclátor ignora los artículos: que conteste Cala no hace de «La Cala» ese pueblo."""
-    v = _validacion(cfg, monkeypatch, "CALA", "La Cala", {"Cala"})
-    assert v["checks"]["municipality"] is False and not v["ok"]
+    """Que conteste también Cala o Granada no hace de «La Cala» ni «La Granada» esos pueblos."""
+    towns = [("Cala", "Cala"), ("La Cala del Moral", "Rincón de la Victoria")]
+    _contesta(monkeypatch, _nga(*towns), _nga(("Granada", "Granada")))
+    for listing, town in (("La Cala", "CALA"), ("La Granada", "GRANADA")):
+        v = _de(cfg, monkeypatch, listing, town)
+        assert v["checks"]["municipality"] is False and not v["ok"]
 
 
 def test_lo_guardado_del_nomenclator_se_filtra_al_leerlo(cfg, monkeypatch):
@@ -638,3 +641,212 @@ def test_lo_guardado_del_nomenclator_se_filtra_al_leerlo(cfg, monkeypatch):
     monkeypatch.setattr(nga, "http_get", lambda *a, **k: pytest.fail("estaba guardado"))
     found = nga.nga_search(cfg, "Lagar", "Vélez-Málaga")
     assert [i["municipio"] for i in found] == ["Vélez-Málaga"]
+
+
+# ── El nomenclátor: qué contesta, qué se guarda y qué decide ─────────
+
+
+def _nga(*towns, tipo="Entidad Singular INE"):
+    """Respuesta del nomenclátor con esos ``(nombre, municipio)``."""
+    members = "".join(
+        f"<gml:featureMember><app:Entidad><app:nombre>{name}</app:nombre><app:tipo>{tipo}"
+        f"</app:tipo><app:municipio>{town}</app:municipio><gml:pos>-4.5 37.0</gml:pos>"
+        "</app:Entidad></gml:featureMember>"
+        for name, town in towns
+    )
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<wfs:FeatureCollection '
+        f'xmlns:wfs="http://www.opengis.net/wfs">{members}</wfs:FeatureCollection>'
+    )
+
+
+def _contesta(monkeypatch, *texts) -> list[dict]:
+    """El nomenclátor da esas respuestas (la última se repite); devuelve lo pedido."""
+    asked = []
+
+    def get(url, params, cfg):
+        asked.append(params)
+        return SimpleNamespace(text=texts[min(len(asked), len(texts)) - 1])
+
+    monkeypatch.setattr(nga, "http_get", get)
+    monkeypatch.setattr(nga.time, "sleep", lambda s: None)
+    return asked
+
+
+VACIA = '<wfs:FeatureCollection numberOfFeatures="0" xmlns:gml="http://www.opengis.net/gml"/>'
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "<html><body>Servicio en mantenimiento</body></html>",
+        "",
+        "<ServiceExceptionReport><ServiceException>x</ServiceException></ServiceExceptionReport>",
+        "<ows:ExceptionReport>FeatureCollection</ows:ExceptionReport>",
+        _nga(("Albendín", "Baena"))[:-40],  # cortada a medias
+        "<html><wfs:FeatureCollection></wfs:FeatureCollection></html>",
+    ],
+)
+def test_lo_que_no_es_del_nomenclator_no_se_guarda(cfg, monkeypatch, bad):
+    asked = _contesta(monkeypatch, bad, bad, _nga(("Albendín", "Baena")))
+    assert nga.nga_search(cfg, "Albendín", limit=500) == []
+    assert nga.settlement_municipalities(cfg, "Albendín") is None
+    assert nga.settlement_municipalities(cfg, "Albendín") == {"Baena"}
+    assert nga.settlement_municipalities(cfg, "Albendín") == {"Baena"}
+    assert len(asked) == 3
+
+
+@pytest.mark.parametrize("empty", [VACIA, _nga()])
+def test_una_lista_vacia_buena_se_guarda(cfg, monkeypatch, empty):
+    asked = _contesta(monkeypatch, empty)
+    for _ in range(2):
+        assert nga.settlement_municipalities(cfg, "Albendín") == set()
+        assert nga.nga_search(cfg, "Albendín", "Baena") == []
+    assert len(asked) == 2
+
+
+def test_las_vacias_de_la_regla_antigua_se_vuelven_a_preguntar(cfg, monkeypatch):
+    put_json(cfg, "nga:v2:JUN|GOR|30", [])
+    asked = _contesta(monkeypatch, _nga(("Jun", "Gor")))
+    assert [i["nombre"] for i in nga.nga_search(cfg, "Jun", "Gor")] == ["Jun"]
+    assert nga.nga_search(cfg, "Jun", "Gor") and len(asked) == 1
+
+
+def test_una_respuesta_cortada_por_el_tope_no_dice_donde_esta(cfg, monkeypatch):
+    towns = [(f"San José {i}", "Níjar") for i in range(499)]
+    asked = _contesta(monkeypatch, _nga(("San José", "Níjar"), *towns), _nga(("San José", "Níjar")))
+    assert nga.settlement_municipalities(cfg, "San José") is None
+    assert asked[0]["MAXFEATURES"] == "500"
+    assert nga.settlement_municipalities(cfg, "San José") == {"Níjar"}
+
+
+def test_el_tope_cuenta_lo_que_llega_y_no_lo_que_queda(cfg, monkeypatch):
+    """El servidor da también «Josefa»: con 500 en total ya puede faltar alguno."""
+    towns = [("Josefa", "Níjar")] * 499
+    _contesta(monkeypatch, _nga(("San José", "Níjar"), *towns))
+    assert nga.settlement_municipalities(cfg, "San José") is None
+
+
+def test_la_enye_va_como_comodin_en_el_filtro(cfg, monkeypatch):
+    asked = _contesta(monkeypatch, _nga(("Cañada Uno", "Calañas")))
+    for name in ("Cañada", "CAN\u0303ADA"):
+        asked.clear()
+        assert nga.nga_search(cfg, name, "Calañas", limit=len(name))
+        assert "*C...D.*" in asked[0]["FILTER"] and "*C.L...S*" in asked[0]["FILTER"]
+    put_json(cfg, "nga:v2:CANADA|CALANAS|30", [{"nombre": "Cañada", "municipio": "Calañas"}])
+    asked.clear()
+    assert nga.nga_search(cfg, "Cañada", "Calañas") and not asked  # la clave no cambia
+
+
+# «Colmenar» y el núcleo «El Colmenar» están en la misma provincia; Cala y La Cala, no.
+LUGARES = _nga(
+    ("Albuñuelas", "Albuñuelas"), ("Pizarra", "Pizarra"), ("Colmenar", "Colmenar"),
+    ("El Colmenar", "Cortes de la Frontera"), ("Valle de Abdalajís", "Valle de Abdalajís"),
+    ("Navas de San Juan", "Navas de San Juan"), ("Rincón de la Victoria", "Rincón de la Victoria"),
+    ("San José", "Níjar"), ("San José del Valle", "San José del Valle"),
+    ("Palomares", "Cuevas del Almanzora"), ("Palomares del Río", "Palomares del Río"),
+    ("El Valle", "El Valle"), ("El Valle", "Cazorla"), ("Álora", "Álora"), ("Cala", "Cala"),
+    ("La Cala del Moral", "Rincón de la Victoria"), ("La Cala", "Mijas"), ("Granada", "Granada"),
+    ("Piñar", "Piñar"), ("Níjar", "Níjar"), ("San José", "Carmona"), ("Albendín", "Baena"),
+    ("Antequera", "Antequera"), ("Calahonda-Chaparral", "Mijas"), ("Calahonda", "Motril"),
+)  # fmt: skip
+
+APROXIMADOS = [
+    ("Las Albuñuelas", "ALBUÑUELAS", "ARMILLA"),
+    ("La Pizarra", "PIZARRA", "ALORA"),
+    ("El Colmenar", "COLMENAR", "RIOGORDO"),
+    ("El Colmenar", "CORTES DE LA FRONTERA", "RIOGORDO"),
+    ("El Valle de Abdalajís", "VALLE DE ABDALAJIS", "EL VALLE"),
+    ("Las Navas de San Juan", "NAVAS DE SAN JUAN", "LINARES"),
+    ("El Rincón de la Victoria", "RINCON DE LA VICTORIA", "LA VICTORIA"),
+    ("San José", "NIJAR", "ALMERIA"),
+    ("Palomares", "CUEVAS DEL ALMANZORA", "VERA"),
+    ("La Cala", "MIJAS", "CALA"),
+    ("Cala, La", "MIJAS", "CALA"),
+    ("La Granada", "LA GRANADA DE RIOTINTO", "GRANADA"),
+    ("Granada (La)", "LA GRANADA DE RIOTINTO", "GRANADA"),
+    ("Pinar", "EL PINAR", "PIÑAR"),
+    ("Álora, El Valle", "ALORA", "RONDA"),
+    ("Álora, El Valle", "EL VALLE", "CAZORLA"),
+    ("Álora - El Valle", "ALORA", "RONDA"),
+    ("Álora-El Valle", "ALORA", "RONDA"),
+    ("Álora (El Valle)", "ALORA", "RONDA"),
+    ("El Valle (Álora)", "ALORA", "RONDA"),
+    ("San José, Níjar", "NIJAR", "SAN JOSE DEL VALLE"),
+    ("San José, Níjar", "NIJAR", "CARMONA"),  # allí hay otro San José
+    ("Níjar, San José", "NIJAR", "CARMONA"),
+    ("Albendín, Córdoba", "BAENA", "CORDOBA"),
+    ("Albendín (Córdoba), España", "BAENA", "CORDOBA"),
+    ("Málaga, Centro", "MALAGA", "RONDA"),
+    ("Málaga, Antequera", "ANTEQUERA", "MALAGA"),  # delante, la provincia
+    ("Calahonda-Chaparral", "MIJAS", "MOTRIL"),
+    ("Vélez-Málaga, Albendín", "VELEZ MALAGA", "MALAGA"),
+    ("Rincón, Albendín", "RINCON DE LA VICTORIA", "LA VICTORIA"),
+]
+
+
+def _de(cfg, monkeypatch, listing, town, **kw):
+    """Valida la parcela falsa como si el Catastro la diera en ``town``."""
+    fake = FakeCatastro()
+    monkeypatch.setattr(
+        ver, "cadastral_ref_details", lambda r, c: {**fake.details(r, c), "municipality": town}
+    )
+    monkeypatch.setattr(ver, "cadastral_ref_to_coords", fake.coords)
+    monkeypatch.setattr(ver, "local_parcel", lambda *a, **k: None)
+    return ver.validate_location(
+        FakeCatastro.REF, municipality=listing, surface_m2=kw.get("m2", 14_000), cfg=cfg
+    )
+
+
+@pytest.mark.parametrize(("listing", "town", "other"), APROXIMADOS)
+def test_un_nombre_aproximado_lo_decide_el_nomenclator(cfg, monkeypatch, listing, town, other):
+    _contesta(monkeypatch, LUGARES)
+    v = _de(cfg, monkeypatch, listing, town)
+    assert v["ok"] and v["checks"]["municipality"] is True
+    v = _de(cfg, monkeypatch, listing, other)
+    assert not v["ok"] and v["checks"]["municipality"] is False and "unavailable" not in v
+    assert "municipio incoherente" in v["reasons"][0]
+
+
+@pytest.mark.parametrize("answer", ["<html>mantenimiento</html>", _nga(*[("Otro", "Vera")] * 500)])
+@pytest.mark.parametrize(
+    "listing", ["La Pizarra", "San José", "La Granada", "Álora, El Valle", "Albendín, Córdoba"]
+)
+def test_si_el_nomenclator_no_contesta_no_se_sabe(cfg, monkeypatch, listing, answer):
+    _contesta(monkeypatch, answer)
+    v = _de(cfg, monkeypatch, listing, "RONDA")
+    assert v["checks"]["municipality"] is None and not v["ok"] and v["unavailable"]
+    assert len(v["reasons"]) == 1 and "nomenclátor" in v["reasons"][0]
+
+
+def test_sin_nomenclator_la_superficie_que_no_cuadra_si_rechaza(cfg, monkeypatch):
+    _contesta(monkeypatch, "")
+    v = _de(cfg, monkeypatch, "La Pizarra", "PIZARRA", m2=90_000)
+    assert not v["ok"] and "unavailable" not in v and "superficie" in v["reasons"][0]
+    assert v["checks"]["municipality"] is None and "nomenclátor" in v["reasons"][1]
+
+
+@pytest.mark.parametrize("listing", ["Granada", "GRANADA", "Rinconada, La", "Rinconada (La)",
+                                     "Alora", "Calanas"])  # fmt: skip
+def test_un_municipio_exacto_no_se_pregunta(cfg, monkeypatch, listing):
+    asked = _contesta(monkeypatch, LUGARES)
+    v = _de(cfg, monkeypatch, listing, "RONDA")
+    assert v["checks"]["municipality"] is False and not v["ok"] and not asked
+
+
+def test_el_municipio_de_un_nucleo_y_el_nomenclator_caido(cfg, monkeypatch, caplog):
+    index = {"04": {"04066": {"nombre": "NIJAR"}}}
+    monkeypatch.setattr(catastro_atom, "atom_municipalities", lambda cfg, p: index.get(p, {}))
+    _contesta(monkeypatch, "<html>mantenimiento</html>", LUGARES)
+    resolve = catastro_atom.resolve_municipality
+    assert resolve(cfg, "Almería", "San José") == (None, "San José")
+    assert "San José" in caplog.text and "no se busca" in caplog.text
+    assert resolve(cfg, "Almería", "San José") == ("04066", "Níjar")
+
+
+def test_la_granada_no_es_la_capital_al_buscar_el_municipio(cfg, monkeypatch):
+    index = {"18": {"18900": {"nombre": "GRANADA"}}, "21": {"21017": {"nombre": "CALA"}}}
+    monkeypatch.setattr(catastro_atom, "atom_municipalities", lambda cfg, p: index.get(p, {}))
+    _contesta(monkeypatch, LUGARES)
+    for province, written in (("Granada", "La Granada"), ("Huelva", "La Cala"), ("", "La Cala")):
+        assert catastro_atom.find_municipality(cfg, province, written) is None

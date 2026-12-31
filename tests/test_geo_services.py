@@ -8,6 +8,7 @@ import requests
 from solar_agent import geo
 from solar_agent.geo import context, geocode
 from solar_agent.geo import overpass_query as run_overpass
+from solar_agent.geo.cache import put_json
 
 
 class FakeResponse:
@@ -206,3 +207,125 @@ def test_espejo_que_cuelga_no_se_vuelve_a_esperar(cfg, mirrors, monkeypatch):
     with pytest.raises(geo.OverpassError):
         run_overpass("q2", cfg)
     assert mirrors[1] not in session.calls  # no se vuelve a esperar al que cuelga
+
+
+class FakeNominatim:
+    """Nominatim de mentira: una respuesta por dirección (JSON o un fallo) y la cuenta."""
+
+    def __init__(self, search=None, reverse=None):
+        self.answers = {"search": search, "reverse": reverse}
+        self.calls: list[str] = []
+
+    def get(self, url, params=None, timeout=None):
+        kind = "reverse" if "reverse" in url else "search"
+        self.calls.append(kind)
+        answer = self.answers[kind]
+        if isinstance(answer, Exception):
+            raise answer
+        return FakeResponse(200, answer, "<html>mantenimiento</html>")
+
+
+@pytest.fixture
+def nominatim(monkeypatch):
+    fake = FakeNominatim()
+    monkeypatch.setattr(geocode, "get_session", lambda cfg: fake)
+    monkeypatch.setattr(geocode, "_throttle_nominatim", lambda: None)
+    return fake
+
+
+SEVILLA = (37.39, -5.99)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        requests.ConnectionError("caído"),
+        None,  # una página HTML con código 200
+        [],
+        {"error": "Unable to geocode"},
+        {"address": {}},
+        {"address": {"county": "Écija", "state": "Andalucía"}},  # la comarca no es el municipio
+    ],
+)
+def test_sin_municipio_de_nominatim_no_se_sabe_y_se_vuelve_a_preguntar(cfg, nominatim, answer):
+    nominatim.answers["reverse"] = answer
+    assert geocode.same_municipality(cfg, *SEVILLA, "Álora") is None
+    assert geocode.same_municipality(cfg, *SEVILLA, "Écija") is None
+    nominatim.answers["reverse"] = {"address": {"city": "Sevilla"}}
+    assert geocode.same_municipality(cfg, *SEVILLA, "Álora") is False
+    assert geocode.same_municipality(cfg, *SEVILLA, "Sevilla") is True
+    assert len(nominatim.calls) == 3  # la buena sí se guarda
+
+
+def test_un_municipio_vacio_guardado_por_la_regla_antigua_no_vale(cfg, nominatim):
+    put_json(cfg, f"revmuni:{SEVILLA[0]:.4f}:{SEVILLA[1]:.4f}", "")
+    nominatim.answers["reverse"] = {"address": {"city": "Sevilla"}}
+    assert geocode.reverse_municipality(cfg, *SEVILLA) == "Sevilla"
+
+
+def test_sin_municipio_en_el_anuncio_no_se_puede_comprobar(cfg, nominatim):
+    assert geocode.same_municipality(cfg, *SEVILLA, "") is None
+    assert not nominatim.calls
+
+
+BAD_SEARCHES = [None, {}, {"error": "x"}, "mantenimiento", [{"display_name": "sin punto"}], ["x"]]
+
+
+@pytest.mark.parametrize("answer", BAD_SEARCHES)
+def test_nominatim_solo_guarda_una_lista_con_coordenadas(cfg, nominatim, answer):
+    nominatim.answers["search"] = answer
+    assert geocode.nominatim_search(cfg, "Uno") is None
+    assert geocode.nominatim_candidates(cfg, "Uno") == []
+    nominatim.answers["search"] = [{"lat": "37.1", "lon": "-4.2", "display_name": "Uno"}]
+    assert geocode.nominatim_search(cfg, "Uno") == (37.1, -4.2)
+    assert [c["nombre"] for c in geocode.nominatim_candidates(cfg, "Uno")] == ["Uno"]
+
+
+def test_nominatim_guarda_el_no_encontrado(cfg, nominatim):
+    nominatim.answers["search"] = []
+    for _ in range(2):
+        assert geocode.nominatim_search(cfg, "Uno") is None
+        assert geocode.nominatim_candidates(cfg, "Uno") == []
+    assert len(nominatim.calls) == 2
+
+
+def test_overpass_sin_elementos_no_es_un_no_encontrado(cfg, monkeypatch):
+    answers = [{"remark": "x"}, {"elements": [{"lat": 37.0, "lon": -4.0}]}]
+    monkeypatch.setattr(geocode, "overpass_query", lambda q, cfg: answers.pop(0))
+    assert geocode.overpass_place(cfg, "Fuente Amarga", (37.0, -4.0)) is None
+    assert geocode.overpass_place(cfg, "Fuente Amarga", (37.0, -4.0)) == (37.0, -4.0)
+
+
+def _paraje(monkeypatch, *, center, town):
+    """Los parajes del anuncio caen siempre en el mismo punto, que está en ``town``."""
+    monkeypatch.setattr(
+        geocode,
+        "nominatim_search",
+        lambda cfg, q: center if q.startswith("Antequera,") else (37.05, -4.50),
+    )
+    monkeypatch.setattr(geocode, "overpass_place", lambda cfg, name, anc: (37.06, -4.51))
+    monkeypatch.setattr(geocode, "reverse_municipality", lambda cfg, lat, lon: town)
+
+
+AD = ("Terreno en Fuente Amarga, Cerro Uno, Antequera", "Antequera")
+
+
+@pytest.mark.parametrize(
+    ("center", "expected"),
+    [((37.02, -4.56), (37.02, -4.56, "municipio")), (None, (None, None, "?"))],
+)
+def test_un_paraje_sin_comprobar_no_se_usa_y_se_dice_una_vez(
+    cfg, monkeypatch, caplog, center, expected
+):
+    _paraje(monkeypatch, center=center, town="")
+    assert geocode.geocode(cfg, *AD) == expected
+    assert [r.levelname for r in caplog.records] == ["WARNING"]
+    assert "Antequera" in caplog.text and "no se sabe" in caplog.text
+
+
+def test_sin_el_centro_del_municipio_el_paraje_tambien_se_comprueba(cfg, monkeypatch, caplog):
+    _paraje(monkeypatch, center=None, town="Almogía")
+    assert geocode.geocode(cfg, *AD) == (None, None, "?")
+    assert not caplog.records  # se sabe que es otro
+    _paraje(monkeypatch, center=None, town="Antequera")
+    assert geocode.geocode(cfg, *AD) == (37.05, -4.50, "paraje")

@@ -47,7 +47,13 @@ from .geo.geolocate import (
     normalize_ref,
     service_failures,
 )
-from .geo.municipios import mismo_salvo_articulo, municipality_matches, municipio_oficial
+from .geo.municipios import (
+    PROVINCIA,
+    municipality_matches,
+    municipio_exacto,
+    municipio_oficial,
+    trozos_municipio,
+)
 from .geo.nomenclator import settlement_municipalities
 from .models import PRECISION_EXACT, Parcel, ViabilityResult, from_source_label
 from .pii import redact
@@ -57,6 +63,25 @@ from .textparse import surface_m2_from_text
 log = logging.getLogger(__name__)
 
 DEFAULT_AREA_TOLERANCE = 0.25
+
+
+def _in_municipality(official: str, listing: str, cfg: dict) -> bool | None:
+    """¿Es ``official``, el municipio del Catastro, el que dice el anuncio?
+
+    None si falta alguno o si hacía falta el nomenclátor y no contesta. Solo es que no, sin
+    preguntarle, si el anuncio da el nombre exacto de otro municipio.
+    """
+    same = municipality_matches(official, listing)
+    if same is not False or municipio_exacto(listing):
+        return same
+    names, province = trozos_municipio(listing)
+    there = not province or PROVINCIA.get(municipio_oficial(official) or "", province) == province
+    if there and any(municipality_matches(official, n) for n in names):
+        return True
+    homes = [settlement_municipalities(cfg, n) for n in names]
+    if there and any(municipality_matches(official, m) for h in homes for m in h or ()):
+        return True
+    return None if None in homes else False
 
 
 def validate_location(
@@ -71,7 +96,8 @@ def validate_location(
 
     Devuelve ``ok`` y los datos oficiales (clase, municipio, superficie y
     coordenadas). ``checks`` dice qué se comprobó; ``None`` = no comprobable
-    (el anuncio no indica municipio o superficie), que no cuenta como fallo.
+    (el anuncio no indica municipio o superficie), que no cuenta como fallo. Si lo que falta
+    es la respuesta de un servicio, no hay ``ok`` ni rechazo: ``unavailable``.
     Con ``area_check=False`` la diferencia de superficie se anota, pero no
     rechaza: ya la han sopesado la ficha de pruebas o la persona que elige.
     """
@@ -108,17 +134,7 @@ def validate_location(
     out["checks"]["coords"] = xy.get("lat") is not None
     if not out["checks"]["coords"]:
         out["reasons"].append("el Catastro no devuelve coordenadas de la parcela")
-    muni_ok = municipality_matches(det["municipality"], municipality)
-    # Puede ser un núcleo de ese municipio. Si los dos nombres son municipios, no: son otros.
-    # Tampoco si solo cambia el artículo («La Cala»): el nomenclátor los tomaría por el mismo.
-    both = municipio_oficial(det["municipality"]) and municipio_oficial(municipality)
-    if (
-        muni_ok is False
-        and not both
-        and not mismo_salvo_articulo(det["municipality"], municipality)
-    ):
-        homes = settlement_municipalities(cfg, municipality)
-        muni_ok = any(municipality_matches(det["municipality"], h) for h in homes)
+    muni_ok = _in_municipality(det["municipality"], municipality, cfg)
     out["checks"]["municipality"] = muni_ok
     if muni_ok is False:
         out["reasons"].append(
@@ -136,6 +152,13 @@ def validate_location(
                 f"{surface_m2:,.0f} m² del anuncio (±{tol:.0%})"
             )
     out["checks"]["surface"] = area_ok
+    if muni_ok is None and municipality_matches(det["municipality"], municipality) is False:
+        if not out["reasons"]:  # con otro motivo, sí se rechaza
+            out["unavailable"] = True
+        out["reasons"].append(
+            f"no se sabe si «{municipality}» es de {det['municipality']}: el nomenclátor de "
+            "Andalucía no contesta o su lista viene cortada"
+        )
     out["ok"] = not out["reasons"]
     return out
 

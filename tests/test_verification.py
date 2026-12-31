@@ -203,7 +203,10 @@ def test_grupo_de_los_planos_en_un_nucleo(cfg, fake_geo, catastro, ficha, monkey
     ficha["res"] = {"status": "aceptada", "ranking": rows, "p_none": 0.0,
                     "group": [r["ref"] for r in rows], "group_from": "planos"}  # fmt: skip
     listing = evaluate_parcel(_parcel(size_m2=20_340, municipality="Albendín"), cfg)
+    monkeypatch.setattr(ver, "settlement_municipalities", lambda cfg, name: set())
     assert ver.verify_result(listing, cfg).verification["status"] == "rechazada"
+    monkeypatch.setattr(ver, "settlement_municipalities", lambda cfg, name: None)  # no contesta
+    assert ver.verify_result(listing, cfg).verification["status"] == "error"
     monkeypatch.setattr(ver, "settlement_municipalities", lambda cfg, name: {"Baena"})
     v = ver.verify_result(listing, cfg).verification
     assert v["status"] == "verificada" and v["checks"]["municipality"] is True
