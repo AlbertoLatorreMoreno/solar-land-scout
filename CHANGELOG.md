@@ -186,6 +186,9 @@ Three more in the location of the parcel:
   the first was read. Text that is not a reference no longer blocks the search. An urban reference
   whose town cannot be checked no longer discards the plot, and "half of the property" is read as a
   partial sale.
+- **`solar-bench esfuerzo`** counts the wrong parcels accepted when a fact is spoiled: no right
+  parcel on the map, another town or another area. On development auctions that do not cite their
+  parcel: 0 of 56, 2 of 295 and 2 of 205 trials ([docs/BENCHMARK.md](docs/BENCHMARK.md)).
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 

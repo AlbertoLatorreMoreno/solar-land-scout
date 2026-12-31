@@ -1,4 +1,4 @@
-"""CLI del benchmark de localización: ``solar-bench build | run | report | etapas | pruebas``.
+"""CLI del benchmark de localización: ``solar-bench build | run | report | etapas | pruebas | esfuerzo``.
 
 Ejemplos::
 
@@ -8,6 +8,7 @@ Ejemplos::
     solar-bench report bench_data/runs/<id> --publish
     solar-bench etapas --split dev                      # métricas por etapa, gratis
     solar-bench pruebas                                 # ficha de pruebas: ajuste y validación
+    solar-bench esfuerzo                                # qué acepta cuando no debería
     solar-bench pistas --fichas bench_data/pruebas/<id>  # lo que añade el agente de pistas
 
 Los sistemas ``agente:<modelo>`` ejecutan Claude Code (``claude -p``) con la
@@ -203,6 +204,18 @@ def cmd_pruebas(args) -> int:
     return 0
 
 
+def cmd_esfuerzo(args) -> int:
+    from .stress import run_stress
+
+    cases = select_cases(load_cases(args.cases), split="dev", limit=args.limit, ids=_ids(args.ids))
+    if not cases:
+        sys.exit("No hay casos que cumplan el filtro.")
+    run_dir = run_stress(cases, _cfg(args), args.out, n=args.ensayos, seed=args.semilla)
+    print("\n" + (run_dir / "resumen.md").read_text(encoding="utf-8"))
+    print(f"\nEnsayos: {run_dir / 'ensayos.jsonl'}")
+    return 0
+
+
 def publish(md: str) -> None:
     """Lleva la tabla agregada (sin textos ni datos personales) a la documentación."""
     doc = Path("docs/BENCHMARK.md")
@@ -291,6 +304,15 @@ def build_parser() -> argparse.ArgumentParser:
     f.add_argument("--guardar", action="store_true", help="guarda los pesos para producción")
     f.add_argument("--out", default=str(DATA / "pruebas"))
     f.set_defaults(func=cmd_pruebas)
+
+    x = sub.add_parser("esfuerzo", help="Cuántas parcelas equivocadas acepta (solo en dev)")
+    x.add_argument("--cases", default=str(CASES))
+    x.add_argument("--limit", type=int, help="solo N lotes")
+    x.add_argument("--ids", help="solo estos lotes (ids o carpeta de una ejecución)")
+    x.add_argument("--ensayos", type=int, default=5, help="municipios y superficies por lote")
+    x.add_argument("--semilla", type=int, default=7, help="otro sorteo")
+    x.add_argument("--out", default=str(DATA / "esfuerzo"))
+    x.set_defaults(func=cmd_esfuerzo)
 
     k = sub.add_parser("pistas", help="Mide lo que añade el agente de pistas (solo en dev)")
     k.add_argument("--cases", default=str(CASES))
