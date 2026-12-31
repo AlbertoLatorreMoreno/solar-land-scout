@@ -266,13 +266,20 @@ def refs_from_text(text: str) -> list[str]:
 # diecisiete», y algún texto trae erratas en la tilde («PÓLÍGONO»). En los 75
 # lotes de desarrollo, 11 textos dan polígono y parcela y los 11 aciertan.
 
-_NO_RE = r"(?:(?:numeros?|num\.?|n[ºo°]\.?|n\.)\s*)?"
+_NO_RE = r"(?:(?:numeros?|num?\.?|n[ºo°]\.?|n\.|n(?=\s*\d))\s*)?"
 # El número acaba ahí, o el portal se ha comido el espacio («parcela 54hoya honda»).
 # «54ha» y «500metros» son medidas, no parcelas.
 _END_RE = r"(?:\b|(?=[a-zñ]{4})(?!hect|herc|metro|area|fane|centi|kilom|euro))"
 _NUM_RE = rf"{_NO_RE}(\d{{1,5}}{_END_RE}|{_WORDS_RE}\b)"
-_POL_RE = r"(?<![a-zñ])pol(?:igono|ig\.?|\.)"
-_PAR_RE = r"(?<![a-zñ])parc(?:ela|\.)"
+# «polígono catastral: 5», «pol 5» sin punto…
+_MID_RE = r"(?:\s+catastral(?:es)?)?(?:\s*:)?"
+_POL_RE = rf"(?<![a-zñ])pol(?:igono|ig\.?|\.|(?=\s*\d)){_MID_RE}"
+_PAR_RE = rf"(?<![a-zñ])(?:parc(?:ela|\.|(?=\s*\d))|par\.(?=\s*\d)){_MID_RE}"
+# «parcela 7, 8 y 9.», en singular, solo si la lista cierra ahí: «parcela 7 y 36 olivos», no.
+_PARS_RE = (
+    r"(?<![a-zñ])parcela(?:s|(?=\s*(?:\d{1,5}\s*,\s*)*\d{1,5}\s*,?\s*[ye]\s+\d{1,5}"
+    rf"\s*(?:[.,](?!\d)|[;)\n\f]|$))){_MID_RE}"
+)
 # «parcelas 94, 150 y 151». Solo en cifra. Para donde empieza una medida: en
 # «parcelas 5 y 6, 2 km» y en «parcelas 5, 6 y 1.510 m2» son la 5 y la 6. De «94 a
 # 97» o «94/95» no se lee nada: no se sabe si es un tramo.
@@ -284,8 +291,8 @@ _LIST_RE = (
     rf"((?:{_NO_RE}\d{{1,5}}\s*,\s*)*{_NO_RE}\d{{1,5}}\s*,?\s*[ye]\s+{_ITEM_RE}"
     rf"|{_ITEM_RE}(?:,\s+{_ITEM_RE})*)(?!\s*(?:al?\s|[-–/])\s*\d[\d.,]*\b(?!\s*(?:km|kilom|m\b|metro|min)))"
 )
-_POLPARS = rf"{_POL_RE}\s*{_NUM_RE}[^\d.;]{{0,25}}?(?<![a-zñ])parcelas\s*{_LIST_RE}"
-_PARSPOL = rf"(?<![a-zñ])parcelas?\s*{_LIST_RE}[^\d.;]{{0,25}}?{_POL_RE}\s*{_NUM_RE}"
+_POLPARS = rf"{_POL_RE}\s*{_NUM_RE}[^\d.;]{{0,25}}?{_PARS_RE}\s*{_LIST_RE}"
+_PARSPOL = rf"(?<![a-zñ])parcelas?{_MID_RE}\s*{_LIST_RE}[^\d.;]{{0,25}}?{_POL_RE}\s*{_NUM_RE}"
 _POLPAR = rf"{_POL_RE}\s*{_NUM_RE}[^\d.;]{{0,25}}?{_PAR_RE}\s*{_NUM_RE}"
 _PARPOL = rf"{_PAR_RE}\s*{_NUM_RE}[^\d.;]{{0,25}}?{_POL_RE}\s*{_NUM_RE}"
 # Todas a la vez y de izquierda a derecha: en «parcela 5 del polígono 8 y parcela 3
@@ -294,6 +301,10 @@ _CITED_TXT = re.compile("|".join((_POLPARS, _PARSPOL, _POLPAR, _PARPOL)))
 # «DEHESA 20 PARCELA 531»: paraje, polígono y parcela sin la palabra «polígono».
 _BARE_TXT = re.compile(
     rf"\b(?!parcela|numero|calle)[a-zñ]{{4,}}\s+(\d{{1,3}})\s+{_PAR_RE}\s+(\d{{1,5}})\b"
+)
+# «Polígono 2, 47.»: así empiezan los anuncios cuya dirección es el polígono y la parcela.
+_ADDRESS_TXT = re.compile(
+    r"\s*(?:diseminado(?:\s+\d+)?\s*\.?\s+)?poligono\s+(\d{1,3})(?:\s+[a-zñ]+){0,2}\s*\.?\s*,\s*(\d{1,5})(?=\s*(?:\.(?!\d)|$))"
 )
 
 
@@ -461,6 +472,8 @@ def polygon_parcel_from_text(text: str) -> list[tuple[str, str, bool]]:
             continue
         found += [(pol1 or pol2 or pol3 or pol4, n, True) for n in numbers]
     found += [(*m.groups(), False) for m in _BARE_TXT.finditer(t)]
+    if address := _ADDRESS_TXT.match(t):
+        found.append((*address.groups(), False))
     out: list[tuple[str, str, bool]] = []
     for a, b, explicit in found:
         pol, par = _num(a), _num(b)

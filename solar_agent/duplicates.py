@@ -22,6 +22,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 
+from .geo.geolocate import wrong_control
 from .geo.nomenclator import plain
 from .models import Parcel
 from .textparse import polygon_parcel_from_text, refs_from_text
@@ -47,7 +48,8 @@ def _areas(text: str) -> set[int]:
 
 def _cited(p: Parcel) -> set[str]:
     """Polígono y parcela (``PPPNNNNN``) de las fincas rústicas que cita el anuncio."""
-    refs = [*refs_from_text(p.description), re.sub(r"\W", "", p.ref_catastral).upper()]
+    own = "" if wrong_control(p.ref_catastral) else p.ref_catastral  # mal copiada: no cuenta
+    refs = [*refs_from_text(p.description), re.sub(r"\W", "", own).upper()]
     out = {r[6:14] for r in refs if re.match(r"\d{5}[A-Z]\d{8}", r)}
     named = polygon_parcel_from_text(p.description)
     return out | {f"{int(pol):03d}{int(par):05d}" for pol, par, sure in named if sure}

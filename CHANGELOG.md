@@ -84,6 +84,9 @@ Three more in the location of the parcel:
   proposal no longer says "high confidence"; areas read 5.832 m², not 5,832.
 - **Coordinates written in the listing** (decimal, degrees or UTM) now count in the evidence card
   as the exact point; they were ignored there, and only decimals were read.
+- **More ways of citing a parcel are read:** "pol 23 parc 12", "polígono: 5 / parcela: 7",
+  "parcela catastral 118 del polígono 4", and portal addresses such as "Polígono 2, 47."; the
+  last ones count as a hint, not as a statement.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 

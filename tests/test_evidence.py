@@ -224,6 +224,28 @@ def test_nivel_del_nombre():
     assert ev.name_level(["NC"], words) == "sin_nombre"
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Pol 23, parc 12", [("23", "12", True)]),
+        ("Pol. 23, par. 12", [("23", "12", True)]),
+        ("Polígono: 5 / Parcela: 7", [("5", "7", True)]),
+        ("Poligono n 5 Parcela n 7", [("5", "7", True)]),
+        ("Parcela catastral número 118 del polígono 4", [("4", "118", True)]),
+        ("Polígono 5, parcela 7 y 8.", [("5", "7", True), ("5", "8", True)]),
+        ("Polígono 5, parcela 7 y 36 olivos", [("5", "7", True)]),
+        ("Polígono 2, 47. Bonita finca", [("2", "47", False)]),
+        ("Diseminado 27. Polígono 8., 6. Conoce", [("8", "6", False)]),
+        ("Polígono 17 Ejido, 31. Buena finca", [("17", "31", False)]),
+        ("Polígono 2, 47 ha de olivar", []),
+        ("Finca de recreo. Polígono 2, 47.", []),
+        ("El pol 3 de atletismo", []),
+    ],
+)
+def test_citas_como_las_escriben_los_portales(text, expected):
+    assert polygon_parcel_from_text(text) == expected
+
+
 def test_un_cultivo_no_es_un_paraje():
     for text, level in (
         ("Terreno de olivar de 3 ha en Baena", "parte"),
