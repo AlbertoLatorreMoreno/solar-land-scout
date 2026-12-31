@@ -87,7 +87,8 @@ def listing_province(parcel, cfg: dict) -> tuple[str, str]:
     Manda el municipio, si está escrito como en la lista oficial; luego la provincia que
     da el anuncio, y luego la del núcleo, si todos los que se llaman así están en la misma.
     En esos casos es la del «anuncio». Si no, se supone la configurada, que es «dudosa» si
-    hay sitios con ese nombre en varias: sirve para buscar, no para dar nada por verificado.
+    hay sitios con ese nombre en varias, o si el nomenclátor no contesta y no se sabe: sirve
+    para buscar, no para dar nada por verificado.
     """
     names, said = trozos_municipio(parcel.municipality)
     towns = {PROVINCIA[m] for n in names if (m := municipio_exacto(n))}
@@ -96,7 +97,10 @@ def listing_province(parcel, cfg: dict) -> tuple[str, str]:
     said = said or parcel.province
     if province_code(said):
         return said, "anuncio"
-    homes = {h for n in names for h in settlement_municipalities(cfg, n) or ()}
+    answers = [settlement_municipalities(cfg, n) for n in names if n]
+    if None in answers:  # «San José» no es San José del Valle porque nadie conteste
+        return cfg.get("geolocate", {}).get("province", ""), "dudosa"
+    homes = {h for found in answers for h in found}
     towns = {PROVINCIA.get(municipio_oficial(h) or "", "") for h in homes}
     if len(towns) == 1 and towns != {""}:
         return towns.pop(), "anuncio"
@@ -148,7 +152,8 @@ def validate_location(
     Devuelve ``ok`` y los datos oficiales (clase, municipio, superficie y
     coordenadas). ``checks`` dice qué se comprobó; ``None`` = no comprobable
     (el anuncio no indica municipio o superficie), que no cuenta como fallo. Si lo que falta
-    es la respuesta de un servicio, no hay ``ok`` ni rechazo: ``unavailable``.
+    es la respuesta de un servicio, no hay ``ok`` ni rechazo: ``unavailable``. Si es la del
+    nomenclátor, ``town_unknown`` lo dice.
     Con ``area_check=False`` la diferencia de superficie se anota, pero no
     rechaza: ya la han sopesado la ficha de pruebas o la persona que elige.
     ``province`` es la del anuncio, si se sabe: distingue los núcleos que se llaman igual.
@@ -211,10 +216,11 @@ def validate_location(
     if muni_ok is None and municipality_matches(det["municipality"], municipality) is False:
         if not out["reasons"]:  # con otro motivo, sí se rechaza
             out["unavailable"] = True
-        out["reasons"].append(
+        out["town_unknown"] = (
             f"no se sabe si «{municipality}» es de {det['municipality']}: el nomenclátor de "
             "Andalucía no contesta o su lista viene cortada"
         )
+        out["reasons"].append(out["town_unknown"])
     out["ok"] = not out["reasons"]
     return out
 
@@ -749,7 +755,7 @@ def verify_result(
     if val["ok"] and origin == "dudosa" and not (chosen_ref or cited):
         val["ok"] = False
         val["reasons"].append(
-            f"hay sitios llamados «{p.municipality}» en varias provincias y el anuncio no dice "
+            f"puede haber sitios llamados «{p.municipality}» en varias provincias y el anuncio no dice "
             "en cuál está (añade la columna «provincia»)"
         )
         if dossier:  # sus candidatas quedan para elegir a mano

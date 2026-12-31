@@ -18,6 +18,7 @@ from solar_agent.sources.boe import (
     parse_value,
     surface_from_text,
 )
+from solar_agent.textparse import polygon_parcel_from_text, refs_from_text
 
 SEARCH_HTML = """
 <div class="listadoResult"><ul>
@@ -61,7 +62,7 @@ REF = "<tr><th>Referencia catastral</th><td><a href='#'>29015A012000340000XY</a>
 CALM_LAND = (
     "Suerte de tierra calma al sitio de Cerro Gordo, de dos hectáreas. Linda: norte, "
     "Don Zutano Pérez Gil; sur, arroyo. TITULARIDADES Nombre: FULANA Apellidos: LOPEZ RUIZ "
-    "N.I.F.: 12.345.678-Z. El olivar que tocara a Mengano Ruiz Soto queda al este."
+    "N.I.F.: 12.345.678-Z. Allí vivió Mengano Ruiz Soto, que la vendió."
 )
 
 
@@ -95,6 +96,40 @@ def test_parse_detail_extrae_los_datos_del_bien():
     assert d["descripcion"].startswith("100% PLENO DOMINIO")
     assert d["tipo"] == "terreno"
     assert d["size_m2"] == 25_000
+
+
+A, B = "29015A01200034", "29015A01200035"
+
+
+@pytest.mark.parametrize(
+    ("field", "expected"),
+    [
+        (f"{A}0000LG", (f"{A}0000LG", [])),
+        ("29015 A 012 00034 0000 LG", (f"{A}0000LG", [])),
+        (f"RC {A}", (A, [])),
+        (f"{A} {B}", ("", [A, B])),
+        (f"{A}0000LG {B}0000LQ", ("", [A, B])),
+        (f"RC {A}0000ZZ", (f"{A}0000ZZ", [])),  # mal copiada: se avisa después
+        ("5011501DISEMIN", ("5011501DISEMIN", [])),
+        ("DESCONOCIDA", ("", [])),
+        ("IDUFIR 29005000123456", ("", [])),
+        ("POLIGONO 12 PARCELA 34", ("", [])),
+    ],
+)
+def test_el_campo_de_la_referencia(field, expected):
+    assert boe.parse_ref(field) == expected
+
+
+def test_lo_que_diga_el_campo_sin_ser_una_referencia_no_se_pierde():
+    def read(field):
+        ref = f"<tr><th>Referencia catastral</th><td>{field}</td></tr>"
+        return parse_detail(goods((RUSTIC, "Olivar. Linda: norte, camino"), extra=ref))
+
+    d = read("POLIGONO 12 PARCELA 34")
+    assert polygon_parcel_from_text(d["descripcion"]) == [("12", "34", True)]
+    d = read(f"{A} {B}")
+    assert d["referencias"] == refs_from_text(d["descripcion"]) == [A, B]
+    assert read("DESCONOCIDA")["descripcion"] == "Olivar. Linda: norte, camino"
 
 
 def test_valor_de_la_subasta():
@@ -216,6 +251,10 @@ def test_cada_lote_de_suelo_es_un_terreno_con_su_valor(cfg, portal):
         ("SOCIEDADES CITADAS.17,36% DEL PLENO DOMINIO", "el 17,36 %"),
         ("Una tercera parte indivisa de la finca", "parte indivisa"),
         ("Nuda propiedad de una suerte de tierra", "nuda propiedad"),
+        ("Se vende la mitad de la finca rústica", "la mitad"),
+        ("La mitad de la finca", "la mitad"),
+        ("La mitad de la finca es olivar", ""),
+        ("Olivar que ocupa la mitad de la finca", ""),
         ("100 % del pleno dominio de olivar", ""),
         ("Olivar que ocupa el 30 % de la finca", ""),
         ("Finca con una mitad indivisa del pozo", ""),
@@ -265,7 +304,7 @@ def test_ni_nombres_ni_nif_en_la_cache_ni_en_las_consultas(cfg, portal, monkeypa
     [parcel] = boe.load_auctions(cfg, "malaga")
     assert any("Cerro Gordo" in q for q in asked)  # el paraje sí se busca
     assert not any("sub" in q.lower() for q in asked)  # el número de subasta, no
-    # El anonimizador no reconoce «que tocara a…», pero ese nombre tampoco sale.
+    # El anonimizador no reconoce «vivió…», pero ese nombre tampoco sale.
     assert "Mengano" in parcel.description and not any("Mengano" in q for q in asked)
 
     cache = "".join(p.read_text(encoding="utf-8") for p in _cache_dir(cfg).glob("*.json"))

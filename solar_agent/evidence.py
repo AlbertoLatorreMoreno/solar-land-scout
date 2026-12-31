@@ -76,6 +76,7 @@ from .geo.nomenclator import nga_search, plain
 from .geo.ocr import printed_refs
 from .geo.plan_context import Scenes
 from .geo.plan_shape import captures, read_plans
+from .pii import redact
 from .textparse import (
     areas_from_text,
     linderos_from_text,
@@ -280,6 +281,12 @@ def placed_elsewhere(muni: Municipality, clues: Clues) -> str:
 # ── Anclas ───────────────────────────────────────────────────────────
 
 
+def public_names(toponyms: list[str], text: str) -> list[str]:
+    """Los topónimos que siguen en ``text`` una vez anonimizado: los demás pueden ser personas."""
+    shown = " ".join(redact(text).split())
+    return [name for name in toponyms if redact(name) in shown]
+
+
 def find_anchors(
     cfg,
     toponyms,
@@ -293,9 +300,11 @@ def find_anchors(
 
     Solo cuentan los que caen dentro del municipio (hay parcelas suyas a < 300 m).
     ``near``: nombres que añade el agente; las coordenadas las busca siempre el código.
+    No se envía ninguno con datos personales o con marcas de anonimizado.
     """
     out: dict[str, list] = {"nga": [], "osm": []}
-    for name in [*toponyms[:6], *(near or [])[:4]]:
+    names = [*toponyms[:6], *(near or [])[:4]]
+    for name in (n for n in names if not {"[", "]"} & set(redact(n))):
         for h in nga_search(cfg, name, municipality):
             out["nga"].append((h["lat"], h["lon"], h["nombre"]))
         if use_osm:
@@ -1162,7 +1171,8 @@ def locate(text: str, municipality: str, province: str, cfg: dict, *,
     if scenes:
         clues.signals.around = scenes.levels()
     clues.elsewhere = placed_elsewhere(muni, clues)
-    anchors = find_anchors(cfg, clues.toponyms, town, province, muni, use_osm, clues.hints.near)
+    names = public_names(clues.toponyms, text)
+    anchors = find_anchors(cfg, names, town, province, muni, use_osm, clues.hints.near)
     size = int(vcfg.get("shortlist", SHORTLIST))
     dossier = shortlist(clues, muni, anchors, size=size, cat=cat_municipality(cfg, code))
     details = fetch_details([c.ref for c in dossier.candidates if not has_details(c)], cfg)

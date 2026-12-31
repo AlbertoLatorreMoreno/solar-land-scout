@@ -161,6 +161,18 @@ Three more in the location of the parcel:
 - The benchmark no longer takes a reference with wrong control letters as the right answer.
 - A parcel the listing does not cite is no longer accepted because it contains the listing's exact
   point when its area is over 10 % off.
+- **Personal data, again:** full names were left in 9 of the 75 development auctions ("plot 7 of X",
+  "land of X's widow", "X and a track"…); now only a title of nobility in one. IBANs are removed too. Bordering
+  plots, reservoirs and streams that used to go with the names are kept. A place name that may be
+  a person is no longer sent to Nominatim or the gazetteer: 2 of 188 are held back. Auction lists
+  cached by earlier versions are not reused.
+- **Fixed: with the gazetteer down, a village became a town with a similar name** ("San José" was
+  looked up in San José del Valle). The province is now in doubt and nothing is taken for verified.
+- **Auctions:** the cadastral reference field may hold two references, "RC …" or a polygon and
+  parcel. Two references are now reported and looked up together; they were called miscopied, or only
+  the first was read. Text that is not a reference no longer blocks the search. An urban reference
+  whose town cannot be checked no longer discards the plot, and "half of the property" is read as a
+  partial sale.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 

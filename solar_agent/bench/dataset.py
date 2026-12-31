@@ -36,7 +36,14 @@ from ..geo.geolocate import (
     wrong_control,
 )
 from ..pii import contains_pii, redact
-from ..sources.boe import PROVINCES, RUSTIC_SUBTYPE, lot_field, parse_goods, parse_search
+from ..sources.boe import (
+    PROVINCES,
+    RUSTIC_SUBTYPE,
+    lot_field,
+    parse_goods,
+    parse_ref,
+    parse_search,
+)
 
 log = logging.getLogger(__name__)
 
@@ -109,7 +116,7 @@ def make_case(auction_id: str, lot: dict, province_name: str, cfg: dict) -> Case
     category = lot["category"]
     municipality = lot_field(fields, "Localidad")
     province = lot_field(fields, "Provincia") or province_name
-    written = lot_field(fields, "Referencia catastral")
+    written, _ = parse_ref(lot_field(fields, "Referencia catastral"))
     # Mal copiada puede existir y ser otra parcela: no sirve de clave de respuesta.
     struct_rc = "" if wrong_control(written) else normalize_ref(written)
 

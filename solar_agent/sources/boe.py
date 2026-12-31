@@ -30,6 +30,8 @@ from ..pii import redact
 from ..textparse import (
     _WORDS_RE,
     _deaccent,
+    polygon_parcel_from_text,
+    refs_from_text,
     surface_m2_from_text,
     toponyms_from_text,
     words_to_number,
@@ -105,6 +107,12 @@ _INDIVISA = (
 _HALF_OF = (
     rf"(?<!\bpor )\b(?:mitad|{_ORDINAL})\s+(?:(?:de|del)\s+)?(?:(?:la|su)\s+)?{_OWN}"
     rf"|\b{_OWN}\s+de\s+(?:una|la)\s+(?:mitad|{_ORDINAL})"
+)
+# «La mitad de la finca», si es lo que se vende y no lo que ocupa el olivar.
+_HALF_FINCA = (
+    rf"(?:{_AT_START}(?:la|una)?\s*|\b(?:subasta|venden?|venta|enajenan?|embargad[oa]|adjudica)\s+"
+    rf"(?:de\s+)?(?:la|una)\s+)(?:mitad|{_ORDINAL})\s+del?\s+(?:(?:la|esta|una)\s+)?"
+    r"(?:finca|parcela|suerte|terreno|olivar)\b(?!\s+(?:es|esta|son|se|tiene)\b)"
 )
 # La parte es de un anejo (el pozo, el camino), no de la finca.
 _ANNEX_RE = re.compile(
@@ -229,6 +237,23 @@ def parse_value(html: str) -> int | None:
     return parse_eur(m.group(1)) if m else None
 
 
+# Una referencia sola, sin separadores; también de una construcción («5011501DISEMIN»).
+_ONE_REF_RE = re.compile(r"(?:\d{5}[A-Z]\d{8}|(?!\d{14})\d{7}[0-9A-Z]{7})(?:\d{4}[A-Z]{2})?")
+
+
+def parse_ref(field: str) -> tuple[str, list[str]]:
+    """``(la referencia, todas si hay varias)`` del campo «Referencia catastral»."""
+    one = re.sub(r"[\s.\-/]+", "", field).upper()
+    if _ONE_REF_RE.fullmatch(one):
+        return one, []
+    # Con algo más escrito («RC …»), o varias. Las mal copiadas no se cuentan.
+    refs = refs_from_text(field)
+    if len(refs) > 1:
+        return "", refs
+    miscopied = _ONE_REF_RE.search(one)
+    return refs[0] if refs else miscopied.group() if miscopied else "", []
+
+
 def parse_detail(html: str) -> dict:
     """Localidad, descripción, RC y superficie del bien que interesa.
 
@@ -245,9 +270,11 @@ def parse_detail(html: str) -> dict:
     land = rustic or [g for g in goods if looks_like_land(lot_field(g["fields"], "Descripci"))]
     fields = (land or goods)[0]["fields"]
     raw = lot_field(fields, "Descripci")
-    ref = re.match(
-        r"[0-9A-Z]{14,20}", re.sub(r"[\s.\-/]+", "", lot_field(fields, "Referencia cat"))
-    )
+    given = lot_field(fields, "Referencia cat")
+    ref, several = parse_ref(given)
+    text = raw
+    if several or (not ref and polygon_parcel_from_text(given)):  # lo lee la ficha de pruebas
+        text = f"{raw}\n\nReferencia catastral: {given}."
     size = surface_m2_from_text(raw) or surface_m2_from_text(
         lot_field(fields, "Información adicional")
     )
@@ -255,8 +282,9 @@ def parse_detail(html: str) -> dict:
         "tipo": "terreno" if land else "",
         "rustica": bool(rustic),
         "localidad": lot_field(fields, "Localidad").title(),
-        "ref_catastral": ref.group() if ref else "",
-        "descripcion": redact(raw),
+        "ref_catastral": ref,
+        "referencias": several,
+        "descripcion": redact(text),
         "parcial": partial_right(raw),
         "size_m2": int(size) if size else None,
     }
@@ -285,7 +313,7 @@ def _shares(text: str):
                 yield f"{num}/{den}"
     for m in found(_INDIVISA):
         yield "mitad indivisa" if "mitad" in m[0] else "parte indivisa"
-    for m in found(_HALF_OF):
+    for m in found(rf"{_HALF_OF}|{_HALF_FINCA}"):
         yield "la mitad" if "mitad" in m[0] else "una parte"
 
 
@@ -375,6 +403,7 @@ def _row(ref: str, url: str, province: str, lot: int, value: int | None, det: di
         "url": f"{url}&ver=3&idLote={lot}" if lot else url,
         "descripcion": det["descripcion"],
         "ref_catastral": det["ref_catastral"],
+        "referencias": det["referencias"],
         "parcial": det["parcial"],
         "rustica": det["rustica"],
         "source": "subastas-boe",
@@ -395,8 +424,8 @@ def fetch_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) -
     if province not in PROVINCES:
         raise ValueError(f"Provincia desconocida: {province!r}. Opciones: {', '.join(PROVINCES)}")
     code, name = PROVINCES[province]
-    # v2: descripción anonimizada. La v1 la guardaba tal cual: no se reutiliza.
-    key = f"boe_subastas:v4:{province}:{max_details}"
+    # Cambia cuando cambia lo que se guarda. v5: el anonimizador tapa más nombres.
+    key = f"boe_subastas:v5:{province}:{max_details}"
     cached = get_json(cfg, key, ttl_days=1)
     if cached:  # una lista vacía no se da por buena
         return cached
@@ -460,8 +489,8 @@ def reference_doubt(val: dict, municipality: str, listed_m2: float | None) -> st
     Lo que no se puede comparar (la subasta no da superficie) no cuenta como duda.
     """
     out = []
-    if val.get("unavailable"):
-        out.append(f"{val['reasons'][0]}. Vuelve a comprobarlo más tarde.")
+    if unknown := val.get("town_unknown") or (val.get("unavailable") and val["reasons"][0]):
+        out.append(f"{unknown}. Vuelve a comprobarlo más tarde.")
     if val["checks"].get("municipality") is False:
         out.append(
             f"la referencia catastral es de {val['municipality']} y la subasta dice "
@@ -494,8 +523,10 @@ def load_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) ->
     cuadran, la parcela lleva la duda anotada y su veredicto será provisional.
     Las que el Catastro clasifica como urbanas NO se omiten: el evaluador las
     descarta con el motivo «suelo urbano según el Catastro», así todas aparecen
-    en el resultado (si la urbana es de otro municipio, no se usa: queda la duda). Sin referencia, las coordenadas se aproximan por
-    localidad/paraje y el veredicto es provisional hasta verificar la parcela.
+    en el resultado (si la urbana es de otro municipio, o no se sabe, no se usa: queda la
+    duda). Con varias referencias se parte de la primera y las busca todas la ficha de
+    pruebas. Sin referencia, las coordenadas se aproximan por localidad/paraje y el veredicto
+    es provisional hasta verificar la parcela.
     """
     _, name = PROVINCES[province]
     parcels: list[Parcel] = []
@@ -503,7 +534,8 @@ def load_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) ->
         lat = lon = None
         listed = row["size_m2"]
         precision, size, cls, doubt = PRECISION_APPROX, listed, "", ""
-        rc = normalize_ref(row.get("ref_catastral"))
+        several = row.get("referencias") or []
+        rc = normalize_ref(several[0] if several else row.get("ref_catastral"))
         val, given, point = {}, row["ref_catastral"], ""
         if wrong_control(row.get("ref_catastral")):
             doubt = (
@@ -518,8 +550,16 @@ def load_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) ->
                 cfg=cfg,
                 province=name,
             )
-        if val.get("cls") == "UR" and val["checks"].get("municipality") is False:
-            # Urbana y de otro municipio: la referencia está mal. No sirve ni para descartar.
+        other_town = val.get("town_unknown") or val.get("checks", {}).get("municipality") is False
+        if several:
+            doubt = (
+                f"la subasta da {len(several)} referencias catastrales ({', '.join(several)}). "
+                "Comprueba qué parcelas se venden."
+            )
+            if val.get("lat") is not None and not other_town:
+                lat, lon = val["lat"], val["lon"]
+        elif val.get("cls") == "UR" and other_town:
+            # Urbana y de otro municipio, o no se sabe: no sirve ni para descartar.
             doubt = reference_doubt(val, row["municipality"], listed)
         elif val.get("cls") == "UR" and row.get("rustica") and _SCATTERED_RE.match(rc):
             # La casa de la finca: no dice cuánto mide ni que el suelo sea urbano, pero sí

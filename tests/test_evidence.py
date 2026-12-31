@@ -530,6 +530,18 @@ def test_superficie_identica_sin_toponimo(cfg, mundo):
     )
 
 
+def test_no_se_busca_fuera_lo_que_puede_ser_una_persona(cfg, mundo, monkeypatch):
+    asked = []
+    monkeypatch.setattr(ev, "nga_search", lambda cfg, name, *a: asked.append(name) or [])
+    monkeypatch.setattr(
+        ev, "nominatim_candidates", lambda cfg, q, limit=5: asked.append(q.split(",")[0]) or []
+    )
+    text = "Olivar al sitio de LOS POZUELOS. Propietario llamado Eusebio Gil Mora."
+    ev.locate(text, "BOLLULLOS DE LA MITACION", "Sevilla", cfg, area_m2=5000)
+    ev.find_anchors(cfg, ["[PERSONA] y otros"], "Ronda", "Málaga", None)
+    assert set(asked) == {"POZUELOS"}
+
+
 def test_poligono_y_parcela_citados_sin_ancla(cfg, mundo):
     mundo["anchors"] = []
     res = _locate("PARCELA CINCUENTA Y SEIS DEL POLIGONO CUATRO, DE 50 AREAS", cfg)

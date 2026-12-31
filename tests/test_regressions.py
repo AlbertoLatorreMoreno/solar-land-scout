@@ -115,6 +115,27 @@ def test_suelo_urbano_de_otro_municipio_no_descarta(cfg, fake_geo, monkeypatch):
     assert r.verdict == "REVISAR" and r.provisional and "RONDA" in r.notes[0]
 
 
+def test_suelo_urbano_de_un_municipio_sin_comprobar_no_descarta(cfg, fake_geo, monkeypatch):
+    _patch_catastro(monkeypatch, cls="UR", municipality="RONDA")
+    monkeypatch.setattr(verification, "settlement_municipalities", lambda *a: None)  # no contesta
+    row = {**ROW, "municipality": "Aldea Rara", "size_m2": 120_000}
+    monkeypatch.setattr(boe, "fetch_auctions", lambda *a: [row])
+    [p] = boe.load_auctions(cfg, "malaga")
+    r = evaluate_parcel(p, cfg)
+    assert (r.verdict, r.provisional) == ("REVISAR", True) and "no se sabe si" in r.notes[0]
+
+
+def test_varias_referencias_se_avisan_y_se_buscan_todas(cfg, monkeypatch):
+    refs = ["29094A00800243", "29094A00800244"]
+    row = {**ROW, "ref_catastral": "", "referencias": refs}
+    monkeypatch.setattr(boe, "fetch_auctions", lambda *a: [row])
+    _patch_catastro(monkeypatch)
+    [p] = boe.load_auctions(cfg, "malaga")
+    assert "2 referencias" in p.doubt and all(ref in p.doubt for ref in refs)
+    # Sin referencia puesta, la busca la ficha de pruebas; de momento, cerca de la primera.
+    assert (p.ref_catastral, p.coord_precision, p.lat) == ("", "aproximada", 36.812)
+
+
 def test_boe_no_omite_lo_urbano_lo_marca_para_descartar(cfg, monkeypatch):
     monkeypatch.setattr(boe, "fetch_auctions", lambda cfg, p, m: [dict(ROW)])
     _patch_catastro(monkeypatch, cls="UR")
