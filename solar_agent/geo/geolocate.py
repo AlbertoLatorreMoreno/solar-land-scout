@@ -66,6 +66,20 @@ _RC_TAIL = re.compile(r"([0-9A-Z]{6})(?![0-9A-Z])|[\s.\-–/]*(0\d{3})[\s.\-–/
 _LATLON_RE = re.compile(r"(-?\d{1,2}[.,]\d{3,7})\s*[,; ]\s*(-?\d{1,2}[.,]\d{3,7})")
 
 
+_DMS_RE = re.compile(
+    r"(\d{1,2})\s*[º°]\s*(\d{1,2})\s*['’′´]\s*(?:(\d{1,2}(?:[.,]\d+)?)\s*(?:\"|''|’’|”|″|´´)?)?"
+    r"\s*([NOW])\b"
+)
+# «36.8694 N, 4.7440 O» y «N 36.8694, W 4.7440».
+_LETTER_AFTER = re.compile(r"(?<![\d.,-])(\d{1,2}[.,]\d{3,7})\s*[º°]?\s*([NOW])\b")
+_LETTER_BEFORE = re.compile(
+    r"\bN\s*:?\s*(\d{2}[.,]\d{3,7})\s*[º°]?[\s,;]*[OW]\s*:?\s*(\d[.,]\d{3,7})\b"
+)
+_UTM_RE = re.compile(
+    r"(?<![\d.,])([1-8]\d{2}\.?\d{3})(?:[.,]\d{1,3})?\D{1,15}?(4\.?[01]\d{2}\.?\d{3})(?![\d.]\d)"
+)
+
+
 # ── Utilidades de texto ──────────────────────────────────────────
 
 
@@ -132,20 +146,53 @@ def parse_poligono_parcela(text: str) -> list[tuple[str, str]]:
     return uniq
 
 
+def _signed(text: str) -> str:
+    """Las coordenadas en grados, minutos y segundos o con N/O/W, como decimales con signo."""
+
+    def dms(m) -> str:
+        deg = int(m[1]) + int(m[2]) / 60 + float((m[3] or "0").replace(",", ".")) / 3600
+        return f" {'-' if m[4] in 'OW' else ''}{deg:.6f} "
+
+    out = _DMS_RE.sub(dms, text)
+    out = _LETTER_BEFORE.sub(r" \1 , -\2 ", out)
+    out = _LETTER_AFTER.sub(lambda m: f" {'-' if m[2] in 'OW' else ''}{m[1]} ", out)
+    return re.sub(r"(?<=\d)\s*[º°]", "", out)
+
+
+def _utm_hints(text: str) -> list[tuple[float, float]]:
+    """Pares X/Y en UTM, si el texto dice que lo son; sin huso, el 30."""
+    if not re.search(r"\b(?:UTM|ETRS\s*-?89|HUSO)\b", text, re.I):
+        return []
+    from .catastro_atom import from_utm  # (importa este módulo)
+
+    zone = re.search(r"\b(?:huso|zona|H)\s*:?\s*(29|30)\b|\b(29|30)\s*[NS]\b", text, re.I)
+    zone = int(zone[1] or zone[2]) if zone else 30
+    pairs = [(a.replace(".", ""), b.replace(".", "")) for a, b in _UTM_RE.findall(text)]
+    return [from_utm(float(x), float(y), zone) for x, y in pairs]
+
+
 def parse_latlon_hints(text: str) -> list[tuple[float, float]]:
-    """Pares lat/lon plausibles para el sur de España (sanity-check ligero)."""
-    out = []
-    for a, b in _LATLON_RE.findall(text or ""):
-        try:
-            x, y = float(a.replace(",", ".")), float(b.replace(",", "."))
-        except ValueError:
-            continue
+    """Puntos del sur de España escritos en el texto: decimales, grados o UTM."""
+    text = text or ""
+    found = []
+    for a, b in _LATLON_RE.findall(_signed(text)):
+        x, y = float(a.replace(",", ".")), float(b.replace(",", "."))
         # Decide cuál es lat (≈36-38) y cuál lon (≈-7..-1) para Andalucía.
-        for lat, lon in ((x, y), (y, x)):
-            if 35.0 <= lat <= 39.0 and -8.0 <= lon <= 0.0:
-                out.append((lat, lon))
-                break
-    return out
+        found.append((x, y) if x > y else (y, x))
+    found += _utm_hints(text)
+    good = (p for p in found if 35.0 <= p[0] <= 39.0 and -8.0 <= p[1] <= 0.0)
+    return list(dict.fromkeys(good))
+
+
+def written_point(text: str) -> tuple[float, float] | None:
+    """El punto que da el texto, o el centro si da las esquinas de la finca.
+
+    Con puntos a más de 1 km entre sí no se sabe cuál es el suyo: None.
+    """
+    points = parse_latlon_hints(text)
+    if not points or any(haversine_km(*points[0], *p) > 1 for p in points):
+        return None
+    return tuple(sum(c) / len(points) for c in zip(*points, strict=True))
 
 
 # ── Cliente Catastro ─────────────────────────────────────────────

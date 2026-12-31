@@ -251,6 +251,9 @@ def test_la_verificacion_pasa_el_punto_y_los_planos(cfg, monkeypatch):
     seen.clear()
     p = Parcel("1", "Finca", 37.0, -5.0, municipality="Bollullos", description="Olivar")
     assert _by_evidence(p, cfg) and seen["point"] is None  # el centro del pueblo no es una pista
+    p.description = "Olivar en 37.0123, -5.0456"  # las coordenadas escritas, sí
+    assert _by_evidence(p, cfg) and seen["point"] == (37.0123, -5.0456)
+    assert seen["point_kind"] == "exacto"
 
 
 def test_reverificar_usa_el_punto_del_anuncio_no_el_ya_movido(monkeypatch, tmp_path):

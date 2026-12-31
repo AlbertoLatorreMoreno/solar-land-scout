@@ -48,6 +48,7 @@ from .geo.geolocate import (
     geolocate_listing,
     normalize_ref,
     service_failures,
+    written_point,
     wrong_control,
 )
 from .geo.municipios import (
@@ -58,6 +59,7 @@ from .geo.municipios import (
     trozos_municipio,
 )
 from .geo.nomenclator import nearest_home, settlement_municipalities
+from .listing_signals import POINT_EXACT
 from .models import PARTIAL_SALE, PRECISION_EXACT, Parcel, ViabilityResult, from_source_label
 from .pii import redact
 from .scoring import evaluate_parcel, select_candidates
@@ -265,6 +267,10 @@ def _by_evidence(parcel, cfg: dict, hints=None) -> dict | None:
     says = parcel.description or parcel.plans or parcel.point_kind
     if not (says and parcel.municipality) or parcel.ref_catastral:
         return None
+    point, kind = (parcel.lat, parcel.lon) if parcel.point_kind else None, parcel.point_kind
+    written = written_point(parcel.description)
+    if written and kind != POINT_EXACT:  # lo escribe quien vende, como el punto exacto
+        point, kind = written, POINT_EXACT
     province, origin = listing_province(parcel, cfg)
     for prov in (province,) if origin == "anuncio" else dict.fromkeys((province, "")):
         res = evidence.locate(
@@ -274,8 +280,8 @@ def _by_evidence(parcel, cfg: dict, hints=None) -> dict | None:
             cfg,
             area_m2=parcel.size_m2,
             hints=hints,
-            point=(parcel.lat, parcel.lon) if parcel.point_kind else None,
-            point_kind=parcel.point_kind,
+            point=point,
+            point_kind=kind,
             plans=parcel.plans,
             photos=[u for u in parcel.images or [] if u not in (parcel.plans or [])],
         )

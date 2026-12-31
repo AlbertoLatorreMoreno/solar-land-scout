@@ -1,11 +1,14 @@
 """Tests del geolocalizador (parseo puro, sin red)."""
 
+import pytest
+
 from solar_agent.config import load_config
 from solar_agent.geo.geolocate import (
     geolocate_listing,
     parse_cadastral_refs,
     parse_latlon_hints,
     parse_poligono_parcela,
+    written_point,
 )
 from solar_agent.models import Parcel
 
@@ -47,3 +50,36 @@ def test_geolocate_fallback_sin_datos():
     assert res["confidence"] == "none"
     assert res["lat"] == 36.72 and res["lon"] == -4.42
     assert "no se pudo localizar" in res["message"].lower()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Coordenadas 36.8694, -4.7440",
+        "Coordenadas: 36,8694 -4,7440",
+        "https://www.google.com/maps/@36.8694,-4.7440,15z",
+        "Está en 36°52'09.8\"N 4°44'38.4\"W, junto al camino",
+        "GPS 36.8694 N, 4.7440 O",
+        "GPS N 36.8694 W 4.7440",
+        "37 fanegas en 36.8694º, -4.7440º",
+        "UTM ETRS89 huso 30: X 344.533, Y 4.081.781",
+        "Coordenadas UTM X=344533,12 Y=4081781,40",
+    ],
+)
+def test_written_coordinates(text):
+    lat, lon = written_point(text)
+    assert abs(lat - 36.8694) < 0.001 and abs(lon + 4.744) < 0.001
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Superficie 37,125 y 4,500 metros",
+        "Precio 344.533 euros, tel. 4.081.781",
+        "Una en 36.8694, -4.7440 y otra en 37.1000, -4.2000",
+        "Finca de 36.500 O 4.500 metros",
+        "",
+    ],
+)
+def test_no_written_coordinates(text):
+    assert written_point(text) is None

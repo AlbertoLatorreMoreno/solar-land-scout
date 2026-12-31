@@ -82,6 +82,8 @@ Three more in the location of the parcel:
   it as a place.
 - Map: on phones the grid layers open from a button instead of covering the map; a rejected
   proposal no longer says "high confidence"; areas read 5.832 m², not 5,832.
+- **Coordinates written in the listing** (decimal, degrees or UTM) now count in the evidence card
+  as the exact point; they were ignored there, and only decimals were read.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 
