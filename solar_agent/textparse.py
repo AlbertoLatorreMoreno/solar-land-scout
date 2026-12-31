@@ -62,7 +62,7 @@ def words_to_number(words: str) -> int | None:
 def _num(token: str) -> float | None:
     token = token.strip()
     if re.fullmatch(_DIGITS_RE, token):
-        if re.fullmatch(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?", token):  # 12.500,00
+        if re.fullmatch(r"[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?", token):  # 12.500,00
             return float(token.replace(".", "").replace(",", "."))
         return float(token.replace(",", "."))
     n = words_to_number(token)
@@ -78,7 +78,10 @@ _UNIT_RE = (
     # «19.787 metros con setenta decímetros cuadrados»
     rf"|metros(?=\s*,?\s*(?:(?:y|con)\s+)?(?:{_DIGITS_RE}|{_WORDS_RE})\s+dec\s?imetros\s+cuadrados))"
 )
-_QTY_RE = re.compile(rf"(?P<n>{_DIGITS_RE}|{_WORDS_RE})\s*{_UNIT_RE}")
+# El número no puede empezar a mitad de otro ni de una palabra: «cuarenta ycinco metros» no son 5.
+_QTY_RE = re.compile(
+    rf"(?<!\d)(?<!\d[.,'’´-])(?P<n>{_DIGITS_RE}|(?<![a-z]){_WORDS_RE})\s*{_UNIT_RE}"
+)
 _FACTOR = {"ha": 10_000.0, "a": 100.0, "ca": 1.0, "m2": 1.0}
 
 
@@ -139,7 +142,7 @@ def surface_m2_from_text(text: str) -> float | None:
             and j < len(found)
             and found[j][2] in order
             and order[found[j][2]] > last
-            and re.fullmatch(r"[\s,;y]*", t[e : found[j][0]])
+            and re.fullmatch(r"[\s.,;y]*", t[e : found[j][0]])
         ):
             total += found[j][3] * _FACTOR[found[j][2]]
             last, e, size = order[found[j][2]], found[j][1], size + 1

@@ -153,6 +153,19 @@ def test_superficie_con_decimetros_y_sin_confundir_distancias():
 @pytest.mark.parametrize(
     ("text", "m2"),
     [
+        ("trece mil ochocientos cuarenta ycinco metros cuadrados", None),  # antes: 5
+        ("0.750 hectáreas", 7_500),  # antes: 750 ha
+        ("2 hectáreas. 75 áreas. 50 centiáreas", 27_550),  # antes: 20.000
+        ("polígono 12-450 m2", None),  # el 450 no va suelto
+    ],
+)
+def test_la_superficie_no_se_lee_a_mitad_de_un_numero(text, m2):
+    assert surface_m2_from_text(text) == m2
+
+
+@pytest.mark.parametrize(
+    ("text", "m2"),
+    [
         ("superficie de 43.914, 6 m² de carácter rústico", 43_914.6),
         ("Superficie: 35,000 m² con pozo de agua", 35_000),
         ("extensión de 177,862m².Sumérgete", 177_862),

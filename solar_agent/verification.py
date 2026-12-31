@@ -5,7 +5,8 @@ Flujo para cada candidato N1/N2 (ver :func:`solar_agent.scoring.select_candidate
 1. **Ficha de pruebas** (:mod:`solar_agent.evidence`): compara el texto, las fotos y los
    planos con las parcelas del municipio y acepta una solo si destaca con claridad.
 2. Si no, **cascada determinista** (:func:`~solar_agent.geo.geolocate.geolocate_listing`):
-   referencia catastral del anuncio o «polígono X, parcela Y» del texto.
+   referencia catastral del anuncio o «polígono X, parcela Y» del texto. No entra si
+   el texto cita varias parcelas y la ficha las ha dejado en duda.
 3. Si no basta y se pidió (``--verificar``), el **agente**: Claude Code con la
    suscripción del usuario. Si hay nombres oficiales del municipio (descarga
    CAT), aporta **pistas** (:mod:`solar_agent.agents.clues`) y la ficha se rehace
@@ -243,8 +244,20 @@ def _accepted(dossier: dict | None, method: str, source: str, extra=()) -> dict 
 def _by_rules(parcel, cfg: dict) -> tuple[dict | None, dict | None]:
     """``(ficha, encontrada)`` sin el agente: la ficha de pruebas y, si no, la cascada."""
     dossier = _by_evidence(parcel, cfg)
-    found = _accepted(dossier, "pruebas", "ficha de pruebas") or _cascade(parcel, cfg)
+    found = _accepted(dossier, "pruebas", "ficha de pruebas")
+    if not found and not _cites_several(dossier):
+        found = _cascade(parcel, cfg)
     return dossier, found
+
+
+def _cites_several(dossier: dict | None) -> bool:
+    """¿Cita el texto varias parcelas y la ficha no sabe cuál es la finca?
+
+    La cascada cogería la primera que lea, que puede ser la de un vecino: mejor que elija
+    una persona.
+    """
+    cited = [r for r in (dossier or {}).get("ranking", []) if r.get("direct") == "explicita"]
+    return len(cited) > 1
 
 
 def _from_twins(twins: list[Parcel], cfg: dict) -> dict | None:

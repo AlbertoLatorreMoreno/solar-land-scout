@@ -48,7 +48,7 @@ criterios y devuelve una **puntuación de 0 a 100** con un veredicto
   rotación de espejos de Overpass que relega a los que fallan (incluidos los que
   responden HTTP 200 con una página de error) y respaldo de fuentes oficiales a
   OpenStreetMap.
-- **Probado sin red.** 541 tests con las APIs simuladas y un doble de Claude
+- **Probado sin red.** 553 tests con las APIs simuladas y un doble de Claude
   Code, CI con Python 3.10–3.13, lint y formato con ruff.
 - **Privacidad desde el diseño.** Los nombres y NIF de los textos registrales
   se eliminan con un anonimizador de reglas antes de guardar nada o enseñárselo
@@ -246,7 +246,7 @@ solar_agent/            paquete Python (CLI: solar-agent)
 webapp/                 mapa web estático + servidor local opcional
 examples/               CSV de ejemplo, de la demo y plantilla
 docs/                   metodología (EN/ES), calibración, agente, benchmark y visión de producto
-tests/                  541 tests, sin red
+tests/                  553 tests, sin red
 .mcp.json               el servidor MCP para Claude Code (modo manual)
 .claude/commands/       /verificar-ubicacion (modo manual)
 ```

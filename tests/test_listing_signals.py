@@ -386,7 +386,7 @@ def test_el_agente_lee_los_planos_y_decide_el_codigo(cfg):
     out = clues.propose_hints(listing, cfg, (), runner=fake)
     call = fake.calls[0]
     assert out["hints"].plans == [ls.PlanNumbers("4", [56], [10])]
-    assert out["hints"].direct == [("4", "56", False)]  # leído en una imagen: cita dudosa
+    assert out["hints"].weak == ["00400056"] and not out["hints"].direct  # leído en una imagen
     assert call["cmd"][call["cmd"].index("--model") + 1] == "sonnet"
     assert json.loads(call["env"]["SOLAR_PLANOS"]) == ["p.png"]
     assert "Planos del anuncio: 1" in call["prompt"]

@@ -70,7 +70,9 @@ flowchart LR
 4. **The free cascade:** a cadastral reference or "polígono X, parcela Y" in the
    listing, resolved against the Catastro. It no longer reads the photos: it took the
    first reference it found there as the property, unchecked. The evidence card reads
-   them now, and weighs them ([below](#the-reference-printed-in-a-photo)).
+   them now, and weighs them ([below](#the-reference-printed-in-a-photo)). It is skipped
+   when the text cites several parcels and the card could not tell which is the property:
+   it would take the first one, which may be a neighbour's.
 5. **The agent**, only with `--verificar` and only for the candidates that
    neither of the above can place. It proposes clues, the code checks them, and
    the evidence card is computed again.
@@ -264,7 +266,8 @@ locally and without a model. If the program is missing, one warning says so.
   characters, or the 16 of a SIGPAC sheet) ends in two letters computed from the rest,
   and one wrong digit always breaks them. If they do not match, it is discarded. The
   formula was right for the 150,667 properties of 42 municipalities in the bulk files. The
-  references the clue agent reads in a photo go through the same check.
+  references the clue agent reads in a photo go through the same check, and what it reads
+  in photos and plans weighs the same as what the OCR reads, never as if the text said it.
 * **Without check letters it is a weak clue:** a 14-character reference, or "polígono 7,
   parcela 53". One misread digit often gives another parcel that exists. Its prior is 0.1
   instead of 0.5, and it only counts if there is nothing better.

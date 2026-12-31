@@ -15,6 +15,9 @@ ficha, que acepta, deja ambigua o no responde con las mismas reglas de siempre.
 Si el anuncio trae **planos**, además copia los números de parcela que se leen en
 ellos. Tampoco ahí decide nada: qué parcela tiene esas vecinas lo busca el código
 en la cartografía (:func:`solar_agent.listing_signals.neighbour_scores`).
+
+Lo que lee en una **foto o un plano** pesa como lo que lee el OCR (:mod:`solar_agent.geo.ocr`):
+puede ser la finca de al lado, así que por sí solo no basta para aceptar una parcela.
 """
 
 from __future__ import annotations
@@ -185,6 +188,11 @@ def _numbers(name: str) -> tuple[str, str] | None:
     return (str(int(m[1])), str(int(m[2]))) if m else None
 
 
+def _tail(polygon: str | int, parcel: str | int) -> str:
+    """Polígono y parcela como acaban en la referencia catastral: «4/56» → «00400056»."""
+    return f"{int(polygon):03d}{int(parcel):05d}"
+
+
 def check_hints(answer: dict, listing: Listing, names) -> tuple[Hints, list[dict], list[dict]]:
     """Convierte la respuesta del agente en pistas utilizables.
 
@@ -217,14 +225,20 @@ def check_hints(answer: dict, listing: Listing, names) -> tuple[Hints, list[dict
             found = [any(_alike(t, w) for w in quoted) for t in _strong(name)]
             if not (all(found) if kind == "cerca_de" else any(found)):
                 return "el nombre no sale de la cita"
-        if kind == "poligono_parcela" and not _numbers(name):
-            return "polígono y parcela ilegibles"
+        if kind == "poligono_parcela":
+            if not _numbers(name):
+                return "polígono y parcela ilegibles"
+            cited = {str(int(n)) for n in re.findall(r"\d+", quote)}
+            if origin != "foto" and not set(_numbers(name)) <= cited:
+                return "el polígono y la parcela no salen de la cita"
         if kind == "referencia":
             ref = name.replace(" ", "")
             if not re.fullmatch(r"[0-9A-Z]{14,20}", ref):
                 return "referencia catastral mal formada"
             if len(ref) == 20 and control_letters(ref) != ref[18:]:
                 return "no cuadran las letras de control de la referencia: está mal leída"
+            if origin != "foto" and ref not in re.sub(r"\W", "", quote).upper():
+                return "la referencia no sale de la cita"
         return ""
 
     for raw in (answer.get("pistas") or [])[: 2 * MAX_HINTS]:
@@ -248,15 +262,23 @@ def check_hints(answer: dict, listing: Listing, names) -> tuple[Hints, list[dict
         elif kind == "cerca_de":
             hints.near.append(name)
         elif kind == "poligono_parcela":
-            hints.direct.append((*_numbers(name), False))
+            pair = _numbers(name)
+            if origin == "foto":
+                hints.weak.append(_tail(*pair))
+            else:
+                hints.direct.append((*pair, False))
         else:
-            hints.refs.append(name.replace(" ", "")[:14])
+            ref = name.replace(" ", "")
+            if origin == "foto" and len(ref) < 20:  # sin letras de control no se sabe si leyó bien
+                hints.weak.append(ref[6:14])
+            else:
+                hints.refs.append(ref[:14])
     if listing.plans:
         for read in read_plans(answer):
             hints.plans.append(read)
             pol = read.polygon
-            if pol:  # con el polígono, el número de dentro es una cita (dudosa: es una lectura)
-                hints.direct += [(pol, str(n), False) for n in read.inside]
+            if pol:  # con el polígono, el número de dentro señala una parcela, sin control
+                hints.weak += [_tail(pol, n) for n in read.inside]
             shown = f"dentro {read.inside or '—'}, alrededor {read.around or '—'}"
             good.append(
                 {

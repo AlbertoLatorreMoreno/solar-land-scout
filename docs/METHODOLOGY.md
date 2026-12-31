@@ -84,6 +84,13 @@ which are public land that a plant cannot fence off, and land nobody has
 officially studied for floods, with a warning if a river runs within 250 m on
 flat ground (< 4 %).
 
+The verdict is also provisional, and `REVISAR` at most, when a BOE auction gives a cadastral reference that does
+not match it: the Catastro puts that parcel in another municipality, or its surface differs
+by more than 25 % from the one in the auction. The property may have more parcels, only part
+of it may be for sale, or the reference may be wrong. The first note gives both figures, and
+nothing discards the parcel except its size, when it is too small by both. If the auction
+states no surface there is nothing to compare, and that alone does not make it provisional.
+
 ## Finding the real parcel
 
 Listing portals usually geocode a plot to the centre of its municipality, which

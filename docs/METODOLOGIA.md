@@ -84,6 +84,13 @@ que son dominio público y no se pueden vallar, y suelo que nadie ha estudiado
 oficialmente si se inunda, con un aviso si hay un cauce a menos de 250 m en
 terreno llano (< 4 %).
 
+También es provisional, y como mucho `REVISAR`, el veredicto de una subasta del BOE cuya
+referencia catastral no cuadra con ella: el Catastro sitúa esa parcela en otro municipio, o su superficie difiere
+más de un 25 % de la que da la subasta. La finca puede tener más parcelas, puede venderse
+solo una parte o la referencia puede estar mal. El primer aviso da los dos datos, y nada
+descarta la parcela salvo su tamaño, si es demasiado pequeña con las dos cifras. Si la
+subasta no da superficie no hay nada que comparar, y eso solo no la hace provisional.
+
 ## Localizar la parcela real
 
 Los portales suelen geocodificar el terreno al centro del municipio, así que los

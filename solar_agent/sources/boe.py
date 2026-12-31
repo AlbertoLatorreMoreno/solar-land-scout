@@ -23,10 +23,11 @@ import time
 from ..geo import get_session
 from ..geo.cache import get_json, put_json
 from ..geo.geocode import geocode
-from ..geo.geolocate import cadastral_ref_details, cadastral_ref_to_coords, normalize_ref
+from ..geo.geolocate import normalize_ref
 from ..models import PRECISION_APPROX, PRECISION_EXACT, Parcel
 from ..pii import redact
 from ..textparse import surface_m2_from_text, toponyms_from_text
+from ..verification import validate_location
 
 log = logging.getLogger(__name__)
 
@@ -330,31 +331,69 @@ def fetch_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) -
     return out
 
 
+def reference_doubt(val: dict, municipality: str, listed_m2: float | None) -> str:
+    """Por qué la parcela de la referencia puede no ser lo que se subasta («» si cuadra).
+
+    ``val`` es lo que devuelve :func:`~solar_agent.verification.validate_location`.
+    Lo que no se puede comparar (la subasta no da superficie) no cuenta como duda.
+    """
+    out = []
+    if val["checks"].get("municipality") is False:
+        out.append(
+            f"la referencia catastral es de {val['municipality']} y la subasta dice "
+            f"{municipality}. Puede ser otra finca: comprueba la referencia."
+        )
+    # En suelo urbano el Catastro da la superficie construida: no se compara.
+    if val["checks"].get("surface") is False and val["cls"] != "UR":
+        official = val["surface_m2"]
+        figures = f"{official:,.0f} m² en el Catastro y {listed_m2:,.0f} m² en la subasta"
+        figures = figures.replace(",", ".")
+        why = (
+            "Puede tener más parcelas: pide todas las referencias."
+            if official < listed_m2
+            else "Puede que solo se venda una parte: confirma qué se vende."
+        )
+        out.append(f"la superficie no cuadra, {figures}. {why}")
+    return " Además, ".join(out)
+
+
 def load_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) -> list[Parcel]:
     """Subastas de suelo como parcelas listas para evaluar.
 
     Si la subasta trae referencia catastral, la parcela se localiza desde el
-    principio en el Catastro (coordenada exacta, superficie oficial y clase).
+    principio en el Catastro (coordenada exacta, superficie oficial y clase) y se
+    contrasta con lo que dice la subasta: si el municipio o la superficie no
+    cuadran, la parcela lleva la duda anotada y su veredicto será provisional.
     Las que el Catastro clasifica como urbanas NO se omiten: el evaluador las
     descarta con el motivo «suelo urbano según el Catastro», así todas aparecen
-    en el resultado. Sin referencia, las coordenadas se aproximan por
+    en el resultado (si la urbana es de otro municipio, no se usa: queda la duda). Sin referencia, las coordenadas se aproximan por
     localidad/paraje y el veredicto es provisional hasta verificar la parcela.
     """
     _, name = PROVINCES[province]
     parcels: list[Parcel] = []
     for row in fetch_auctions(cfg, province, max_details):
         lat = lon = None
-        precision, size, cls = PRECISION_APPROX, row["size_m2"], ""
+        listed = row["size_m2"]
+        precision, size, cls, doubt = PRECISION_APPROX, listed, "", ""
         rc = normalize_ref(row.get("ref_catastral"))
-        det = cadastral_ref_details(rc, cfg) if len(rc) == 14 else None
-        if det:
-            cls = det["cls"]
+        val = {}
+        if len(rc) == 14:
+            val = validate_location(
+                rc, municipality=row["municipality"], surface_m2=listed, cfg=cfg
+            )
+        if val.get("cls") == "UR" and val["checks"].get("municipality") is False:
+            # Urbana y de otro municipio: la referencia está mal. No sirve ni para descartar.
+            doubt = reference_doubt(val, row["municipality"], listed)
+        elif val.get("cls"):
+            cls = val["cls"]
             if cls == "UR":
                 log.info("%s: el Catastro la clasifica como urbana; se descartará", row["id"])
-            xy = cadastral_ref_to_coords(rc, cfg)
-            if xy:
-                lat, lon, precision = xy["lat"], xy["lon"], PRECISION_EXACT
-            size = det["surface_m2"] or size
+            if val["lat"] is not None:
+                lat, lon, precision = val["lat"], val["lon"], PRECISION_EXACT
+                size = val["surface_m2"] or listed
+                doubt = reference_doubt(val, row["municipality"], listed)
+            elif not listed:
+                size = val["surface_m2"]
         if lat is None:
             lat, lon, level = geocode(
                 cfg,
@@ -384,6 +423,8 @@ def load_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) ->
                 ref_catastral=row["ref_catastral"],
                 coord_precision=precision,
                 catastro_class=cls,
+                doubt=doubt,
+                listed_m2=listed,
             )
         )
     return parcels

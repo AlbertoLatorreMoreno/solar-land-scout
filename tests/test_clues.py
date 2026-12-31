@@ -80,12 +80,26 @@ def test_pistas_que_no_se_sostienen_se_descartan(hint, why):
     assert not hints and not good and why in bad[0]["motivo"]
 
 
-def test_lo_leido_en_una_foto_pesa_como_cita_dudosa():
+def test_lo_leido_en_una_foto_pesa_como_lo_que_lee_el_ocr():
     listing = Listing(LISTING.text, "Bollullos", "Sevilla", images=["plano.jpg"])
     answer = {"pistas": [_hint("poligono_parcela", "Pol. 4 / 56", "rótulo del plano", "foto"),
-                         _hint("referencia", "41016A004000560000ZG", "cartel", "foto")]}  # fmt: skip
+                         _hint("referencia", "41016A004000560000ZG", "cartel", "foto"),
+                         _hint("referencia", "41016A00400057", "cartel", "foto")]}  # fmt: skip
     hints, _, bad = clues.check_hints(answer, listing, NAMES)
-    assert hints.direct == [("4", "56", False)] and hints.refs == ["41016A00400056"] and not bad
+    assert not bad and not hints.direct  # nunca como si lo citara el texto
+    assert hints.refs == ["41016A00400056"]  # con letras de control
+    assert hints.weak == ["00400056", "00400057"]  # sin ellas
+
+
+def test_un_numero_del_texto_tiene_que_estar_en_la_cita():
+    listing = Listing("Es la parcela 56 del polígono 4, en regadío.", "Bollullos", "Sevilla")
+    quote = "parcela 56 del polígono 4"
+    answer = {"pistas": [_hint("poligono_parcela", "4/56", quote),
+                         _hint("poligono_parcela", "4/57", quote),
+                         _hint("referencia", "41016A004000560000ZG", quote)]}  # fmt: skip
+    hints, _, bad = clues.check_hints(answer, listing, NAMES)
+    assert hints.direct == [("4", "56", False)] and not hints.refs
+    assert all("no sale" in b["motivo"] for b in bad) and len(bad) == 2
 
 
 def test_respuestas_raras_no_rompen():

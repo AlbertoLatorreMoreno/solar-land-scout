@@ -8,6 +8,7 @@ en una puntuación ponderada 0-100 y emite un veredicto.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 
 from .geo.context import get_context
 from .geo.flood import get_flood
@@ -337,6 +338,10 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
     puntúan y avisan pero no descartan: el veredicto queda **provisional** y
     solo descarta lo independiente del punto (superficie < 1 ha).
 
+    Si la parcela no cuadra con el anuncio (``parcel.doubt``), también es
+    provisional y como mucho REVISAR: no descarta nada, salvo la superficie cuando es demasiado
+    pequeña tanto en el Catastro como en el anuncio.
+
     ``context``: el de :func:`get_context`, si ya se tiene y no hay que pedirlo.
     """
     weights = cfg["weights"]
@@ -437,11 +442,15 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
         )
 
     exact = parcel.coord_precision == PRECISION_EXACT
-    if not exact:
-        # Ubicación aproximada: lo que depende del punto no puede descartar.
+    if not exact or parcel.doubt:
+        # Sin la parcela real, o con dudas de que lo sea, el punto no puede descartar.
         result.provisional = True
+        firm = POINT_INDEPENDENT
+        if parcel.doubt:
+            listed_c, _ = score_surface(replace(parcel, size_m2=parcel.listed_m2), cfg)
+            firm = POINT_INDEPENDENT if listed_c.hard_fail else set()
         for c in result.criteria:
-            if c.hard_fail and c.name not in POINT_INDEPENDENT:
+            if c.hard_fail and c.name not in firm:
                 c.hard_fail, c.would_discard = False, True
 
     v = cfg["verdict"]
@@ -454,9 +463,12 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
             result.notes.append(f"Descarte automático por {c.name}: {c.detail}")
     elif would:
         result.verdict = "REVISAR"
+        real = (
+            "la parcela de la referencia" if parcel.doubt and exact else "esta ubicación aproximada"
+        )
         for c in would:
             result.notes.append(
-                f"Descartaría por {c.name} si esta ubicación aproximada fuera la real: "
+                f"Descartaría por {c.name} si {real} fuera la real: "
                 f"{c.detail} — pendiente de verificar la parcela."
             )
     elif result.overall_score >= v["viable_min_score"]:
@@ -474,6 +486,13 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
                 result.notes.append(
                     f"Score de VIABLE ({result.overall_score}), pero {c.name} lo deja en REVISAR."
                 )
+        elif parcel.doubt:
+            # Se ha puntuado una parcela que puede no ser la que se vende.
+            result.verdict = "REVISAR"
+            result.notes.append(
+                f"Score de VIABLE ({result.overall_score}), pero se queda en REVISAR hasta "
+                "aclarar qué parcela se vende."
+            )
         else:
             result.verdict = "VIABLE"
     elif result.overall_score >= v["review_min_score"] or result.provisional:
@@ -481,7 +500,9 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
         result.verdict = "REVISAR"
     else:
         result.verdict = "DESCARTAR"
-    if result.provisional:
+    if parcel.doubt:
+        result.notes.insert(0, f"📍 Veredicto provisional: {parcel.doubt}")
+    elif result.provisional:
         result.notes.insert(
             0,
             f"📍 Veredicto provisional: ubicación aproximada {from_source_label(parcel.source)}. "

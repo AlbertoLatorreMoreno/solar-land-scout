@@ -41,6 +41,7 @@ def as_hints(d: dict) -> ev.Hints:
         [tuple(x) for x in d["direct"]],
         d["refs"],
         [PlanNumbers(**p) for p in d.get("plans", [])],
+        d.get("weak", []),
     )
 
 

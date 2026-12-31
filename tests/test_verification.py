@@ -221,6 +221,19 @@ def test_la_ficha_ambigua_deja_tres_para_elegir(cfg, fake_geo, catastro, ficha):
     assert v["candidates"][0]["lat"] == 37.6 and "60%" in r2.notes[-1]
 
 
+def test_con_varias_parcelas_citadas_y_duda_no_se_coge_la_primera(
+    cfg, fake_geo, catastro, ficha, monkeypatch
+):
+    rows = [{**_row(FakeCatastro.REF, 0.4), "direct": "explicita"}, _row("14021A00500101", 0.3)]
+    ficha["res"] = {"status": "ambigua", "ranking": rows, "p_none": 0.3}
+    _cascade_hit(monkeypatch)
+    r = evaluate_parcel(_parcel(), cfg)
+    assert ver.verify_result(r, cfg).verification["method"] == "cascada"  # una sola: vale
+    rows[1]["direct"] = "explicita"
+    v = ver.verify_result(evaluate_parcel(_parcel(), cfg), cfg).verification
+    assert v["status"] == "ambigua" and len(v["candidates"]) == 2
+
+
 def test_propuesta_rechazada_conserva_las_candidatas(cfg, fake_geo, catastro, ficha, monkeypatch):
     rows = [_row(FakeCatastro.REF, 0.4), _row("14021A00500101", 0.2)]
     ficha["res"] = {"status": "ambigua", "ranking": rows, "p_none": 0.4}

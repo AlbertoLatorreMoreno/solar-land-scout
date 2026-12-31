@@ -381,7 +381,7 @@ function openDetail(p, { fromList = false } = {}) {
   document.getElementById("detail-body").innerHTML = `
     <div class="detail-hero">
       <span class="verdict-pill" style="--c:${v.color}">${esc(v.label)}</span>
-      ${p.provisional ? '<span class="tag-chip warn" title="Ubicación aproximada: lo que depende del punto no descarta">Provisional</span>' : ""}
+      ${p.provisional ? `<span class="tag-chip warn" title="${isExact(p) ? "La parcela del Catastro no cuadra con el anuncio" : "Ubicación aproximada: lo que depende del punto no descarta"}">Provisional</span>` : ""}
       ${candLabel(p) ? `<span class="tag-chip" title="${(p.candidate || []).length > 1 ? "Doble candidato: bueno con y sin los criterios de ubicación" : "Candidato a verificación de ubicación"}">${(p.candidate || []).length > 1 ? "Doble candidato" : "Candidato " + esc(candLabel(p))}</span>` : ""}
       <span class="src-chip" style="--c:${sinfo(p).color}"><i></i>${esc(sinfo(p).label)}</span>
       <h2>${esc(p.title)}</h2>

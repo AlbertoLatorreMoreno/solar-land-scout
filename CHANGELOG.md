@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Three faults in `--source boe`, found in a review and checked against the live portal:
+Four faults in `--source boe`, found in two reviews and checked against the live portal:
 
 - **Fixed: registry texts were cached with personal data in them.** The description now goes
   through the redactor as soon as it is read, before the disk cache. The place-name lookups
@@ -17,6 +17,26 @@ Three faults in `--source boe`, found in a review and checked against the live p
   (an incomplete list is not cached).
 - **Fixed: long descriptions were lost or cut.** Fields are read from the page's table instead
   of being guessed from its text: 14 of those 176 descriptions were lost and 8 cut, now none.
+- **Fixed: an auction could be firmly `VIABLE` on a parcel that did not match it.** With a
+  cadastral reference, the parcel was taken as the real one without comparing anything. Now
+  another municipality, or a surface more than 25 % off, makes the verdict provisional and
+  `REVISAR` at most, says
+  so with both figures, and keeps the parcel from being discarded unless it is too small by
+  both. Of the 75 development auctions with a reference, the surface does not match in 20;
+  another 17 state none, so there is nothing to compare.
+
+Three more in the location of the parcel:
+
+- **Fixed: a parcel number the agent read in a photo or plan counted as if the text cited it.**
+  It now follows the same rules as the OCR: alone it cannot get a parcel accepted. Marking a
+  wrong candidate as read, in 54 development auctions, it was accepted in 136 of 288 cases
+  with a surface more than 50 % off, now in none. The price: 16 of 27 right parcels are
+  accepted on such a reading instead of 26; the rest are left to choose by hand. A number
+  the agent says comes from the text must be in its quote.
+- **Fixed: with several parcels cited and no clear winner, the first one was taken.** The
+  location is now ambiguous, with the best three to choose from.
+- **Fixed: some surfaces were read from the middle of a number or a word** ("cuarenta ycinco
+  metros" gave 5 m²). Three of the 236 development auction texts change, none for the worse.
 
 ## 2.3.0 — December 2026 · criteria tested against real plants
 

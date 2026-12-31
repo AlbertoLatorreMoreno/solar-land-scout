@@ -119,6 +119,12 @@ class Parcel:
     # Clase catastral si se conoce ("RU" rústica, "UR" urbana). Lo urbano se
     # descarta: el proyecto solo criba suelo rústico.
     catastro_class: str = ""
+    # Por qué la parcela de ``ref_catastral`` puede no ser lo que se vende (otro
+    # municipio, otra superficie). Con duda, el veredicto es provisional aunque la
+    # coordenada sea exacta. ``listed_m2`` es la superficie que da el anuncio cuando
+    # ``size_m2`` es ya la oficial.
+    doubt: str = ""
+    listed_m2: float | None = None
 
     @property
     def size_ha(self) -> float | None:
