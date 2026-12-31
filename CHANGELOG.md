@@ -54,6 +54,12 @@ Three more in the location of the parcel:
 - If the Catastro does not answer, the result says so instead of "the listing has no
   reference"; if the town could be several, it names them; and "Terreno en Colmenar" in the
   town column is read as Colmenar.
+- **Personal data:** phones written "6.5. 3. 9.1…", lower-case NIFs and more ways of naming
+  people and companies are removed before the text reaches the agent. In 225 real texts no
+  place name was lost.
+- **The map server answers only its own page**, two verifications at once no longer lose one,
+  and its CSV may use `;`. Plots whose analysis failed are listed as "SIN ANALIZAR" instead
+  of vanishing. A server that asks for hours of waiting no longer stalls the run.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 
