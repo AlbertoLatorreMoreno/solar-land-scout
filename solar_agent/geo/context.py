@@ -160,11 +160,11 @@ def get_context(lat: float, lon: float, cfg: dict) -> dict:
 
 
 def get_vias_pecuarias(lat: float, lon: float, cfg: dict) -> dict:
-    """Vías pecuarias cercanas (best-effort vía OSM, cobertura PARCIAL).
+    """Vías pecuarias cercanas según OSM (cobertura PARCIAL), por si el inventario falla.
 
     Las vías pecuarias son dominio público con servidumbre de paso: una planta
-    no puede ocuparlas ni cerrarlas. La fuente autoritativa es la REVPA (Red de
-    Vías Pecuarias de Andalucía); aquí solo se avisa si OSM las cartografía.
+    no puede ocuparlas ni cerrarlas. Manda el inventario oficial de la Junta
+    (:func:`solar_agent.geo.entorno.nearest_way`); esto solo lo sustituye.
     Reutiliza la consulta de :func:`get_context` (sin llamadas extra).
     """
     ctx = get_context(lat, lon, cfg)

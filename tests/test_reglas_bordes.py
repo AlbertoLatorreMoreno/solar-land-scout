@@ -82,6 +82,23 @@ def test_con_osm_elegido_tampoco_hay_viable(cfg, solo_osm, near):
     assert evaluate_parcel(_parcel(), cfg).verdict == "REVISAR"
 
 
+def test_osm_solo_tampoco_descarta_por_nota(cfg, fake_geo, solo_osm):
+    _pobre(fake_geo)
+    fake_geo.grid.update(substation_km=12.0, near_line_km=3.0)
+    solo_osm.append({"center": {"lat": 37.0, "lon": -4.601}, "tags": {"name": "Parque"}})
+    res = evaluate_parcel(_parcel(size_m2=30_000), cfg)
+    assert res.overall_score < 45 and res.verdict == "REVISAR"
+
+
+def test_sin_osm_no_se_dice_que_falten_las_vias_si_el_inventario_contesta(cfg, fake_geo):
+    fake_geo.context = {"ok": False, "error": "timeout"}
+    for way, said in ((None, True), ({}, False)):
+        fake_geo.way = way
+        res = evaluate_parcel(_parcel(), cfg)
+        note = next(n for n in res.notes if "Sin comprobar por falta" in n)
+        assert res.verdict == "VIABLE" and ("vías pecuarias" in note) is said
+
+
 def test_con_datos_incompletos_se_dice_tambien_lo_que_la_retiene(cfg, fake_geo):
     fake_geo.flood.update(years=100, depth_m=1.0)
     fake_geo.context = {"ok": False, "error": "timeout"}
@@ -100,6 +117,7 @@ def test_la_que_falla_se_cuenta_en_el_dashboard(cfg, tmp_path):
 def test_los_redondeos_no_contradicen_la_decision(cfg):
     detail = score_surface(_parcel(size_m2=19_900), cfg)[0].detail
     assert "1.99 ha" in detail
+    assert "1.999 ha" in score_surface(_parcel(size_m2=19_990), cfg)[0].detail
     res = {"ok": True, "substation_km": 10.04, "source": "x"}
     c = grid_criterion(res, cfg)
     assert c.hard_fail and "10.04 km" in c.detail

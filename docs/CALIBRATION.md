@@ -596,26 +596,26 @@ and 7 random points end up in `REVISAR` instead of `VIABLE`, and one plant in
 
 ## Rules reviewed on 31 December 2026
 
-Checked on the same points, with the improvement required written down before measuring. No
-reserved site was opened again. The figures above are still those of 24 December: with these
-changes the calibration verdicts stay the same, because its points are scored with 10 ha, all
-their data and no cadastral class.
+Checked on the same points, for the slope and the rivers with the improvement required
+written down before measuring. No reserved site was opened again. The figures above are
+still those of 24 December: with these changes the calibration verdicts stay the same,
+because its points are scored with 10 ha, all their data and as rustic land.
 
 | Idea | What the points say | Decision |
 |---|---|---|
 | Judge the slope over the buildable area (median of 10×10 samples over 10 ha) instead of around one point | AUC −0.001 (−0.011 to 0.008); it brings back 4 plants and 10 random points, when 2 per plant was the limit | **Not adopted.** Nor did 5 to 100 ha, a fitted plane or the orientation help |
-| Keep the verdict if the missing data cannot change it | Of 549 `VIABLE`, 515 stay without irradiation, 494 without access, 453 without either; none wrong, and no wrong discard | **Adopted**, only for those two criteria |
-| Ask the Catastro for the class of an exact point | Urban points `VIABLE`: 52 of 80 → 0. Plants lost: 4 of 454. The urban points were chosen by that class, so the first figure is true by construction | **Adopted** |
+| Keep the verdict if the missing data cannot change it | Of 549 `VIABLE`, 514 stay without irradiation, 494 without access, 453 without either; none wrong, and no wrong discard | **Adopted**, only for those two criteria |
+| Ask the Catastro for the class of an exact point | Urban points `VIABLE`: 52 of 80 → 0. Plants discarded: 4 of 454, and one more goes to `REVISAR`. The urban points were chosen by that class, so the first figure is true by construction | **Adopted** |
 | Measure to the course of the river, not to the centre of its box | A river within 200 m: 32 points warned, 167 real. Engine's AUC 0.8716 → 0.8717 | **Adopted**, without the cap on the access score, which added nothing (−0.0005, −0.0013 to 0.0004) |
-| Hold parcels whose nearest substation has no free capacity | 360 of 396 plants and 139 of 153 random points among the `VIABLE` | **Only a note**: it would empty the list without telling sites apart, and the plants themselves used up that capacity |
+| Hold parcels whose nearest substation has no free capacity | 360 of 396 plants and 139 of 153 random points among the `VIABLE` | **Only a note**: it would empty the list without telling sites apart, and the plants themselves have probably used up that capacity |
 | Hold parcels inside public forests (*montes públicos*) | 4 of 396 plants and 4 of 153 random points among the `VIABLE`; 77 MB to download | **Not adopted** |
 | Discard inside regional protected areas (*RENPA*) | One random point outside Natura 2000, already discarded | **Not adopted** |
 
-The lowest irradiation assumed, 1,513 kWh/kWp, leaves 0.8 % of the 908 plants and random points
-below, all of them discarded by another rule. It applies only in Andalusia and with the default
-panel. With 2 ha instead of 10, fewer verdicts survive an outage (57 % with both services down).
-River courses come from OpenStreetMap through Overture Maps (December 2026); the capacity, from
-e-Distribución's file of 3 December 2026.
+The lowest irradiation assumed, 1,513 kWh/kWp, leaves 1.5 % of the random rustic points
+and no plant below, all of them discarded by another rule. It applies only in Andalusia
+and with the default panel. With 2 ha instead of 10, fewer verdicts survive an outage
+(56 % with both services down). River courses come from OpenStreetMap through Overture
+Maps (December 2026); the capacity, from e-Distribución's file of 3 December 2026.
 
 ## Threats to validity
 

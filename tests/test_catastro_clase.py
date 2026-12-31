@@ -80,3 +80,13 @@ def test_lo_contestado_se_guarda_y_si_no_contesta_no_se_insiste(cfg, catastro):
     for lat in (37.1, 37.2):
         assert scoring.evaluate_parcel(_parcel(lat=lat), cfg).verdict == "REVISAR"
     assert catastro["asked"] == 2
+
+
+def test_un_error_en_un_punto_no_calla_al_catastro_para_los_demas(cfg, catastro, monkeypatch):
+    ok = cc._ovc_get
+    bad = type("R", (), {"content": b"<r><err><cod>1</cod><des>PROVINCIA</des></err></r>"})()
+    monkeypatch.setattr(cc, "_ovc_get", lambda *a: bad)
+    assert scoring.evaluate_parcel(_parcel(), cfg).verdict == "REVISAR"
+    monkeypatch.setattr(cc, "_ovc_get", ok)
+    catastro["rc"] = "29015A00900055"
+    assert scoring.evaluate_parcel(_parcel(lat=37.1), cfg).verdict == "VIABLE"

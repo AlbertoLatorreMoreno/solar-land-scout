@@ -85,14 +85,15 @@ veredicto queda **provisional**:
 
 Con coordenada exacta se aplican todas las reglas de arriba.
 
-El flujo añade además **avisos que no cambian la puntuación**: pendiente entre
-el 15 % y el 30 % (construible con sobrecoste); evaluación de incidencia
-territorial de la *Instrucción 1/2025* (núcleo u otra planta de 1 MW o más a menos
-de 3 km, o más de 150 ha); vías pecuarias a menos de 300 m, que son dominio público
-y no se pueden vallar (inventario de la Junta o, si no contesta, OSM); capacidad
-libre para generación en la subestación de e-Distribución más cercana y en la más
-próxima que tenga hueco; y suelo que nadie ha estudiado oficialmente si se inunda,
-con un aviso si hay un cauce a menos de 250 m en terreno llano (< 4 %).
+El flujo añade además **avisos que no cambian la puntuación**: pendiente entre el 15
+% y el 30 % (construible con sobrecoste); evaluación de incidencia territorial de la
+*Instrucción 1/2025* (núcleo u otra planta a menos de 3 km, o más de 150 ha); vías
+pecuarias a menos de 300 m, que son dominio público y no se pueden vallar (inventario
+de la Junta o, si no contesta, OSM); capacidad libre para generación en la
+subestación de e-Distribución más cercana y en la más próxima que tenga hueco; y
+suelo que nadie ha estudiado oficialmente si se inunda, con un aviso si hay un cauce
+a menos de 250 m en terreno llano (< 4 %). De las otras plantas solo se miran las ya
+construidas de 1 MW o más; ese corte es nuestro, no de la Instrucción.
 
 También es provisional, y como mucho `REVISAR`, el veredicto de una subasta del BOE cuya
 referencia catastral no cuadra con ella: el Catastro sitúa esa parcela en otro municipio, o su superficie difiere

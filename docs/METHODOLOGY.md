@@ -86,14 +86,15 @@ those criteria **score and warn but do not discard**, and the verdict is marked
 
 With exact coordinates every rule applies as above.
 
-The pipeline also adds **notes that do not change the score**: slope between 15 %
-and 30 % (buildable at extra cost); a territorial-impact assessment under the
-*Instrucción 1/2025* (a settlement or another plant of 1 MW or more within 3 km, or
-over 150 ha); livestock routes (*vías pecuarias*) within 300 m, which are public land
-that a plant cannot fence off (the regional inventory or, if it does not answer,
-OSM); free capacity for generation at the nearest e-Distribución substation and at the
-closest one with room; and land nobody has officially studied for floods, with a
-warning if a river runs within 250 m on flat ground (< 4 %).
+The pipeline also adds **notes that do not change the score**: slope between 15 % and 30
+% (buildable at extra cost); a territorial-impact assessment under the *Instrucción
+1/2025* (a settlement or another plant within 3 km, or over 150 ha); livestock routes
+(*vías pecuarias*) within 300 m, which are public land that a plant cannot fence off
+(the regional inventory or, if it does not answer, OSM); free capacity for generation at
+the nearest e-Distribución substation and at the closest one with room; and land nobody
+has officially studied for floods, with a warning if a river runs within 250 m on flat
+ground (< 4 %). Of the other plants only those already built with 1 MW or more are
+checked; that cut-off is ours, not the Instrucción's.
 
 The verdict is also provisional, and `REVISAR` at most, when a BOE auction gives a cadastral reference that does
 not match it: the Catastro puts that parcel in another municipality, or its surface differs

@@ -38,7 +38,8 @@ SOLAR_LAYER = "MIEA:csolares"
 _WAYS_PAGE = 5000  # lo que da el servicio como mucho en cada petición
 _ZONE = 30  # huso de todo el fichero de e-Distribución en Andalucía
 
-_PAUSE_S = 600  # a quien no contesta no se le insiste en cada parcela
+_PAUSE_S = 3600  # a quien no contesta no se le insiste en cada parcela
+_TIMEOUT_S = (10, 60)  # para conectar y para leer: un aviso no puede frenar el análisis
 _down_until: dict[str, float] = {}
 _layers: dict[tuple[str, str], object] = {}  # ya leídas del disco
 _lock = threading.Lock()
@@ -99,17 +100,25 @@ def _download_capacity(cfg: dict) -> dict:
     page = cfg["apis"].get("capacity_page", DEFAULT_CAPACITY_PAGE)
     # Un enlace por mes y gestor; el nombre empieza por la fecha. R1299 es e-Distribución.
     links = re.findall(
-        r'href="([^"]*/(\d{4}_\d\d_\d\d)_R1299[^"/]*\.csv)"', http_get(page, {}, cfg).text
+        r'href="([^"]*/(\d{4}_\d\d_\d\d)_R1299[^"/]*\.csv)"',
+        http_get(page, {}, cfg, timeout=_TIMEOUT_S).text,
     )
     if not links:
         raise ValueError("la página no enlaza el fichero")
     link, day = max(links, key=lambda found: found[1])
-    csv_text = http_get(urljoin(page, quote(link, safe="/:%")), {}, cfg).content.decode("utf-8-sig")
+    raw = http_get(urljoin(page, quote(link, safe="/:%")), {}, cfg, timeout=_TIMEOUT_S).content
+    try:
+        csv_text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:  # por si un mes sale en la codificación de Excel
+        csv_text = raw.decode("cp1252")
     nodes = parse_capacity(csv_text)
     return {"date": "-".join(reversed(day.split("_"))), "nodes": nodes} if nodes else {}
 
 
 def capacity_note(lat: float, lon: float, cfg: dict) -> str:
+    """Aviso de la capacidad libre cercana. Con ``capacity_page`` vacía no se mira."""
+    if not in_andalusia(lat, lon) or not cfg["apis"].get("capacity_page", DEFAULT_CAPACITY_PAGE):
+        return ""
     data = _layer(cfg, "capacidad_edistribucion_v1", 15, _download_capacity)
     if not data:
         return ""
@@ -172,7 +181,7 @@ def _download_ways(cfg: dict) -> list[list]:
             "count": _WAYS_PAGE,
             "startIndex": len(features),
         }
-        page = http_get(url, params, cfg, timeout=120).json()["features"]
+        page = http_get(url, params, cfg, timeout=_TIMEOUT_S).json()["features"]
         features += page
         if len(page) < _WAYS_PAGE:
             return parse_ways(features)
@@ -207,7 +216,7 @@ def fetch_official_solar_raw(cfg: dict) -> dict:
         "outputFormat": "application/json",
         "count": 20000,
     }
-    return http_get(cfg["apis"]["substations_wfs_base"], params, cfg).json()
+    return http_get(cfg["apis"]["substations_wfs_base"], params, cfg, timeout=_TIMEOUT_S).json()
 
 
 _MW_RE = re.compile(r"([\d.,]+)\s*MW", re.IGNORECASE)

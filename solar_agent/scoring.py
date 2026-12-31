@@ -48,9 +48,12 @@ def _lerp_score(value, good, bad):
         return 100.0 * (value - bad) / (good - bad)
 
 
-def _short(value: float, limit: float) -> str:
-    """Con un decimal, o con dos si con uno parecería estar justo en el límite sin estarlo."""
-    return f"{value:.2f}" if value != limit and round(value, 1) == limit else f"{value:.1f}"
+def _short(value: float, *limits: float) -> str:
+    """Con un decimal, o con los que hagan falta para no parecer justo en un límite sin estarlo."""
+    digits = 1
+    while digits < 4 and any(value != x and round(value, digits) == x for x in limits):
+        digits += 1
+    return f"{value:.{digits}f}"
 
 
 # ── Criterios individuales ──────────────────────────────────────
@@ -188,7 +191,11 @@ def grid_criterion(res: dict, cfg: dict) -> CriterionScore:
     source = res.get("source", "")
     # Sin ninguna en el radio de búsqueda, la más cercana está más allá: se puntúa con ese mínimo.
     dist = OSM_RADIUS_KM if sub is None else sub
-    how_far = f"a más de {dist:.0f} km" if sub is None else f"a {_short(dist, th['max_km'])} km"
+    how_far = (
+        f"a más de {dist:.0f} km"
+        if sub is None
+        else f"a {_short(dist, th['max_km'], th['acceptable_km'])} km"
+    )
     score = _lerp_score(dist, th["excellent_km"], th["max_km"])
     hard = sub is None or dist > th["max_km"]
     name = res.get("substation_name", "")
@@ -285,7 +292,13 @@ def score_protected(parcel: Parcel, cfg: dict, prot: dict) -> CriterionScore:
             detail,
             needs_review=source == OSM_SOURCE,  # ve un borde cerca, no de qué lado se está
             source=source,
-            meta={"name": name, "code": code, "type": ptype, "status": "cercano"},
+            meta={
+                "name": name,
+                "code": code,
+                "type": ptype,
+                "status": "cercano",
+                "not_firm": source == OSM_SOURCE,
+            },
         )
     detail = "Sin Red Natura/espacios protegidos en el radio de alerta"
     return CriterionScore(
@@ -367,8 +380,9 @@ def score_flood(cfg: dict, flood: dict, slope_res: dict, context: dict) -> Crite
     return CriterionScore(name, None, None, "", detail, source=source, meta=meta)
 
 
-# Por debajo de esta producción (kWh/kWp al año) queda menos del 1 % del suelo rústico andaluz, y
-# todo él se descarta ya por otra regla (docs/CALIBRATION.md). Solo vale para el panel por defecto.
+# Por debajo de esta producción (kWh/kWp al año) queda el 1,5 % del suelo rústico andaluz y
+# ninguna planta conocida; todo ello se descarta ya por otra regla (docs/CALIBRATION.md). Solo vale
+# para el panel por defecto.
 LOWEST_YIELD = 1513
 _USUAL_PANEL = {"panel_tilt_deg": 30, "panel_azimuth_deg": 0, "system_loss_pct": 14}
 
@@ -594,7 +608,7 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
             )
         if not result.verdict:
             result.verdict = "VIABLE"
-            if missing and worst is not None:
+            if missing and settled:
                 result.notes.append(
                     f"VIABLE aunque falte {' y '.join(missing)}: con el peor valor esperable "
                     f"la nota sería {worst}."
@@ -602,15 +616,21 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
             if "Acceso / núcleos" in missing:
                 result.notes.append(
                     "Sin comprobar por falta de OpenStreetMap: núcleo a menos de 3 km "
-                    "(Instrucción 1/2025), cauces y vías pecuarias."
+                    "(Instrucción 1/2025)"
+                    + (", cauces y vías pecuarias." if way is None else " y cauces.")
                 )
-    elif highest >= v["review_min_score"] or result.provisional or grid_c.meta.get("not_firm"):
-        # Con ubicación aproximada, o sin datos firmes de la red, una nota baja tampoco descarta.
+    elif (
+        highest >= v["review_min_score"]
+        or result.provisional
+        or any(c.meta.get("not_firm") for c in result.criteria)
+    ):
+        # Con ubicación aproximada, o sin datos firmes, una nota baja tampoco descarta.
         result.verdict = "REVISAR"
     else:
         result.verdict = "DESCARTAR"
         result.notes.append(
-            f"Descarte por puntuación: {result.overall_score}, menos de {v['review_min_score']}."
+            f"Puntuación de {result.overall_score}, por debajo del mínimo de "
+            f"{v['review_min_score']} para revisarla."
         )
     if parcel.doubt:
         result.notes.insert(0, f"📍 Veredicto provisional: {parcel.doubt}")

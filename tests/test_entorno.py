@@ -79,6 +79,25 @@ def test_de_varias_barras_cuenta_la_de_mas_hueco_y_solo_andalucia(cfg, web):
     assert "DOBLE, a 3.0 km, tiene 1040.5 MW libres" in entorno.capacity_note(LAT, LON, cfg)
 
 
+def test_la_capacidad_no_se_mira_fuera_de_andalucia_ni_sin_pagina(cfg, web):
+    assert entorno.capacity_note(40.4, -3.7, cfg) == ""
+    cfg["apis"]["capacity_page"] = ""
+    assert entorno.capacity_note(LAT, LON, cfg) == "" and web.asked == []
+
+
+def test_el_fichero_tambien_se_lee_en_la_codificacion_de_excel(cfg, web, monkeypatch):
+    old = entorno.http_get
+
+    def get(url, params, cfg, timeout=None):
+        r = old(url, params, cfg, timeout)
+        r.content = r.text.lstrip("\ufeff").encode("cp1252")
+        return r
+
+    monkeypatch.setattr(entorno, "http_get", get)
+    web.csv = _csv(_row("PEÑARROYA", 2, "5"))
+    assert "PEÑARROYA, a 2.0 km, tiene 5.0 MW libres" in entorno.capacity_note(LAT, LON, cfg)
+
+
 def test_si_no_hay_fichero_no_hay_aviso_ni_se_insiste(cfg, web):
     web.links = ()
     assert entorno.capacity_note(LAT, LON, cfg) == entorno.capacity_note(LAT, LON, cfg) == ""

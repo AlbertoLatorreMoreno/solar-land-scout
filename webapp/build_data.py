@@ -240,7 +240,7 @@ _UNCHECKED = (
 
 _STALE = (
     "⚠ El veredicto es el que se calculó al afinar la ubicación, anterior al último análisis. "
-    "Vuelve a pulsar el botón para recalcularlo."
+    "Para recalcularlo, borra su entrada de webapp/data/geo_overrides.json."
 )
 
 
@@ -403,7 +403,7 @@ def apply_overrides(
             prop["notes"] = ([note] if note else []) + [
                 x for x in prop.get("notes", []) if not x.startswith("📍")
             ]
-        if stale and not old:
+        if stale and not old and "saved_at" in ov:
             prop["notes"] = [*prop["notes"], _STALE]
         flag_unchecked(prop)
         n += 1

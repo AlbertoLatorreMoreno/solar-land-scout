@@ -55,7 +55,7 @@ def cadastral_class(lat: float, lon: float, cfg: dict) -> dict:
     try:
         result = parse_rccoor(_ovc_get(url, params, cfg).content)
     except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": str(e), "limited": isinstance(e, CatastroLimitError)}
+        return {"ok": False, "error": str(e), "down": not isinstance(e, CatastroLimitError)}
     if result.get("ok"):
         _cache.put_json(cfg, key, result)
     return result
@@ -73,7 +73,7 @@ def land_class(lat: float, lon: float, ref: str, cfg: dict) -> dict:
     res = {"ok": False}
     if time.time() >= _down_until[0]:
         res = cadastral_class(lat, lon, cfg)
-        if not res["ok"] and not res.get("limited"):
+        if res.get("down"):
             _down_until[0] = time.time() + _PAUSE_S
             log.warning("El Catastro no dice la clase del suelo (%s)", res["error"])
     if not res["ok"]:

@@ -68,7 +68,8 @@ verdict:
   viable_min_score: 70     # >= 70 -> VIABLE
   review_min_score: 45     # 45-69 -> REVISAR ; < 45 -> DESCARTAR
   # Un VIABLE exige datos reales en todos los criterios: si alguno falló
-  # (puntuación neutral), la parcela se queda en REVISAR.
+  # (puntuación neutral), la parcela se queda en REVISAR. Excepción: la irradiación
+  # y el acceso, si ni con su peor valor cambiaría el veredicto.
   require_complete_data: true
 
 # ── Selección de proveedores de datos ───────────────────────────
@@ -173,7 +174,8 @@ apis:
   pnoa_wms: "https://www.ign.es/wms-inspire/pnoa-ma"
   pnoa_layer: "OI.OrthoimageCoverage"
   # Capacidad libre para generación por subestación: la página de e-Distribución enlaza cada mes
-  # un CSV nuevo. Se baja para uso propio; su aviso legal no permite republicarlo.
+  # un CSV nuevo. Se baja para uso propio; su aviso legal no permite republicarlo: déjala
+  # vacía ("") si vas a publicar los resultados, como la demo.
   capacity_page: "https://www.edistribucion.com/es/red-electrica/nodos-capacidad-red/capacidad-generacion.html"
   # (opcional) Descarga masiva CAT del Catastro, por provincias y fuera de git: evita el
   # límite de peticiones por hora del servicio web. Ver solar_agent/geo/catastro_cat.py.
