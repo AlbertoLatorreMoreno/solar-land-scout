@@ -156,7 +156,7 @@ def test_servidor_solo_acepta_json_de_su_origen(ctype, origin, ok):
     assert h._same_origin_json() is ok
 
 
-def test_boton_verificar_ubicacion_usa_el_verificador(monkeypatch):
+def test_boton_verificar_ubicacion_usa_el_verificador(monkeypatch, tmp_path):
     from dataclasses import replace
 
     import server
@@ -168,6 +168,8 @@ def test_boton_verificar_ubicacion_usa_el_verificador(monkeypatch):
             "candidate": ["N1"], "notes": []}  # fmt: skip
     monkeypatch.setattr(server, "_load_props", lambda: [prop])
     monkeypatch.setattr(server, "_props_path", lambda: build_data.PUBLIC_OUT)  # no persiste
+    ads = _csv(tmp_path, "a.csv", "id,lat,lon,descripcion\nx1,37.0,-4.5,Olivar inventado.\n")
+    monkeypatch.setattr(server, "EXTRA_CSVS", [ads])  # sin el texto no se lanza el agente
     seen = {}
 
     def fake_verify(result, cfg, *, use_agent, runner, chosen_ref, twins):
@@ -382,8 +384,370 @@ def test_con_el_texto_del_anuncio_el_boton_si_puede_dar_firmeza(
 
     prop, verify = _real_verification(monkeypatch, official, size_m2=announced)
     csv = tmp_path / "mis.csv"
-    csv.write_text("id,descripcion\nx1,Olivar en Talegon.\n", encoding="utf-8")
+    csv.write_text("id,lat,lon,descripcion\nx1,37.0,-4.5,Olivar en Talegon.\n", encoding="utf-8")
     monkeypatch.setattr(server, "EXTRA_CSVS", [str(csv)])
     assert verify()["ok"]
     assert prop["provisional"] is not firm
     assert not any("Sin el texto del anuncio" in n for n in prop["notes"])
+
+
+# ── Servidor del mapa: quién puede pedir, y que no se pierda nada ─────
+
+
+@pytest.fixture
+def mapa(monkeypatch, tmp_path):
+    """El servidor de verdad, en un puerto libre, con datos locales inventados."""
+    import threading
+    from http.client import HTTPConnection
+    from types import SimpleNamespace
+
+    import server
+
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "properties.local.js").write_text("privado", encoding="utf-8")
+    (tmp_path / "index.html").write_text("el mapa", encoding="utf-8")
+    monkeypatch.setattr(server, "HERE", str(tmp_path))
+    monkeypatch.setattr(build_data, "LOCAL_OUT", str(data / "properties.local.js"))
+    asked = []
+    monkeypatch.setattr(
+        server, "geolocate_property", lambda pid, ref="": asked.append(pid) or {"ok": True}
+    )
+    srv = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+    def ask(method="GET", path="/data/properties.local.js", host="localhost:{port}", **headers):
+        conn = HTTPConnection("127.0.0.1", srv.server_port, timeout=10)
+        conn.putrequest(method, path, skip_host=True)
+        for h in [host] if isinstance(host, str) else host or []:
+            conn.putheader("Host", h.format(port=srv.server_port))
+        body = b'{"id": "x1"}' if method == "POST" else None
+        if body:
+            conn.putheader("Content-Type", "application/json")
+            conn.putheader("Content-Length", str(len(body)))
+        for k, v in headers.items():
+            conn.putheader(k.replace("_", "-"), v)
+        conn.endheaders(body)
+        r = conn.getresponse()
+        out = SimpleNamespace(status=r.status, headers=r.headers, text=r.read().decode())
+        conn.close()
+        return out
+
+    yield SimpleNamespace(ask=ask, asked=asked)
+    srv.shutdown()
+    srv.server_close()
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["evil.example:{port}", "evil.example", "localhost", "127.0.0.1:1", "localhost.evil.example",
+     "localhost:{port}.evil.example", "", None, ["localhost:{port}", "evil.example"]],
+)  # fmt: skip
+def test_un_host_ajeno_no_entra(mapa, host):
+    for method, path in [("GET", "/"), ("GET", "/api/health"), ("HEAD", "/"), ("OPTIONS", "/"),
+                         ("GET", "/data/properties.local.js"), ("POST", "/api/geolocate"),
+                         ("POST", "/otra")]:  # fmt: skip
+        r = mapa.ask(method, path, host)
+        assert r.status == 403, (method, path)
+        assert "privado" not in r.text
+        assert r.headers["Cross-Origin-Resource-Policy"] == "same-origin"
+    assert mapa.asked == []
+
+
+@pytest.mark.parametrize("host", ["localhost:{port}", "127.0.0.1:{port}", "LocalHost:{port}"])
+def test_el_host_propio_si_entra(mapa, host):
+    assert mapa.ask(host=host).text == "privado"
+    assert mapa.ask("HEAD", host=host).status == 200
+    assert mapa.ask("POST", "/api/geolocate", host).status == 200
+    assert mapa.asked == ["x1"]
+
+
+def test_sin_puerto_solo_vale_en_el_80():
+    from email.message import Message
+    from types import SimpleNamespace
+
+    import server
+
+    h = server.Handler.__new__(server.Handler)
+    h.headers = Message()
+    h.headers["Host"] = "localhost"
+    h.server = SimpleNamespace(server_port=80)
+    assert h._own_host()
+    h.server.server_port = 8123
+    assert not h._own_host()
+
+
+@pytest.mark.parametrize(
+    ("site", "mode", "dest", "status"),
+    [
+        ("same-origin", "no-cors", "script", 200),  # el propio mapa
+        ("same-origin", "cors", "empty", 200),
+        ("none", "navigate", "document", 200),  # escrito en la barra
+        ("cross-site", "navigate", "document", 200),  # un enlace desde otra web
+        ("cross-site", "no-cors", "script", 403),
+        ("same-site", "no-cors", "script", 403),  # otro puerto de localhost
+        ("cross-site", "navigate", "iframe", 403),
+        ("cross-site", "cors", "empty", 403),
+        ("cross-site", None, None, 403),
+    ],
+)
+def test_otra_web_no_lee_los_datos(mapa, site, mode, dest, status):
+    sent = {"Sec_Fetch_Site": site, "Sec_Fetch_Mode": mode, "Sec_Fetch_Dest": dest}
+    sent = {k: v for k, v in sent.items() if v}
+    for method in ("GET", "HEAD"):
+        r = mapa.ask(method, **sent)
+        assert r.status == status
+        assert r.headers["Cross-Origin-Resource-Policy"] == "same-origin"
+    if status == 403:
+        assert mapa.ask("POST", "/api/geolocate", **sent).status == 403 and mapa.asked == []
+
+
+def test_todas_las_respuestas_se_cierran_a_otros_origenes(mapa):
+    for method, path in [("GET", "/"), ("GET", "/no-existe"), ("GET", "/api/health"),
+                         ("GET", "/data/properties.local.js"), ("PUT", "/")]:  # fmt: skip
+        r = mapa.ask(method, path)
+        assert r.headers["Cross-Origin-Resource-Policy"] == "same-origin", (method, path)
+
+
+def _prop(pid="x1", **more):
+    return {"id": pid, "title": f"Olivar {pid}", "lat": 37.0, "lon": -4.5, "size_m2": 50_000,
+            "municipality": "Baena", "source": "manual", "score": 66.0, "verdict": "REVISAR",
+            "notes": [], **more}  # fmt: skip
+
+
+@pytest.fixture
+def local(monkeypatch, tmp_path):
+    """Datos locales en una carpeta temporal y el agente disponible (sin lanzarlo nunca)."""
+    import server
+
+    data = tmp_path / "datos"
+    data.mkdir()
+    monkeypatch.setattr(build_data, "LOCAL_OUT", str(data / "properties.local.js"))
+    monkeypatch.setattr(server, "OVERRIDES", str(data / "geo_overrides.json"))
+    monkeypatch.setattr(server, "EXTRA_CSVS", [])
+    monkeypatch.setitem(server.AGENT, "on", True)
+    return server
+
+
+def _files() -> list[str]:
+    return sorted(f.name for f in Path(build_data.LOCAL_OUT).parent.iterdir())
+
+
+def _verified(result):
+    from dataclasses import replace
+
+    from solar_agent.models import ViabilityResult
+
+    return ViabilityResult(
+        parcel=replace(result.parcel, lat=37.6), overall_score=81.0, verdict="VIABLE",
+        notes=["📍 Ubicación verificada."],
+        verification={"status": "verificada", "surface_checked": True},
+    )  # fmt: skip
+
+
+def test_dos_verificaciones_a_la_vez_conservan_las_dos(local, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    ids = [f"p{i}" for i in range(6)]
+    local._write_local_props([_prop(i) for i in ids])
+    together = Barrier(len(ids), timeout=20)  # todas han leído los datos antes de que acabe una
+
+    def fake_verify(result, cfg, **kw):
+        together.wait()
+        return _verified(result)
+
+    monkeypatch.setattr(local, "verify_result", fake_verify)
+    with ThreadPoolExecutor(len(ids)) as pool:
+        assert all(out["ok"] for out in pool.map(local.geolocate_property, ids))
+    assert {p["id"]: p["lat"] for p in local._load_props()} == dict.fromkeys(ids, 37.6)
+    assert set(local._load_overrides()) == set(ids)
+    assert _files() == ["geo_overrides.json", "properties.local.js"]  # ni un temporal
+
+
+def test_si_los_datos_cambian_mientras_se_verifica_no_se_pisan(local, monkeypatch):
+    local._write_local_props([_prop("manual-1")])
+    now = [_prop("manual-1", price_eur=9), _prop("nueva")]
+
+    def fake_verify(result, cfg, **kw):
+        local._write_local_props(now)  # build_data, a mitad de la verificación
+        return _verified(result)
+
+    monkeypatch.setattr(local, "verify_result", fake_verify)
+    assert local.geolocate_property("manual-1")["ok"]
+    props = local._load_props()
+    assert [p["id"] for p in props] == ["manual-1", "nueva"]
+    assert (props[0]["price_eur"], props[0]["lat"]) == (9, 37.6)
+
+    now = [_prop("manual-1", title="Otra finca")]  # ya no es el mismo anuncio
+    Path(local.OVERRIDES).unlink()
+    local._write_local_props([_prop("manual-1")])
+    out = local.geolocate_property("manual-1")
+    assert not out["ok"] and "han cambiado" in out["message"]
+    assert local._load_props()[0]["lat"] == 37.0 and local._load_overrides() == {}
+
+
+def test_una_escritura_a_medias_no_estropea_lo_guardado(local, monkeypatch):
+    local._write_local_props([_prop()])
+
+    def boom(*a, **kw):
+        raise OSError("disco lleno")
+
+    monkeypatch.setattr(local.os, "replace", boom)
+    with pytest.raises(OSError, match="disco lleno"):
+        local._write_local_props([])
+    assert [p["id"] for p in local._load_props()] == ["x1"]
+    assert _files() == ["properties.local.js"]
+
+
+def test_se_escribe_aunque_alguien_este_leyendo_el_fichero(local):
+    import threading
+
+    local._write_local_props([_prop()])
+    f = open(build_data.LOCAL_OUT, encoding="utf-8")  # noqa: SIM115  (Windows no deja renombrar)
+    threading.Timer(0.3, f.close).start()
+    local._write_local_props([_prop("x2")])
+    assert [p["id"] for p in local._load_props()] == ["x2"]
+
+
+def test_lo_verificado_con_una_version_anterior_se_lee_como_provisional(local):
+    old = _prop(provisional=False, verification={"status": "verificada"})
+    local._write_local_props([old, _prop("x2", provisional=False)])
+    assert [p["provisional"] for p in local._load_props()] == [True, False]
+
+
+def _press(server, monkeypatch, prop, status="no_encontrada"):
+    """Pulsa el botón y devuelve la respuesta y lo que recibió el verificador."""
+    seen = {}
+
+    def fake_verify(result, cfg, **kw):
+        seen.update(kw, parcel=result.parcel)
+        if status == "verificada":
+            return _verified(result)
+        result.verification = {"status": status}
+        result.notes.append("📍 Parcela real no localizada.")
+        return result
+
+    monkeypatch.setattr(server, "verify_result", fake_verify)
+    server._write_local_props([prop])
+    return server.geolocate_property(prop["id"]), seen
+
+
+def _csv(tmp_path, name, text, encoding="utf-8"):
+    path = tmp_path / name
+    path.write_text(text, encoding=encoding)
+    return str(path)
+
+
+def test_un_csv_de_excel_en_espanol_llega_entero_al_verificador(local, monkeypatch, tmp_path):
+    text = (
+        "id;title;lat;lon;punto;descripcion;fotos;planos\n"
+        'x1;Olivar x1;37,25;-4,75;exacto;Olivar inventado.;"a.jpg;b.jpg";c.png\n'
+    )
+    monkeypatch.setattr(local, "EXTRA_CSVS", [_csv(tmp_path, "a.csv", text)])
+    _, seen = _press(local, monkeypatch, _prop())
+    p = seen["parcel"]
+    assert (p.description, p.images, p.plans) == (
+        "Olivar inventado.",
+        ["a.jpg", "b.jpg"],
+        ["c.png"],
+    )
+    assert (p.lat, p.lon, p.point_kind) == (37.25, -4.75, "exacto")
+    assert seen["use_agent"] is True
+
+
+_COLS = "title,lat,lon,url,descripcion\n"
+
+
+@pytest.mark.parametrize("pid", ["manual-1", "manual-1@results_mayo", "manual-1@con@arroba"])
+def test_las_filas_sin_identificador_se_buscan_tambien_por_titulo(
+    local, monkeypatch, tmp_path, pid
+):
+    csvs = [_csv(tmp_path, "a.csv", _COLS + "Otra finca,37,-4,,La otra.\n"),
+            _csv(tmp_path, "b.csv", _COLS + "Olivar,37,-4,,La buena.\n")]  # fmt: skip
+    monkeypatch.setattr(local, "EXTRA_CSVS", csvs)
+    _, seen = _press(local, monkeypatch, _prop(pid, title="Olivar"))
+    assert seen["parcel"].description == "La buena." and seen["use_agent"]
+    out, seen = _press(local, monkeypatch, _prop(pid, title="Ninguna de las dos"))
+    assert seen["parcel"].description == "" and not seen["use_agent"]
+    assert "no está en los CSV" in out["message"]
+
+
+def test_dos_filas_sin_identificador_con_el_mismo_titulo_no_se_confunden(
+    local, monkeypatch, tmp_path
+):
+    first = _csv(tmp_path, "a.csv", _COLS + "Olivar,37,-4,,Una.\n")
+    other = _csv(tmp_path, "b.csv", _COLS + "Olivar,38,-5,,Otra distinta.\n")
+    monkeypatch.setattr(local, "EXTRA_CSVS", [first, other])
+    out, seen = _press(local, monkeypatch, _prop("manual-1", title="Olivar"))
+    assert seen["parcel"].description == "" and not seen["use_agent"]
+    assert "varios anuncios" in out["message"]
+    monkeypatch.setattr(local, "EXTRA_CSVS", [first, first])  # el mismo, dos veces
+    _, seen = _press(local, monkeypatch, _prop("manual-1", title="Olivar"))
+    assert seen["parcel"].description == "Una."
+
+
+def test_un_identificador_con_arroba_es_el_suyo(local, monkeypatch, tmp_path):
+    text = "id,title,lat,lon,descripcion\na,Olivar,37,-4,Otra.\na@b,Retocado,37,-4,La suya.\n"
+    monkeypatch.setattr(local, "EXTRA_CSVS", [_csv(tmp_path, "a.csv", text)])
+    _, seen = _press(local, monkeypatch, _prop("a@b", title="Olivar"))
+    assert seen["parcel"].description == "La suya."
+
+
+def test_un_anuncio_no_es_su_propio_repetido(local, monkeypatch, tmp_path):
+    cols = "title,lat,lon,municipality,size_m2,descripcion\n"
+    csvs = [_csv(tmp_path, "a.csv", cols + "Olivar,37,-4,Baena,51234,La buena.\n"),
+            _csv(tmp_path, "b.csv", cols + "Finca rural,37,-4,Baena,51234,Otra.\n")]  # fmt: skip
+    monkeypatch.setattr(local, "EXTRA_CSVS", csvs)
+    for pid in ("manual-1", "manual-1@results_mayo"):
+        _, seen = _press(local, monkeypatch, _prop(pid, title="Olivar", size_m2=51_234))
+        assert [t.title for t in seen["twins"]] == ["Finca rural"]
+
+
+@pytest.mark.parametrize("bad", ["no_existe", "latin1", "sin_coordenadas", "campo_enorme"])
+@pytest.mark.parametrize("status", ["verificada", "no_encontrada"])
+def test_un_csv_ilegible_se_dice_y_no_tumba_el_boton(local, monkeypatch, tmp_path, bad, status):
+    path = str(tmp_path / "malo.csv")
+    if bad == "latin1":
+        _csv(tmp_path, "malo.csv", _COLS + "Peñón,37,-4,,x\n", "latin-1")
+    elif bad == "sin_coordenadas":
+        _csv(tmp_path, "malo.csv", "id,descripcion\nx1,Olivar\n")
+    elif bad == "campo_enorme":
+        _csv(tmp_path, "malo.csv", _COLS + f"x,37,-4,,{'y' * 140_000}\n")
+    good = _csv(tmp_path, "b.csv", "id,lat,lon,descripcion\nx1,37,-4,Olivar inventado.\n")
+    monkeypatch.setattr(local, "EXTRA_CSVS", [path, good])
+    out, seen = _press(local, monkeypatch, _prop(), status)
+    assert out["ok"] is (status == "verificada")
+    assert "malo.csv" in out["message"]
+    assert seen["parcel"].description == "Olivar inventado."
+
+
+def test_sin_descripcion_no_se_lanza_el_agente_y_se_dice(local, monkeypatch, tmp_path):
+    out, seen = _press(local, monkeypatch, _prop())  # sin --csv
+    assert seen["use_agent"] is False  # pero lo gratuito se ha hecho
+    assert not out["ok"] and out["verification"] == {"status": "no_encontrada"}
+    for said in ("--csv", "«descripcion»", "agente", "Parcela real no localizada"):
+        assert said in out["message"]
+
+    empty = _csv(tmp_path, "a.csv", "id,lat,lon,descripcion\nx1,37,-4,  \n")
+    monkeypatch.setattr(local, "EXTRA_CSVS", [empty])
+    out, seen = _press(local, monkeypatch, _prop())
+    assert seen["use_agent"] is False and "vacía" in out["message"]
+
+    monkeypatch.setitem(local.AGENT, "on", False)  # si está desactivado, no se habla de él
+    out, _ = _press(local, monkeypatch, _prop())
+    assert "vacía" in out["message"] and "agente" not in out["message"]
+
+
+@pytest.mark.parametrize("municipality", ["Baena", "Cabra"])  # en Cabra, el Catastro la rechaza
+def test_verificar_una_sin_analizar_no_dice_que_tenia_un_cero(monkeypatch, fake_geo, municipality):
+    prop, verify = _real_verification(
+        monkeypatch, 120_000.0, score=None, verdict="SIN ANALIZAR", size_m2=120_000,
+        municipality=municipality,
+    )  # fmt: skip
+    out = verify()
+    assert out["ok"] is (municipality == "Baena"), out["message"]
+    said = json.dumps(out, ensure_ascii=False)
+    assert "0.0/100" not in said and "previous" not in said
+    if out["ok"]:
+        assert "antes no estaba analizada" in out["message"] and prop["score"] > 0
