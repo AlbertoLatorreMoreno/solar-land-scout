@@ -297,6 +297,7 @@ def test_reparto_por_cultivos():
     assert ev.crop_split("2 ha de viña y 1 ha de olivar", 30000).keys() == {"vina", "olivar"}
     assert ev.crop_split("4 ha de olivar, resto de la finca matriz", 50000) == {}
     assert ev.crop_split(SPLIT, None) == {}
+    assert ev.crop_split(f"{SPLIT} LINDA CON 3 HA DE VIÑA.", 20000) == split
 
 
 def _crops(labor, fruit, olive):
@@ -320,6 +321,10 @@ def test_la_unica_con_el_mismo_reparto_de_cultivos(cfg, mundo, monkeypatch):
     res = _locate(SPLIT, cfg, area_m2=20000)
     assert res["status"] == "aceptada" and res["group"] == [mine]
     assert res["group_from"] == "cultivos"
+    # Si las superficies al metro señalan otras, no se elige.
+    with monkeypatch.context() as m:
+        m.setattr(ev, "same_areas", lambda *a, **k: [other, far])
+        assert _locate(SPLIT, cfg, area_m2=20000)["status"] == "ambigua"
     # Con otra igual ya no se sabe cuál es; y con dos cultivos coinciden muchas por azar.
     cat[other] = cat[mine]
     assert "group" not in _locate(SPLIT, cfg, area_m2=20000)

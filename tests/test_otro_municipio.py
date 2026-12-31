@@ -99,6 +99,49 @@ def test_con_dos_municipios_no_se_acepta_sola_ninguna(cfg, fichas, monkeypatch):
     assert found is None and dossier["ranking"][0]["ref"] == OTHER
 
 
+def test_sin_mapa_tampoco_vale_la_primera_que_encuentre_la_cascada(cfg, fichas, monkeypatch):
+    fichas.clear()
+    monkeypatch.setattr(ver, "_cascade", lambda *a: {"ref_catastral": OWN})
+
+    def found(text, **kw):
+        return ver._by_rules(_parcel(description=text, **kw), cfg)[1]
+
+    assert found("Olivar, polígono 5, parcela 12.")
+    assert not found("Olivar en término de Cabra, polígono 5, parcela 12.")
+    assert found(f"Olivar en término de Cabra, referencia {OWN}.")
+    assert not found(f"Referencias {OWN} y 14021A00600034.")
+    assert found("Olivar en término de Cabra.", ref_catastral=OWN)
+
+
+def test_ni_el_agente_ni_un_repetido_se_saltan_la_duda(
+    cfg,
+    fake_geo,
+    catastro,  # noqa: F811
+    fichas,
+    monkeypatch,
+):
+    ref = FakeCatastro.REF
+    fichas["Baena"] = {**_card(ref, "ambigua"), "elsewhere": "el punto que da cae fuera"}
+    monkeypatch.setattr(
+        "solar_agent.agents.verifier.locate_with_agent",
+        lambda *a, **k: {"method": "agente", "source": "agente", "ref_catastral": ref,
+                         "confidence": "alta", "evidence": []},
+    )  # fmt: skip
+    ad = evaluate_parcel(_parcel(), cfg)
+    r = ver.verify_result(ad, cfg, use_agent=True)
+    v = r.verification
+    assert v["status"] == "ambigua" and "fuera de Baena" in v["reasons"][0]
+    # Otro anuncio de la misma finca la sitúa si da su referencia, que dice el municipio.
+    twin = _parcel(id="p2", description="Polígono 5, parcela 12.")
+    hit = {"method": "pruebas", "source": "x", "ref_catastral": ref, "evidence": []}
+    monkeypatch.setattr(ver, "_from_twins", lambda *a: dict(hit))
+    status = [
+        ver.verify_result(evaluate_parcel(_parcel(), cfg), cfg, twins=[t]).verification["status"]
+        for t in (twin, _parcel(id="p2", description=f"Referencia {ref}."))
+    ]
+    assert status == ["ambigua", "verificada"]
+
+
 def test_sin_contradiccion_no_cambia_nada(cfg, fichas):
     dossier, found = ver._by_rules(_parcel(), cfg)
     assert found["ref_catastral"] == OWN and "towns" not in dossier

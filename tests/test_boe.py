@@ -121,14 +121,17 @@ def test_el_campo_de_la_referencia(field, expected):
 
 
 def test_lo_que_diga_el_campo_sin_ser_una_referencia_no_se_pierde():
-    def read(field):
+    def read(field, text="Olivar. Linda: norte, camino"):
         ref = f"<tr><th>Referencia catastral</th><td>{field}</td></tr>"
-        return parse_detail(goods((RUSTIC, "Olivar. Linda: norte, camino"), extra=ref))
+        return parse_detail(goods((RUSTIC, text), extra=ref))
 
     d = read("POLIGONO 12 PARCELA 34")
     assert polygon_parcel_from_text(d["descripcion"]) == [("12", "34", True)]
     d = read(f"{A} {B}")
     assert d["referencias"] == refs_from_text(d["descripcion"]) == [A, B]
+    # El anonimizador no las toma por el vecino con el que acaba el texto.
+    d = read(f"{A} {B}", "Olivar. Linda: norte, Luis Ruiz Gil; sur, Eva Gil Ruiz")
+    assert refs_from_text(d["descripcion"]) == [A, B] and "Ruiz" not in d["descripcion"]
     assert read("DESCONOCIDA")["descripcion"] == "Olivar. Linda: norte, camino"
 
 

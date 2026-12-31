@@ -272,9 +272,10 @@ def parse_detail(html: str) -> dict:
     raw = lot_field(fields, "Descripci")
     given = lot_field(fields, "Referencia cat")
     ref, several = parse_ref(given)
-    text = raw
+    text = redact(raw)
     if several or (not ref and polygon_parcel_from_text(given)):  # lo lee la ficha de pruebas
-        text = f"{raw}\n\nReferencia catastral: {given}."
+        # Aparte: tras «Linda: sur, Fulano», el anonimizador la tomaría por otro lindero.
+        text = f"{text}\n\n{redact(f'Referencia catastral: {given}.')}"
     size = surface_m2_from_text(raw) or surface_m2_from_text(
         lot_field(fields, "Información adicional")
     )
@@ -284,7 +285,7 @@ def parse_detail(html: str) -> dict:
         "localidad": lot_field(fields, "Localidad").title(),
         "ref_catastral": ref,
         "referencias": several,
-        "descripcion": redact(text),
+        "descripcion": text,
         "parcial": partial_right(raw),
         "size_m2": int(size) if size else None,
     }

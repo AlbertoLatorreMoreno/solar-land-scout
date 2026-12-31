@@ -284,7 +284,7 @@ def parts_from_text(text: str) -> list[tuple[float | None, str]]:
 
     ``None`` es «el resto». Solo lee la superficie seguida de lo que hay en ella.
     """
-    t = _area_text(text or "")
+    t = _area_text(_without_borders(text or ""))
     parts = [(v, m["k"]) for _, v, _, end in _areas_in(t) if (m := _PART_OF.match(t, end))]
     return parts + [(None, m["k"]) for m in _REST_OF.finditer(t)]
 

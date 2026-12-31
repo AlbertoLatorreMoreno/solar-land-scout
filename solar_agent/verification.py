@@ -370,15 +370,27 @@ def _by_rules(parcel, cfg: dict) -> tuple[dict | None, dict | None]:
     """``(ficha, encontrada)`` sin el agente: la ficha de pruebas y, si no, la cascada."""
     dossier = _by_evidence(parcel, cfg)
     found = _accepted(dossier, "pruebas", "ficha de pruebas")
-    if not found and not _cites_several(dossier):
+    if not found and not _cites_several(parcel, dossier):
         found = _cascade(parcel, cfg)
         if found and _contradicted(dossier, found["ref_catastral"]):
             found = None
-        # Con el municipio en duda, un polígono y una parcela no bastan: solo los busca en uno.
-        doubt = (dossier or {}).get("towns") or (dossier or {}).get("elsewhere")
-        if found and doubt and found["ref_catastral"] not in refs_from_text(parcel.description):
+        # Un polígono y una parcela no bastan: la cascada solo los busca en un municipio.
+        if found and _town_in_doubt(parcel, dossier) and not _cited(found["ref_catastral"], parcel):
             found = None
     return dossier, found
+
+
+def _town_in_doubt(parcel, dossier: dict | None) -> bool:
+    """¿Sitúan el texto o el punto del anuncio la finca en otro municipio que el suyo?"""
+    if (dossier or {}).get("elsewhere"):
+        return True
+    return bool(municipios_del_texto(parcel.description, parcel.municipality))
+
+
+def _cited(ref: str, *ads: Parcel) -> bool:
+    """¿Da alguno de estos anuncios esa referencia? Lleva dentro el municipio."""
+    given = (r for ad in ads for r in (ad.ref_catastral, *refs_from_text(ad.description)))
+    return normalize_ref(ref) in map(normalize_ref, given)
 
 
 def _contradicted(dossier: dict | None, ref: str) -> bool:
@@ -390,12 +402,14 @@ def _contradicted(dossier: dict | None, ref: str) -> bool:
     return any(row["ref"] == ref and (row["p"] < 0.5 or row.get("unplaced")) for row in rows)
 
 
-def _cites_several(dossier: dict | None) -> bool:
-    """¿Cita el texto varias parcelas y la ficha no sabe cuál es la finca?
+def _cites_several(parcel, dossier: dict | None) -> bool:
+    """¿Cita el texto varias parcelas y la ficha, si la hay, no sabe cuál es la finca?
 
     La cascada cogería la primera que lea, que puede ser la de un vecino: mejor que elija
     una persona.
     """
+    if dossier is None and not parcel.ref_catastral:
+        return len(refs_from_text(parcel.description)) > 1
     cited = [r for r in (dossier or {}).get("ranking", []) if r.get("direct") == "explicita"]
     return len(cited) > 1
 
@@ -491,13 +505,16 @@ def _dots(x: float) -> str:
 
 def _missing_citation(parcel, dossier: dict | None) -> str:
     """Aviso si la parcela que cita el anuncio no está en el municipio o no parece la finca."""
-    if odd := next((r for r in (dossier or {}).get("ranking", []) if r.get("unplaced")), None):
+    rows = (dossier or {}).get("ranking", [])
+    named = [r for r in rows if r.get("direct") in ("explicita", "implicita")]
+    if named and all(r.get("unplaced") for r in named):  # con otra bien situada, serán varias
+        odd = named[0]
         return (
             f" La parcela que cita el anuncio, {odd['ref']}, mide {_dots(odd['area_m2'])} m² y nada "
             f"más la sitúa en {parcel.municipality}: comprueba el dato o el municipio."
         )
     cited = [(a, b) for a, b, sure in polygon_parcel_from_text(parcel.description) if sure]
-    refs = {row["ref"][6:14] for row in (dossier or {}).get("ranking", [])}
+    refs = {row["ref"][6:14] for row in rows}
     if not cited or any(f"{int(a):03d}{int(b):05d}" in refs for a, b in cited):
         return ""
     said = ", ".join(f"polígono {a}, parcela {b}" for a, b in cited[:3])
@@ -761,8 +778,7 @@ def verify_result(
         )
 
     val = validate(p.municipality)
-    ad_refs = [p.ref_catastral, *refs_from_text(p.description)]
-    cited = val["ref"] in map(normalize_ref, ad_refs)
+    cited = _cited(val["ref"], p, *twins)
     moved_town = ""
     if val["checks"].get("municipality") is False and (chosen_ref or cited):
         # El portal puede errar el municipio: vale el del texto, si además es el de la parcela.
@@ -771,12 +787,18 @@ def verify_result(
             if again["ok"]:
                 val, moved_town = again, _title(town)
                 break
-    if val["ok"] and origin == "dudosa" and not (chosen_ref or cited):
+    doubt = ""
+    if val["ok"] and not (chosen_ref or cited):
+        if origin == "dudosa":
+            doubt = (
+                f"puede haber sitios llamados «{p.municipality}» en varias provincias y el anuncio "
+                "no dice en cuál está (añade la columna «provincia»)"
+            )
+        elif _town_in_doubt(p, dossier):
+            doubt = f"el texto o el punto del anuncio la sitúan fuera de {p.municipality}"
+    if doubt:
         val["ok"] = False
-        val["reasons"].append(
-            f"puede haber sitios llamados «{p.municipality}» en varias provincias y el anuncio no dice "
-            "en cuál está (añade la columna «provincia»)"
-        )
+        val["reasons"].append(doubt)
         if dossier:  # sus candidatas quedan para elegir a mano
             dossier = {**dossier, "status": "ambigua"}
     record = {
