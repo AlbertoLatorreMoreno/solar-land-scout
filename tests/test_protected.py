@@ -206,3 +206,19 @@ def test_sin_respaldo_solo_vale_la_eea(cfg, servers):
 )
 def test_en_andalucia_y_lejos_de_la_frontera(lat, lon, expected):
     assert in_andalusia(lat, lon) is expected
+
+
+def test_con_la_junta_elegida_fuera_de_andalucia_tampoco_esta_limpio(cfg, junta):
+    old = {"ok": True, "inside": False, "nearby": False, "source": "Junta de Andalucía"}
+    cache.put_json(cfg, f"protected:junta:{FUERA[0]:.5f}:{FUERA[1]:.5f}:1000", old)
+    got = protected.get_protected(*FUERA, cfg)
+    assert not got["ok"] and "Andalucía" in got["error"]
+
+
+@pytest.mark.parametrize("reply", [{}, {"status": "error", "code": 500}])
+def test_la_eea_sin_la_lista_de_espacios_no_dice_que_este_limpio(cfg, servers, reply):
+    servers.eea = reply
+    assert not protected.get_protected(LAT, LON, cfg, fallback=False)["ok"]
+    servers.now += 601
+    servers.eea = {"features": [{"attributes": {"SITENAME": "Sierra Inventada"}}]}
+    assert protected.get_protected(LAT, LON, cfg)["inside"]  # no quedó guardado

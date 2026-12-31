@@ -63,8 +63,8 @@ treated as approximate.
    - the point floods every 10 or 100 years (the preferential-flow zone, which lies
      inside, admits no new medium-voltage installations);
    - every substation is more than 10 km away and only a nearby power line spared it
-     the discard, or the grid data is not firm (outside Andalusia, or the official catalogue does
-     not answer);
+     the discard, or the grid data is not firm (outside Andalusia or near its
+     border, or the official catalogue does not answer);
    - it measures 1 to 2 ha: it falls short of the minimum power (1 MW);
    - only OpenStreetMap answers for protected areas: it sees nearby edges, not
      whether the point is inside;

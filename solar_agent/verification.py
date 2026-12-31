@@ -539,6 +539,16 @@ def _only_by_size(r: ViabilityResult, cfg: dict) -> bool:
     return evaluate_parcel(replace(r.parcel, size_m2=big), cfg).verdict != "DESCARTAR"
 
 
+# Cómo se nombra en los avisos cada forma de encontrar la parcela.
+_BY = {
+    "agente": "por el agente",
+    "cascada": "por la cita del anuncio",
+    "pistas": "por las pistas del agente",
+    "pruebas": "por las pruebas",
+    "repetido": "por otro anuncio de la misma finca",
+}
+
+
 def _check_surface(r: ViabilityResult, said: dict[str, float], unread: bool, cfg: dict) -> None:
     """Contrasta la superficie del anuncio con la oficial y quita la firmeza si toca.
 
@@ -568,7 +578,8 @@ def _check_surface(r: ViabilityResult, said: dict[str, float], unread: bool, cfg
         note += f" y {where} se ha encontrado ninguna cifra. El veredicto no es firme: "
         if by_size:
             r.criteria[0].hard_fail = False
-            r.notes = [n for n in r.notes if not n.startswith("Descarte automático por Superficie")]
+            lifted = ("Descarte automático por Superficie", "Puntuación de ")
+            r.notes = [n for n in r.notes if not n.startswith(lifted)]
             r.verdict = "REVISAR"
             note += (
                 "la finca puede tener más parcelas, así que no se descarta solo por tamaño. "
@@ -770,8 +781,9 @@ def verify_result(
     if not val["ok"]:
         record["status"] = "rechazada"
         result.verification = record
+        proposed = "elegida a mano" if chosen_ref else f"propuesta {_BY[found['method']]}"
         note = (
-            f"📍 La parcela propuesta por {found['method']} (RC {val['ref']}) no pasa la "
+            f"📍 La parcela {proposed} (RC {val['ref']}) no pasa la "
             f"validación: {'; '.join(val['reasons'])}. Se mantiene el veredicto provisional."
         )
         if val.get("unavailable"):  # no contestar no es rechazar
@@ -817,7 +829,7 @@ def verify_result(
         "surface_checked": True,
     }
     manual = found["method"] == "a mano"
-    how = "a mano (elegida" if manual else f"por {found['method']} ({found['source']}"
+    how = "a mano (elegida" if manual else f"{_BY[found['method']]} ({found['source']}"
     r2.notes.insert(
         0,
         f"📍 Ubicación verificada {how}, RC {val['ref']}): "

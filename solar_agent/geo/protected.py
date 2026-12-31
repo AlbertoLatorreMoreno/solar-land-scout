@@ -67,7 +67,9 @@ def _eea_query(lat: float, lon: float, cfg: dict, distance_m: float = 0.0) -> li
     data = r.json()
     if "error" in data:
         raise RuntimeError(f"EEA error: {data['error']}")
-    return [f.get("attributes", {}) for f in data.get("features", [])]
+    if "features" not in data:  # un 200 sin la lista no dice que no haya nada
+        raise RuntimeError("la EEA contesta sin la lista de espacios")
+    return [f.get("attributes", {}) for f in data["features"]]
 
 
 def _from_eea(lat: float, lon: float, cfg: dict) -> dict:
@@ -188,6 +190,14 @@ def from_areas(lat: float, lon: float, areas: list[dict], cfg: dict) -> dict:
     }
 
 
+def _from_junta(lat: float, lon: float, cfg: dict) -> dict:
+    """La capa de la Junta. Acaba en Andalucía: fuera, no ver nada no prueba que esté limpio."""
+    got = from_areas(lat, lon, fetch_junta_areas(cfg), cfg)
+    if got["nearby"] or in_andalusia(lat, lon):
+        return got
+    return {"ok": False, "error": "la capa de la Junta acaba en Andalucía"}
+
+
 def _from_osm(lat: float, lon: float, cfg: dict) -> dict:
     buffer_m = int(cfg["thresholds"]["protected"]["buffer_m"])
     query = f"""
@@ -216,7 +226,7 @@ def _from_osm(lat: float, lon: float, cfg: dict) -> dict:
     name = best.get("tags", {}).get("name", "espacio protegido")
     return {
         "ok": True,
-        "inside": best_d is not None and best_d < 0.05,
+        "inside": False,  # el centro de un espacio no dice si el punto cae dentro
         "nearby": True,
         "name": name,
         "code": "",
@@ -228,8 +238,8 @@ def _from_osm(lat: float, lon: float, cfg: dict) -> dict:
 def _without_eea(lat: float, lon: float, cfg: dict) -> dict:
     """Quién responde por la EEA: la capa de la Junta en Andalucía y, si no, OpenStreetMap."""
     try:
-        got = from_areas(lat, lon, fetch_junta_areas(cfg), cfg)
-        if got["nearby"] or in_andalusia(lat, lon):
+        got = _from_junta(lat, lon, cfg)
+        if got["ok"]:
             return got
     except Exception as e:  # noqa: BLE001
         log.warning("Sin la capa de la Junta (%s); usando OSM de respaldo", e)
@@ -248,14 +258,15 @@ def get_protected(lat: float, lon: float, cfg: dict, fallback: bool = True) -> d
         return provider != "osm" and answer["source"] == OSM_SOURCE
 
     cached = _cache.get_json(cfg, key, ttl_days=30)
-    clean_osm = cached and cached["source"] == OSM_SOURCE and not cached["nearby"]  # hasta la 2.3.0
-    if cached is not None and not is_stand_in(cached) and not clean_osm:
+    # Hasta la 2.3.0 se guardaba como limpio lo que OSM, o la Junta fuera de Andalucía, no ven.
+    blind = provider == "osm" or (provider == "junta" and not in_andalusia(lat, lon))
+    if cached is not None and not is_stand_in(cached) and (cached["nearby"] or not blind):
         return cached
     try:
         if provider == "osm":
             result = _from_osm(lat, lon, cfg)
         elif provider == "junta":
-            result = from_areas(lat, lon, fetch_junta_areas(cfg), cfg)
+            result = _from_junta(lat, lon, cfg)
         else:
             result = _ask("La Agencia Europea de Medio Ambiente", _from_eea, lat, lon, cfg)
     except Exception as e:  # noqa: BLE001

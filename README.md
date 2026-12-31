@@ -55,8 +55,9 @@ on land auctions.
   [454 solar plants already built](docs/CALIBRATION.md) in Andalusia.
 - **Honest about uncertainty.** With an approximate location the verdict is
   *provisional* and nothing that depends on the point can discard. A parcel is only
-  VIABLE if every source answered, and what nobody has studied (flood risk, on most
-  land) does not score.
+  VIABLE with real data for every criterion that counts. The one exception: irradiation
+  or access may be missing if not even their worst value would change the verdict, and a
+  note says so. What nobody has studied (flood risk, on most land) does not score.
 - **Official data, not guesses.** Substations and lines from the Andalusian Energy
   Agency, Natura 2000, the government's flood maps, PVGIS solar yield and the Catastro.
 - **Resilient to flaky public APIs.** Disk cache, retries, mirror rotation and

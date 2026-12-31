@@ -5,7 +5,8 @@ MIEA:subestaciones y MIEA:LineasElect — transporte 400/220 kV y distribución
 132/66/50 kV). Cada capa se descarga una vez y se cachea en disco.
 Respaldo de las subestaciones: OpenStreetMap (Overpass), que también da las
 líneas de cualquier tensión si se piden (complementario, no puntúa).
-El catálogo oficial acaba en la frontera: fuera de Andalucía manda el respaldo.
+El catálogo oficial acaba en la frontera: fuera de Andalucía manda el respaldo, y cerca de ella
+se le pregunta si al otro lado hay alguna subestación más cerca.
 """
 
 from __future__ import annotations
@@ -250,11 +251,31 @@ def get_grid(lat: float, lon: float, cfg: dict, andalusian: bool = False) -> dic
     res = _nearest_substation(lat, lon, cfg, andalusian)
     if cfg.get("providers", {}).get("grid", "official") != "official" or not is_far(res, cfg):
         return res
+    res = _across_border(res, lat, lon, cfg)
+    if not is_far(res, cfg):
+        return res
     try:
         return with_near_line(res, lat, lon, fetch_official_lines(cfg), cfg)
     except Exception as e:  # noqa: BLE001
         log.warning("Líneas eléctricas oficiales no disponibles (%s)", e)
         return {**res, "near_line_error": str(e)}
+
+
+def _across_border(res: dict, lat: float, lon: float, cfg: dict) -> dict:
+    """Si la frontera queda más cerca que la subestación oficial, puede haber otra al otro lado:
+    se pregunta a OpenStreetMap, y si da una más cercana o no contesta, el dato no es firme."""
+    km = res.get("substation_km")
+    if res.get("source") != OFFICIAL_SOURCE or res.get("outside_andalusia"):
+        return res
+    if shapes.boundary_distance_m(lon, lat, [_OUTLINE]) >= km * 1000:
+        return res
+    providers = {**cfg.get("providers", {}), "grid": "osm"}
+    osm = _nearest_substation(lat, lon, {**cfg, "providers": providers})
+    if not osm["ok"]:
+        return {**res, "outside_andalusia": True}
+    if osm["substation_km"] is None or osm["substation_km"] >= km:
+        return res
+    return {**osm, "outside_andalusia": True}
 
 
 def _official_grid(lat: float, lon: float, cfg: dict) -> dict:

@@ -53,9 +53,10 @@ miden con subastas de terrenos.
   ([benchmark](docs/BENCHMARK.md)). La puntuación se contrasta con las
   [454 plantas solares ya construidas](docs/CALIBRATION.md) en Andalucía.
 - **Honesto con la incertidumbre.** Con ubicación aproximada, el veredicto es
-  *provisional* y nada que dependa del punto descarta. Solo hay VIABLE si han
-  respondido todas las fuentes, y lo que nadie ha estudiado (si se inunda, en la mayor
-  parte del suelo) no puntúa.
+  *provisional* y nada que dependa del punto descarta. Solo hay VIABLE con datos reales
+  en todos los criterios que cuentan. La única excepción: pueden faltar la irradiación o
+  el acceso si ni con su peor valor cambiaría el veredicto, y un aviso lo dice. Lo que
+  nadie ha estudiado (si se inunda, en la mayor parte del suelo) no puntúa.
 - **Datos oficiales, no suposiciones.** Subestaciones y líneas de la Agencia Andaluza
   de la Energía, Red Natura 2000, zonas inundables del Ministerio, producción solar de
   PVGIS y Catastro.

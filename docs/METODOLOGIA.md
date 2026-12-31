@@ -62,8 +62,8 @@ como aproximada.
    - el punto se inunda cada 10 o 100 años (la zona de flujo preferente, que está
      dentro, no admite instalaciones nuevas de media tensión);
    - todas las subestaciones están a más de 10 km y solo una línea cercana le ha
-     evitado el descarte, o el dato de la red no es firme (fuera de Andalucía, o si no
-     contesta el catálogo oficial);
+     evitado el descarte, o el dato de la red no es firme (fuera de Andalucía o cerca de
+     su frontera, o si no contesta el catálogo oficial);
    - mide entre 1 y 2 ha: no llega a la potencia mínima (1 MW);
    - de los espacios protegidos solo responde OpenStreetMap, que ve los bordes
      cercanos pero no si el punto está dentro;

@@ -367,6 +367,7 @@ async function refineLocation(p, ref = "") {
   if (m) { m.setIcon(makeIcon(p)); m.options.title = markerTitle(p); if (m.getElement()) m.getElement().title = markerTitle(p); }
   renderStats();
   renderLegend();
+  fillPlaces();
   renderList();
   repaint();
   if (d.ok && open() && VIEW === "map") map.flyTo([p.lat, p.lon], Math.max(map.getZoom(), 13), { duration: 0.8 });
@@ -510,7 +511,7 @@ function openDetail(p, { fromList = false, keepScroll = false } = {}) {
         </div>
       </div>
     </div>
-    <div class="detail-section"><h4>Criterios de viabilidad</h4>${crits}</div>
+    ${crits ? `<div class="detail-section"><h4>Criterios de viabilidad</h4>${crits}</div>` : ""}
     ${notes.length ? `<div class="detail-section"><h4>Avisos</h4>
       <ul class="note-list">${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></div>` : ""}
     <div class="detail-cta">
@@ -639,10 +640,14 @@ fillSelect(["f-source", "mf-source"],
     .sort((a, b) => sinfo({ source: a }).label.localeCompare(sinfo({ source: b }).label, "es")),
   (s) => SOURCE_META[s]?.label || s);
 
-{
-  const kinds = Object.keys(PLACE).filter((k) => PROPS.some((p) => placeOf(p) === k));
-  fillSelect(["f-place", "mf-place"], kinds, (k) => PLACE[k].label);
+/* Las ubicaciones cambian al verificar: se rehace entonces, sin perder la elegida */
+function fillPlaces() {
+  const ids = ["f-place", "mf-place"];
+  for (const id of ids) document.getElementById(id).length = 1; // «Cualquier ubicación»
+  fillSelect(ids, Object.keys(PLACE).filter((k) => k === F.place || PROPS.some((p) => placeOf(p) === k)), (k) => PLACE[k].label);
+  for (const id of ids) document.getElementById(id).value = F.place;
 }
+fillPlaces();
 for (const id of ["f-place", "mf-place"])
   document.getElementById(id).onchange = (e) => { F.place = e.target.value; renderList(); };
 for (const id of ["f-muni", "mf-muni"])

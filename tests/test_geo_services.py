@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import re
+from types import SimpleNamespace
 
 import pytest
 import requests
 
 from solar_agent import geo
-from solar_agent.geo import context, geocode
+from solar_agent.geo import context, geocode, terrain
 from solar_agent.geo import overpass_query as run_overpass
 from solar_agent.geo.cache import put_json
+from solar_agent.models import Parcel
+from solar_agent.scoring import evaluate_parcel
 
 
 class FakeResponse:
@@ -371,3 +374,31 @@ def test_sin_el_centro_del_municipio_el_paraje_tambien_se_comprueba(cfg, monkeyp
     assert not caplog.records  # se sabe que es otro
     _paraje(monkeypatch, center=None, town="Antequera")
     assert geocode.geocode(cfg, *AD) == (37.05, -4.50, "paraje")
+
+
+def test_una_via_que_cruza_la_caja_sin_vertices_esta_a_menos_del_radio(cfg, fake_geo):
+    via = {"tags": {"highway": "track", "name": "Cañada Inventada"}, "geometry": [None, None]}
+    ctx = context.parse_context(37.0, -4.0, [via])
+    assert (ctx["via_m"], ctx["via_name"]) == (300, "Cañada Inventada")
+    fake_geo.way, fake_geo.context = None, {**fake_geo.context, **ctx, "urban_km": 4.0}
+    p = Parcel("t", "T", 37.03, -4.62, size_m2=150_000, coord_precision="exacta")
+    notes = evaluate_parcel(p, cfg).notes
+    assert any("«Cañada Inventada» a menos de 300 m (OSM)" in n for n in notes)
+
+
+def test_overpass_sin_elementos_no_se_guarda_como_sin_nucleos(cfg, monkeypatch):
+    replies = [{}, {"elements": [{"tags": {"place": "town"}, "lat": 37.02, "lon": -4.0}]}]
+    monkeypatch.setattr(context, "overpass_query", lambda q, c: replies.pop(0))
+    assert not context.get_context(37.0, -4.0, cfg)["ok"]
+    assert context.get_context(37.0, -4.0, cfg)["urban_km"] == pytest.approx(2.2, abs=0.1)
+
+
+@pytest.mark.parametrize("bad", [0, 4])  # un vecino, y el centro
+def test_una_elevacion_que_falta_no_es_terreno_llano(cfg, monkeypatch, bad):
+    elevations = [100.0] * 9
+    reply = SimpleNamespace(json=lambda: {"elevation": elevations})
+    monkeypatch.setattr(terrain, "http_get", lambda *a: reply)
+    elevations[bad] = float("nan")
+    assert not terrain.get_slope(37.0, -4.0, cfg)["ok"]
+    elevations[bad] = 100.0
+    assert terrain.get_slope(37.0, -4.0, cfg)["slope_pct"] == 0  # el fallo no se guardó

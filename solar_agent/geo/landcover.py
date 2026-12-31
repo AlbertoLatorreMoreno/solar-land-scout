@@ -63,7 +63,9 @@ def get_land_cover(lat: float, lon: float, cfg: dict) -> dict:
         data = http_get(url, params, cfg).json()
         if "error" in data:
             raise RuntimeError(f"EEA error: {data['error']}")
-        feats = data.get("features", [])
+        if "features" not in data:
+            raise RuntimeError("la EEA contesta sin la lista de polígonos")
+        feats = data["features"]
         code = feats[0].get("attributes", {}).get("Code_18") if feats else None
         result = {"ok": True, "code": code, "source": SOURCE}
     except Exception as e:  # noqa: BLE001

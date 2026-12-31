@@ -138,6 +138,13 @@ _TEMPLATE = r"""<!DOCTYPE html>
   .leaflet-popup-content{font-size:12.5px;line-height:1.4}
   .pop-title{font-weight:700;font-size:13px}
   .pop-score{font-weight:800}
+  @media (max-width:700px){ /* en el móvil, el mapa arriba y las fichas a todo el ancho */
+    #app{height:auto}
+    .main{flex-direction:column}
+    #map{order:-1;flex:none;height:40vh;position:sticky;top:0;z-index:1}
+    #list{width:auto;max-width:none;border-right:0}
+    .card{scroll-margin-top:calc(40vh + 12px)}
+  }
 </style>
 </head>
 <body>
@@ -192,6 +199,7 @@ DATA.forEach(d => {
 if (bounds.length) map.fitBounds(bounds, {padding:[40,40], maxZoom:12});
 
 // ── Ranking lateral ──
+const stacked = matchMedia('(max-width:700px)').matches; // en el móvil, debajo del mapa
 const listEl = document.getElementById('list');
 function render(filter){
   listEl.innerHTML = '';
@@ -228,14 +236,14 @@ function render(filter){
       <div class="crit">${crit}</div>
       ${notes}
       ${d.url?`<a class="alink" href="${d.url}" target="_blank">Ver anuncio ↗</a>`:''}`;
-    card.onclick = () => { selectCard(d.rank); markers[d.rank].openPopup(); map.flyTo([d.lat,d.lon],13); };
+    card.onclick = () => { selectCard(d.rank); if(!stacked) markers[d.rank].openPopup(); map.flyTo([d.lat,d.lon],13); };
     listEl.appendChild(card);
   });
 }
 function selectCard(rank){
   document.querySelectorAll('.card').forEach(c=>c.classList.remove('sel'));
   const el = document.getElementById('card-'+rank);
-  if(el){ el.classList.add('sel'); el.scrollIntoView({behavior:'smooth',block:'center'}); }
+  if(el){ el.classList.add('sel'); el.scrollIntoView({behavior:'smooth',block:stacked?'start':'center'}); }
 }
 
 // ── Cabecera y filtros ──

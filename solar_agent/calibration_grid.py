@@ -88,9 +88,11 @@ def with_alternative(rows: list[dict], cfg: dict) -> list[dict]:
 
 
 def _is_far(row: dict) -> bool:
-    """A más de 10 km de toda subestación, la descarte o no la regla que tenga hoy el motor."""
-    grid = row["criteria"]["grid_distance"]
-    return grid["hard_fail"] or grid["needs_review"]
+    """A más de 10 km de toda subestación, la descarte o no la regla que tenga hoy el motor.
+
+    Es la distancia que da 0 puntos. ``needs_review`` no vale: también lo lleva quien está cerca
+    y sin dato firme."""
+    return row["criteria"]["grid_distance"]["score"] == 0
 
 
 def _after(row: dict, frees: bool, weights: dict, cfg: dict) -> tuple[str, float]:

@@ -74,6 +74,16 @@ def test_osm_no_sabe_si_se_esta_dentro_y_no_hay_viable(cfg, solo_osm):
     assert evaluate_parcel(_parcel(), cfg).verdict == "REVISAR"
 
 
+def test_osm_no_descarta_por_dentro_de_red_natura(cfg, fake_geo, solo_osm):
+    # Solo se sabe dónde está el centro de la caja del espacio, aquí a 10 m del punto.
+    solo_osm.append({"center": {"lat": 37.0301, "lon": -4.62}, "tags": {"name": "Parque"}})
+    assert evaluate_parcel(_parcel(), cfg).verdict == "REVISAR"
+    # Tampoco lo que las versiones anteriores dejaron guardado como «dentro».
+    fake_geo.protected.update(inside=True, nearby=True, source=protected.OSM_SOURCE)
+    c = scoring.score_protected(_parcel(), cfg, fake_geo.protected)
+    assert c.needs_review and not c.hard_fail and "DENTRO" not in c.detail
+
+
 @pytest.mark.parametrize("near", [True, False])
 def test_con_osm_elegido_tampoco_hay_viable(cfg, solo_osm, near):
     cfg["providers"]["protected"] = "osm"
