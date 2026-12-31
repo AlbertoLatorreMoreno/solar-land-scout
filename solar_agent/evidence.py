@@ -72,7 +72,6 @@ from .geo.catastro_atom import (
 from .geo.catastro_cat import cat_details, cat_municipality
 from .geo.geocode import nominatim_candidates
 from .geo.geolocate import cadastral_ref_details, note_failures, service_failures
-from .geo.municipios import municipio_exacto
 from .geo.nomenclator import nga_search, plain
 from .geo.ocr import printed_refs
 from .geo.plan_context import Scenes
@@ -85,8 +84,8 @@ from .textparse import (
     polygon_parcel_from_text,
     polygons_from_text,
     refs_from_text,
+    sealed_refs_from_text,
     surface_m2_from_text,
-    terms_from_text,
     toponyms_from_text,
 )
 
@@ -100,6 +99,9 @@ FINALISTS = 6  # las que se cotejan con el entorno del plano
 SPLIT_CROPS = 3  # cultivos con su superficie que hacen falta para señalar una parcela…
 SPLIT_TOLERANCE = 0.02  # …y lo que puede variar la parte de cada uno, sobre el total
 GROUP_TOLERANCE = 0.05  # entre lo que suman las parcelas de una finca y lo anunciado
+# …y si el texto da la referencia completa de todas: la superficie ya no las señala, solo no
+# puede desmentirlas, como la de una parcela sola (``DEFAULT_AREA_TOLERANCE``).
+SEALED_TOLERANCE = 0.25
 # Previa de lo leído en una foto sin letras de control. Puesta a mano, como la de «implicita»
 # (0,5) pero menor: con ella no basta la superficie, hace falta otra prueba más.
 WEAK_PRIOR = 0.1
@@ -209,6 +211,7 @@ class Clues:
     beside: list[tuple[str, str]] = field(default_factory=list)  # (polígono, parcela) linderas
     split: dict[str, float] = field(default_factory=dict)  # qué parte ocupa cada cultivo
     elsewhere: str = ""  # por qué el propio anuncio sitúa la finca en otro municipio
+    sealed: set[str] = field(default_factory=set)  # de ``refs``, las que llevan su control
 
 
 def read_clues(text: str, municipality: str = "", area_m2: float | None = None) -> Clues:
@@ -222,6 +225,7 @@ def read_clues(text: str, municipality: str = "", area_m2: float | None = None) 
         area_m2=area_m2,
         direct=polygon_parcel_from_text(text),
         refs=refs_from_text(text),
+        sealed=sealed_refs_from_text(text),
         borders_public=any(x["tipo"] in PUBLIC_TYPES for x in linderos_from_text(text)),
         crops={k for k, (rx, _) in _CROPS.items() if re.search(rx, _enye(up))},
         built=bool(_BUILT.search(up)),
@@ -260,24 +264,17 @@ def _enye(s: str) -> str:
     return s.replace("Ñ", "N")
 
 
-def placed_elsewhere(text: str, towns: list[str], muni: Municipality, clues: Clues) -> str:
+def placed_elsewhere(muni: Municipality, clues: Clues) -> str:
     """Por qué el propio anuncio sitúa la finca fuera de ``muni``, o "" si no lo hace.
 
     Con el municipio mal puesto siempre hay alguna parcela que se parece, y «polígono 6,
-    parcela 12» existe en casi todos. Se nota en dos cosas: el punto del mapa cae fuera
-    del término, o el texto da el término de otro y no nombra este. Si el anuncio trae
-    entera la referencia de una parcela de aquí, el municipio es seguro.
+    parcela 12» existe en casi todos. Si el anuncio trae entera la referencia de una parcela
+    de aquí, el municipio es seguro. Del municipio que nombra el texto se ocupa
+    :func:`.geo.municipios.municipios_del_texto`.
     """
-    if any(r in muni.parcels for r in clues.refs):
+    if any(r in muni.parcels for r in clues.refs) or not signals.outside(muni, clues.signals):
         return ""
-    if signals.outside(muni, clues.signals):
-        return "el punto de su mapa cae fuera del municipio"
-    own = {m for t in towns if (m := municipio_exacto(t))}
-    said = terms_from_text(text)
-    words = f" {plain(text)} "
-    if not said or not own or own & set(said) or any(f" {plain(t)} " in words for t in towns):
-        return ""
-    return f"el texto dice que está en el término de {' o '.join(said)}"
+    return "el punto de su mapa cae fuera del municipio"
 
 
 # ── Anclas ───────────────────────────────────────────────────────────
@@ -448,6 +445,7 @@ class Dossier:
     enclosed: list[str] = field(default_factory=list)  # las que encierran los linderos citados
     same_area: list[str] = field(default_factory=list)  # miden lo mismo al metro, y no por azar
     same_split: list[str] = field(default_factory=list)  # la que tiene el mismo reparto de cultivos
+    sealed: list[str] = field(default_factory=list)  # citadas con sus letras de control
     unfound: bool = False  # el texto cita polígono y parcela, y ninguna existe en el municipio
     elsewhere: str = ""  # como en ``Clues``
 
@@ -797,6 +795,7 @@ def shortlist(clues: Clues, muni: Municipality, anchors: dict[str, list], *,
         enclosed=inside,
         same_area=same,
         same_split=split,
+        sealed=sorted(clues.sealed & set(direct)),
         unfound=bool(clues.direct or clues.refs)
         and not {"explicita", "implicita"} & set(direct.values()),
         elsewhere=clues.elsewhere,
@@ -900,13 +899,21 @@ def cited_group(dossier: Dossier) -> list[Candidate]:
     """Las parcelas citadas, si se venden juntas: sus superficies suman la del texto.
 
     Muchos anuncios venden una finca formada por varias parcelas catastrales. De
-    mayor a menor; ``[]`` si no hay varias citadas o la suma no cuadra.
+    mayor a menor; ``[]`` si no hay varias citadas o la suma no cuadra. El margen es mayor
+    si están todas con su referencia completa, salvo que una sola ya mida lo anunciado:
+    entonces las demás pueden ser otras que también se venden.
     """
     cited = [c for c in dossier.candidates if c.direct == "explicita"]
     if len(cited) < 2 or not dossier.text_area:
         return []
-    total = sum(c.area_m2 for c in cited)
-    if abs(total - dossier.text_area) > GROUP_TOLERANCE * dossier.text_area:
+
+    def fits(area: float, tolerance: float) -> bool:
+        return abs(area - dossier.text_area) <= tolerance * dossier.text_area
+
+    sealed = {c.ref for c in cited} <= set(dossier.sealed)
+    alone = any(fits(c.area_m2, GROUP_TOLERANCE) for c in cited)
+    tolerance = SEALED_TOLERANCE if sealed and not alone else GROUP_TOLERANCE
+    if not fits(sum(c.area_m2 for c in cited), tolerance):
         return []
     return sorted(cited, key=lambda c: -c.area_m2)
 
@@ -1017,6 +1024,9 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
         alone = decide(replace(dossier, candidates=unread), w, accept_p)  # ¿y sin la foto?
         sure = alone["status"] == "aceptada" and alone["ranking"][0]["ref"] == ranking[0]["ref"]
     refs, source = [c.ref for c in group], "texto"
+    if sure and group:  # citadas todas: la finca es el conjunto si mide más parecido
+        said, total = dossier.text_area, sum(c.area_m2 for c in group)
+        sure = abs(ranking[0]["area_m2"] - said) <= abs(total - said)
     if not refs and _plans_agree(dossier, ranking[0]["ref"] if sure else ""):
         refs, source, sure = dossier.plan_group, "planos", False
     if not refs and dossier.enclosed and not explicit:
@@ -1151,7 +1161,7 @@ def locate(text: str, municipality: str, province: str, cfg: dict, *,
     clues.signals = signals.Signals(point, point_kind, shapes, clues.hints.plans, polygons=said)
     if scenes:
         clues.signals.around = scenes.levels()
-    clues.elsewhere = placed_elsewhere(text, [municipality, town], muni, clues)
+    clues.elsewhere = placed_elsewhere(muni, clues)
     anchors = find_anchors(cfg, clues.toponyms, town, province, muni, use_osm, clues.hints.near)
     size = int(vcfg.get("shortlist", SHORTLIST))
     dossier = shortlist(clues, muni, anchors, size=size, cat=cat_municipality(cfg, code))

@@ -12,8 +12,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from .geo.geolocate import check_refs, find_refs
-from .geo.municipios import municipio_exacto
+from .geo.geolocate import check_refs, find_refs, sealed_refs
 
 # ── Números escritos en letra («treinta y seis», «dos mil quinientos») ─────
 
@@ -282,11 +281,26 @@ def refs_from_text(text: str) -> list[str]:
 
     Las de 20 cuyas letras de control no cuadran están mal copiadas y no se devuelven.
     """
-    up = (text or "").upper()
+    return check_refs(*_written_refs(text))[0]
+
+
+# Dos completas seguidas, cuando el portal se ha comido el salto de renglón que las separaba.
+_RC_FULL = r"\d{5}[A-Z]\d{12}[A-Z]{2}"
+_GLUED_REFS = re.compile(rf"({_RC_FULL})(?={_RC_FULL}(?:\b|\d{{5}}[A-Z]))")
+
+
+def _written_refs(text: str) -> tuple[str, list[tuple[str, int]]]:
+    """El texto en mayúsculas y las referencias halladas: ``(14 caracteres, dónde acaban)``."""
+    up = _GLUED_REFS.sub(r"\1 ", (text or "").upper())
     found = find_refs(up)
     for rx in (_RC_RUSTIC, _RC_URBAN):
         found += [("".join(m.groups()), m.end()) for m in rx.finditer(up)]
-    return check_refs(up, found)[0]
+    return up, found
+
+
+def sealed_refs_from_text(text: str) -> set[str]:
+    """Las referencias completas, con sus letras de control buenas, que no son de un lindero."""
+    return sealed_refs(*_written_refs(_without_borders(text or "")))
 
 
 # ── Polígono y parcela ───────────────────────────────────────────────
@@ -524,30 +538,6 @@ def polygons_from_text(text: str) -> set[int]:
         if not _NEAR_POLYGON.search(clean[: m.start()]) and not _FACTORIES.match(clean, m.end()):
             found += [m[1], *re.findall(r"\d+", m[2] or "")]
     return {int(n) for x in found if (n := _num(x)) and 0 < n < 1000}
-
-
-_TERM = re.compile(r"\btermino(?:\s+municipal)?\s+del?\s+((?:[a-zñ]+[ -]){0,6}[a-zñ]+)")
-# «A 2 km del término de…», «limítrofe con el término de…»: el de al lado.
-_NEAR_TERM = re.compile(
-    r"\b(?:junto|cerca|cercan[oa]|proxim[oa]|pegad[oa]|frente|lado|minutos|km|metros|desde|hasta"
-    r"|con|limites?|limitrofes?|borde)(?:\s+(?:al?|con|del?|el|los|las?))*\s*$"
-)
-
-
-def terms_from_text(text: str) -> list[str]:
-    """Municipios en cuyo término dice el texto que está la finca, con su nombre oficial.
-
-    ``"rústica en término de Antequera, partido de…"`` → ``["ANTEQUERA"]``. Solo nombres
-    enteros («término de esta ciudad» no da ninguno) y no los que se dan como lindero.
-    """
-    clean, found = _without_borders(text or ""), []
-    for m in _TERM.finditer(clean):
-        words = m[1].split()
-        names = (municipio_exacto(" ".join(words[:n])) for n in range(len(words), 0, -1))
-        town = next(filter(None, names), None)
-        if town and not _NEAR_TERM.search(clean[: m.start()]):
-            found.append(town)
-    return list(dict.fromkeys(found))
 
 
 def neighbours_from_text(text: str) -> list[tuple[str, str]]:

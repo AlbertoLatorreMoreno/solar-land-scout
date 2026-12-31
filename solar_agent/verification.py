@@ -32,7 +32,9 @@ se prueba con los otros, y la parcela que se encuentre vale para todos.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import replace
+from itertools import zip_longest
 
 from . import evidence
 from .agents import AgentError, Listing
@@ -56,6 +58,7 @@ from .geo.municipios import (
     municipality_matches,
     municipio_exacto,
     municipio_oficial,
+    municipios_del_texto,
     trozos_municipio,
 )
 from .geo.nomenclator import nearest_home, settlement_municipalities
@@ -271,11 +274,11 @@ def _by_evidence(parcel, cfg: dict, hints=None) -> dict | None:
     written = written_point(parcel.description)
     if written and kind != POINT_EXACT:  # lo escribe quien vende, como el punto exacto
         point, kind = written, POINT_EXACT
-    province, origin = listing_province(parcel, cfg)
-    for prov in (province,) if origin == "anuncio" else dict.fromkeys((province, "")):
+
+    def locate(municipality: str, prov: str) -> dict | None:
         res = evidence.locate(
             parcel.description,
-            parcel.municipality,
+            municipality,
             prov,
             cfg,
             area_m2=parcel.size_m2,
@@ -285,9 +288,40 @@ def _by_evidence(parcel, cfg: dict, hints=None) -> dict | None:
             plans=parcel.plans,
             photos=[u for u in parcel.images or [] if u not in (parcel.plans or [])],
         )
-        if res["status"] != "sin_municipio":
-            return res
-    return None
+        return res if res["status"] != "sin_municipio" else None
+
+    province, origin = listing_province(parcel, cfg)
+    provs = (province,) if origin == "anuncio" else dict.fromkeys((province, ""))
+    own = next((res for prov in provs if (res := locate(parcel.municipality, prov))), None)
+    others = municipios_del_texto(parcel.description, parcel.municipality)
+    if not others:
+        return own
+    return _in_several_towns(own, {t: locate(t, PROVINCIA[t]) for t in others}, parcel)
+
+
+def _in_several_towns(own: dict | None, others: dict[str, dict | None], parcel) -> dict | None:
+    """Una sola ficha cuando el texto sitúa la finca en otro municipio que el del anuncio.
+
+    No se sabe cuál de los dos se equivoca. Solo se acepta la parcela, o el conjunto, que el
+    texto da con su referencia: lleva dentro el municipio, y un polígono y parcela existen en
+    los dos. Si no, queda ambigua, con las candidatas de todos alternadas.
+    """
+    cards = [card for card in (own, *others.values()) if card]
+    if not cards:
+        return None
+    towns = {"towns": list(others), "unseen": [t for t, card in others.items() if not card]}
+    refs = set(refs_from_text(parcel.description))
+    sure = [c for c in cards if c["status"] == "aceptada"]
+    if len(sure) == 1 and refs.issuperset(sure[0].get("group") or [sure[0]["ranking"][0]["ref"]]):
+        return {**sure[0], **towns}
+    cards.sort(key=lambda card: card["status"] != "aceptada")
+    rows = [row for turn in zip_longest(*(c["ranking"] for c in cards)) for row in turn if row]
+    return {
+        "status": "ambigua" if rows else cards[0]["status"],
+        "ranking": rows,
+        "p_none": max(card["p_none"] for card in cards),
+        **towns,
+    }
 
 
 def _accepted(dossier: dict | None, method: str, source: str, extra=()) -> dict | None:
@@ -334,8 +368,10 @@ def _by_rules(parcel, cfg: dict) -> tuple[dict | None, dict | None]:
         found = _cascade(parcel, cfg)
         if found and _contradicted(dossier, found["ref_catastral"]):
             found = None
-        if found and _elsewhere(dossier) and not refs_from_text(parcel.description):
-            found = None  # «polígono 6, parcela 12» hay en casi todos los municipios
+        # Con el municipio en duda, un polígono y una parcela no bastan: solo los busca en uno.
+        doubt = (dossier or {}).get("towns") or (dossier or {}).get("elsewhere")
+        if found and doubt and found["ref_catastral"] not in refs_from_text(parcel.description):
+            found = None
     return dossier, found
 
 
@@ -343,11 +379,6 @@ def _contradicted(dossier: dict | None, ref: str) -> bool:
     """¿Ha sopesado la ficha esa parcela y es más probable que no sea la finca?"""
     rows = (dossier or {}).get("ranking", [])
     return any(row["ref"] == ref and row["p"] < 0.5 for row in rows)
-
-
-def _elsewhere(dossier: dict | None) -> str:
-    """Por qué el propio anuncio sitúa la finca en otro municipio, o ""."""
-    return (dossier or {}).get("elsewhere", "")
 
 
 def _cites_several(dossier: dict | None) -> bool:
@@ -404,12 +435,29 @@ def _by_agent_clues(parcel, dossier: dict | None, cfg: dict, runner):
     return ({**found, **spent} if found else None), dossier, spent
 
 
-def _shortlist(res: dict | None, cfg: dict, municipality: str = "", n: int = 3) -> list[dict]:
-    """Las mejores candidatas de una ficha ambigua, para revisarlas a mano."""
+def _is_house(row: dict, said_m2: float) -> bool:
+    """¿Es una casa o un solar que no llega a la mitad de lo anunciado, y el texto no la cita?
+
+    El punto del anuncio cae a menudo en una casa del diseminado: dice por dónde está la
+    finca, pero no es ella. Solo deja su sitio en la lista a otra; su probabilidad no se
+    reparte, así que no hace más segura a ninguna.
+    """
+    rustic = re.fullmatch(r"\d{5}[A-Z]\d{8}", row["ref"])
+    return not rustic and not row.get("direct") and row["area_m2"] < said_m2 / 2
+
+
+def _shortlist(
+    res: dict | None, cfg: dict, municipality: str = "", said_m2: float | None = None, n: int = 3
+) -> list[dict]:
+    """Las mejores candidatas de una ficha ambigua, para revisarlas a mano.
+
+    ``said_m2``: lo que dice el anuncio que mide la finca.
+    """
     if not res or res["status"] != "ambigua":
         return []
     out = []
-    for row in res["ranking"][:n]:
+    rows = [row for row in res["ranking"] if not _is_house(row, said_m2 or 0)] or res["ranking"]
+    for row in rows[:n]:
         # La geometría del municipio ya está cargada: la web, solo si no la tiene.
         xy = local_parcel(row["ref"], cfg, municipality) or {}
         xy = xy or cadastral_ref_to_coords(row["ref"], cfg) or {}
@@ -445,14 +493,28 @@ def _missing_citation(parcel, dossier: dict | None) -> str:
     )
 
 
-def _wrong_town(parcel, dossier: dict | None) -> str:
-    """Aviso si el propio anuncio sitúa la finca en un municipio que no es el suyo."""
-    why = _elsewhere(dossier)
-    return (
-        f" Comprueba el municipio: el anuncio pone {parcel.municipality}, pero {why}."
-        if why
-        else ""
+def _other_towns(parcel, dossier: dict | None) -> str:
+    """Aviso si el texto o el punto sitúan la finca en otro municipio que el del anuncio."""
+    towns = (dossier or {}).get("towns")
+    if why := (dossier or {}).get("elsewhere"):
+        return f" Comprueba el municipio: el anuncio pone {parcel.municipality}, pero {why}."
+    if not towns:
+        return ""
+    unseen = dossier["unseen"]
+    note = (
+        f" El texto la sitúa en {' o '.join(map(_title, towns))}, pero el anuncio la pone en "
+        f"{parcel.municipality}: comprueba el municipio."
     )
+    if unseen:
+        note += f" No se ha podido mirar en {' ni en '.join(map(_title, unseen))}."
+    return note
+
+
+def _title(town: str) -> str:
+    """«EL PALMAR DE TROYA» → «El Palmar de Troya»."""
+    small = {"De", "Del", "La", "El", "Las", "Los", "Y"}
+    words = town.title().split()
+    return " ".join([*words[:1], *(w.lower() if w in small else w for w in words[1:])])
 
 
 def _several_towns(parcel, province: str, cfg: dict) -> str:
@@ -559,6 +621,7 @@ def verify_result(
         "lat": p.lat,
         "lon": p.lon,
     }
+    said = p.size_m2 or surface_m2_from_text(p.description)
     dossier = None
     failures = service_failures()
     if chosen_ref:
@@ -609,7 +672,7 @@ def verify_result(
         except AgentError as e:
             log.warning("Agente no disponible para %s: %s", p.id, e)
             result.verification = {"status": "error", "error_kind": e.kind, "error": str(e)}
-            options = _shortlist(dossier, cfg, p.municipality)
+            options = _shortlist(dossier, cfg, p.municipality, said)
             if options:  # lo que ya sabía la ficha no se pierde porque falle el agente
                 result.verification.update(status="ambigua", method="pruebas", candidates=options)
             result.notes.append(f"📍 No se pudo lanzar el agente verificador ({e.kind}): {e}")
@@ -626,7 +689,7 @@ def verify_result(
             record["agent_status"] = record.pop("status") or ""
             record["status"] = "no_encontrada"
         result.verification = record
-        options = _shortlist(dossier, cfg, p.municipality)
+        options = _shortlist(dossier, cfg, p.municipality, said)
         if options:
             record.update(status="ambigua", candidates=options)
             if not use_agent:
@@ -637,7 +700,7 @@ def verify_result(
                 f"orden, son {', '.join(c['ref'] for c in options)}, pero puede no ser ninguna: "
                 "en las subastas de prueba, la buena estaba entre ellas una de cada cinco veces. "
                 f"Se mantiene la ubicación aproximada {src_from} y el veredicto provisional."
-                + (_wrong_town(p, dossier) or _missing_citation(p, dossier))
+                + (_other_towns(p, dossier) or _missing_citation(p, dossier))
             )
             return result
         if service_failures() > failures and not use_agent:  # no contestar no es no encontrar
@@ -662,16 +725,27 @@ def verify_result(
         )
         return result
 
-    val = validate_location(
-        found["ref_catastral"],
-        municipality=p.municipality,
-        surface_m2=p.size_m2,
-        cfg=cfg,
-        area_check=found["method"] not in ("pruebas", "pistas", "a mano", "repetido"),
-        province=province if origin == "anuncio" else "",
-    )
+    def validate(municipality: str) -> dict:
+        return validate_location(
+            found["ref_catastral"],
+            municipality=municipality,
+            surface_m2=p.size_m2,
+            cfg=cfg,
+            area_check=found["method"] not in ("pruebas", "pistas", "a mano", "repetido"),
+            province=province if origin == "anuncio" else "",
+        )
+
+    val = validate(p.municipality)
     ad_refs = [p.ref_catastral, *refs_from_text(p.description)]
     cited = val["ref"] in map(normalize_ref, ad_refs)
+    moved_town = ""
+    if val["checks"].get("municipality") is False and (chosen_ref or cited):
+        # El portal puede errar el municipio: vale el del texto, si además es el de la parcela.
+        for town in municipios_del_texto(p.description, p.municipality):
+            again = validate(town)
+            if again["ok"]:
+                val, moved_town = again, _title(town)
+                break
     if val["ok"] and origin == "dudosa" and not (chosen_ref or cited):
         val["ok"] = False
         val["reasons"].append(
@@ -697,7 +771,7 @@ def verify_result(
         if val.get("unavailable"):  # no contestar no es rechazar
             record.update(status="error", error_kind="catastro", error=val["reasons"][0])
             note = f"📍 {val['reasons'][0]}. Vuelve a verificarla más tarde."
-        options = _shortlist(dossier, cfg, p.municipality)
+        options = _shortlist(dossier, cfg, p.municipality, said)
         if options:  # la propuesta no pasa, pero la ficha dejó candidatas para revisar
             record.update(status="ambigua", candidates=options)
             note += f" Quedan por revisar a mano: {', '.join(c['ref'] for c in options)}."
@@ -745,12 +819,18 @@ def verify_result(
         f"la parcela real (con la ubicación aproximada era {result.verdict} "
         f"{result.overall_score}/100, provisional).",
     )
-    said = {
+    if moved_town:
+        r2.notes.insert(
+            1,
+            f"⚠ Municipio: el anuncio la pone en {p.municipality}, pero su texto y la parcela "
+            f"son de {moved_town}.",
+        )
+    figures = {
         "el portal": p.size_m2,
         "el texto": text_m2,
         "el título": surface_m2_from_text(p.title),
     }
-    _check_surface(r2, {who: m2 for who, m2 in said.items() if m2}, unread, cfg)
+    _check_surface(r2, {who: m2 for who, m2 in figures.items() if m2}, unread, cfg)
     if unread:  # en él puede haber otra superficie
         r2.provisional = True
         r2.notes.insert(

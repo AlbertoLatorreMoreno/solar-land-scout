@@ -411,3 +411,73 @@ def municipality_matches(uno: str, otro: str) -> bool | None:
     if oficial_a and oficial_b:
         return oficial_a == oficial_b
     return clave_municipio(uno) == clave_municipio(otro)
+
+
+# ── El municipio que dice el texto ───────────────────────────────────
+
+_TERMINO = r"(?:TERMINO(?: MUNICIPAL)?|MUNICIPIO)"
+_NUCLEO = rf"(?:{_TERMINO}|LOCALIDAD|PUEBLO|CIUDAD)"
+_SITUADA = (
+    r"(?:(?:SITUAD|UBICAD|SIT|LOCALIZAD|ENCLAVAD|EMPLAZAD|RADICAD)[OA]S?"
+    r"|SE (?:ENCUENTRAN?|UBICAN?|SITUAN?|LOCALIZAN?))"
+)
+# El nombre acaba ahí: «en Ronda Norte» y «en Olivares centenarios» no son municipios.
+_ACABA = r"(?=\s*(?:[^\w\s]|$|(?:Y|E|CON|A|EN|QUE|DE CABIDA|DE EXTENSION|PROVINCIA)\b))"
+# En la misma frase, delante: lo que está ahí es otra cosa y no la finca.
+_OTRO_SUJETO = re.compile(
+    r"\b(?:AGENCIA|INMOBILIARIA|OFICINAS?|EMPRESA|SOCIEDAD|DESPACHO|TIENDA|SEDE|DOMICILIO"
+    r"|VECIN[OA]S?|REGISTRO|NOTARI[OA]|CARRETERA|AUTOVIA|ESTACION|PLAYAS?|AEROPUERTO|HOSPITAL"
+    r"|COLEGIO|INSTITUTO|COOPERATIVA|ALMAZARA|FABRICA|LIND\w+|COLIND\w+|LIMITROFE|CERCAN\w*"
+    r"|CERCA|PROXIM\w+|JUNTO|OTR[AO]S?|TAMBIEN)\b"
+)
+
+
+def _escrito(nombre: str) -> str:
+    return r"[\s-]+".join(nombre.split())
+
+
+@lru_cache(maxsize=16)
+def _sitios(provincia: str) -> tuple[re.Pattern, re.Pattern, re.Pattern]:
+    """Patrones de «en el término de X», «situada en X» y «situada entre X y…»."""
+    de_ahi = [m for m in PROVINCIA if PROVINCIA[m] == provincia]
+    de_ahi += [otro for otro, m in _OTROS_NOMBRES.items() if PROVINCIA[m] == provincia]
+    x, todos = (
+        "|".join(_escrito(m) for m in sorted(names, key=len, reverse=True))
+        for names in (de_ahi, [*PROVINCIA, *_OTROS_NOMBRES])
+    )
+    return (
+        re.compile(rf"\bEN (?:EL )?{_TERMINO} DE ({todos})\b{_ACABA}"),
+        re.compile(rf"\b{_SITUADA} EN (?P<de>(?:(?:EL|LA) )?{_NUCLEO} DE )?({x})\b{_ACABA}"),
+        re.compile(rf"\b{_SITUADA} ENTRE ({x})\b(?: Y ({x})\b)?{_ACABA}"),
+    )
+
+
+def municipios_del_texto(texto: str, municipio: str) -> list[str]:
+    """Otros municipios donde el texto sitúa la finca; ``[]`` si no los hay.
+
+    El portal a veces pone el municipio de al lado o la capital. Solo cuenta lo que dice
+    dónde está la finca («en el término de X», «situada en X»), no lo que queda cerca, y
+    solo si el texto no nombra también el del anuncio: entonces no se contradicen. De otra
+    provincia, solo «en el término de X»: hay parajes que se llaman como un pueblo. El nombre
+    de una capital a secas suele ser el de la provincia: hace falta «la localidad de Granada».
+    """
+    propio = municipio_oficial(municipio)
+    if not (propio and texto):
+        return []
+    s = re.sub(r"\s+", " ", _llano(texto))
+    if propio not in _LISTA and re.search(rf"\b{_escrito(propio)}\b", s):
+        return []
+    termino, situada, entre = _sitios(PROVINCIA[propio])
+    hallados: list[str] = []
+    for patron in (termino, situada, entre):
+        for m in patron.finditer(s):
+            frase = re.split(r"[.!?](?!\d)", s[: m.start()])[-1]  # el portal quita espacios
+            if _OTRO_SUJETO.search(frase):
+                continue
+            for nombre in filter(None, m.groups()[1 if patron is situada else 0 :]):
+                oficial = _ENTEROS["".join(_palabras(nombre))]
+                if patron is not termino and oficial in _LISTA and not m.groupdict().get("de"):
+                    continue
+                hallados.append(oficial)
+    hallados = list(dict.fromkeys(hallados))
+    return [] if propio in hallados else hallados

@@ -143,6 +143,14 @@ Three more in the location of the parcel:
 - Parcels are also found by how they are split among crops: three or more crops with their area
   in the text, and only one parcel of that size in the town with the same proportions. Needs the
   bulk CAT files. In the 75 development auctions it accepts one more (14, none wrong).
+- **Another town in the text** ("en el término de X", "situada en X"): the parcel is looked for in
+  both towns and stays in doubt, unless the text gives its cadastral reference. The same if the
+  listing's point falls more than 1 km outside its town. Tried on towns that were not the
+  listing's, this removes about two thirds of the parcels accepted by mistake.
+- **Several parcels cited with their full reference** may add up to 25 % more or less than the
+  listing says, like a single one; and when one stands out, the others are no longer dropped.
+- In a list of candidates, a house much smaller than the land for sale gives up its place.
+- The benchmark no longer takes a reference with wrong control letters as the right answer.
 - A parcel the listing does not cite is no longer accepted because it contains the listing's exact
   point when its area is over 10 % off.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using

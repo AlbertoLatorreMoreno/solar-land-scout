@@ -29,7 +29,12 @@ from pathlib import Path
 
 from ..agents import Listing
 from ..geo import get_session
-from ..geo.geolocate import cadastral_ref_details, cadastral_ref_to_coords, normalize_ref
+from ..geo.geolocate import (
+    cadastral_ref_details,
+    cadastral_ref_to_coords,
+    normalize_ref,
+    wrong_control,
+)
 from ..pii import contains_pii, redact
 from ..sources.boe import PROVINCES, RUSTIC_SUBTYPE, lot_field, parse_goods, parse_search
 
@@ -104,7 +109,9 @@ def make_case(auction_id: str, lot: dict, province_name: str, cfg: dict) -> Case
     category = lot["category"]
     municipality = lot_field(fields, "Localidad")
     province = lot_field(fields, "Provincia") or province_name
-    struct_rc = normalize_ref(lot_field(fields, "Referencia catastral"))
+    written = lot_field(fields, "Referencia catastral")
+    # Mal copiada puede existir y ser otra parcela: no sirve de clave de respuesta.
+    struct_rc = "" if wrong_control(written) else normalize_ref(written)
 
     gold: dict = {"is_rustic": None, "surface_m2": None, "ref_catastral": None}
     prov: dict = {}
