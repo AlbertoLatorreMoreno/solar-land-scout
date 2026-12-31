@@ -28,7 +28,7 @@ from .geo.municipios import municipio_oficial, palabras_municipio
 # DNI/NIF (7 u 8 cifras + letra), NIE (X/Y/Z + 7 cifras + letra) y CIF de sociedades (letra +
 # 7 dígitos + control), en mayúscula o minúscula y con puntos, espacios o guiones. Cuál de los
 # hallados lo es de verdad lo dice :func:`_nif`.
-_NIF_END = r"(?P<sep>\.|\s?-?\s?)(?P<letter>[A-HJ-NP-TV-Z])\b"
+_NIF_END = r"(?P<sep>\.\s?|\s?-?\s?)(?P<letter>[A-HJ-NP-TV-Z])\b"
 _NIF_RE = re.compile(
     r"(?:\b|(?<=DNI)|(?<=NIF)|(?<=NIE))(?:"
     r"(?P<nie>[XYZ])(?P<gap>\s?-?\s?)(?P<n>\d([ .-]?)\d{3}\4\d{3})" + _NIF_END + r"|"
@@ -47,6 +47,7 @@ _NIF_LABEL_RE = re.compile(
     r"\b(?:d\.?\s?n\.?\s?i|n\.?\s?i\.?\s?[fe])\b[\s.:]*(?:n[ºo°.]*|n[uú]m(?:ero)?)?[\s.:]*$", re.I
 )
 _CONTROL = "TRWAGMYFPDXBNJZSQVHLCKE"
+_IBAN_RE = re.compile(r"\bES\d{2}(?:[ -]?\d{4}){5}\b", re.I)
 # Sin tope en lo de delante de la «@», una tira larga de cifras y puntos tarda segundos.
 _EMAIL_RE = re.compile(r"\b[\w.+-]{1,64}@[\w-]+\.[\w.-]+\b")
 
@@ -81,6 +82,13 @@ def _nif(m: re.Match) -> str:
     word = sep.isspace() and letter in "aey"
     if _is_conjunction(m, digits, sep, letter):
         return m.group()
+    # «12345678. Z» es un DNI; «25.000.000. A 3 km», no: ahí acaba la frase.
+    if len(sep) == 2 and sep[0] == ".":
+        whole = len(digits) == 8 or _NIF_LABEL_RE.search(
+            m.string, max(0, m.start() - 20), m.start()
+        )
+        if not (whole and _is_control(digits, letter)):
+            return m.group()
     if nie:
         # «Entre 900.000 y 1.345.600e»: la «y» suelta también es una conjunción.
         if not (nie == "y" and m.group("gap").isspace() and (unit or word)):
@@ -575,6 +583,21 @@ _GIVEN_NAMES = frozenset(
     concepcion encarnación encarnacion rosario juana manuela inmaculada remedios victoria
     ángeles angeles amparo margarita catalina""".split()
 )
+# Otros menos corrientes. Solo cuentan con un apellido detrás y donde se espera a una persona.
+_FIRST_NAMES = _GIVEN_NAMES | frozenset(
+    """adela adolfo agustina alfredo alicia amalia amelia ángela angela araceli arturo ascensión
+    ascension asunción asuncion aurelio aurora bartolomé bartolome beatriz benito bernardo blas
+    césar cesar cecilia clara clemente consuelo dionisio elisa elvira emilia encarna ernesto
+    esperanza esteban eugenia eugenio eulalia eusebio eva fátima fatima federico felisa fermín
+    fermin gerardo germán german gloria gonzalo gregorio guillermo héctor hector hilario inés ines
+    irene isidoro isidro iván ivan jaime jerónimo jeronimo josefina juliana julia julio leonardo
+    leonor lorenzo lourdes luciano luisa magdalena marcelino marcos marta martín martin mateo
+    matías matias matilde maximino micaela modesto mónica monica natividad nicolás nicolas nuria
+    óscar oscar pascual patricio paula paulino petra plácido placido purificación purificacion
+    rafaela raimundo ramona raquel rogelio román roman rosalía rosalia rubén ruben samuel saturnino
+    severiano silvia simón simon sofía sofia soledad susana teodoro tiburcio trinidad valentín
+    valentin valeriano ventura verónica veronica vicenta virginia virtudes yolanda""".split()
+)
 # «Nombre: JUAN Apellidos: GARCIA LOPEZ» y variantes («Titular: …»). El punto de las
 # iniciales que abren el campo («J. Gil»), las que siguen a un nombre de pila («Juan M. Gil»)
 # y el de las abreviaturas no lo cierran.
@@ -592,14 +615,18 @@ _DIRECTIONS = (
     r"norte|sur|este|oeste|levante|poniente|saliente|mediod[ií]a|naciente|"
     r"noreste|noroeste|sureste|suroeste|frente|fondo|derecha|izquierda|espalda"
 )
+_INITIAL_SIDE = r"(?-i:[NS][EO]?|[EO])(?=\s*:\s*(?:[^\W\d]|\[))"  # «N: camino; S: …»
 # Arranque de un lindero: «al norte», «por el sur», «y al oeste»…
-_LEAD = rf"(?:y\s+)?(?:al\s+|por\s+el\s+)?(?:{_DIRECTIONS})"
+_LEAD = rf"(?:y\s+)?(?:al\s+|por\s+el\s+)?(?:{_DIRECTIONS}|{_INITIAL_SIDE})"
 # Cláusula de linderos: desde «Linda/Lindando/Linderos» (o desde una frase que
-# empieza por «NORTE, …» sin esa palabra) hasta el punto final. Un punto seguido
+# empieza por «NORTE, …» o «N: …; S: …» sin esa palabra) hasta el punto final. «Colinda»,
+# «limita» y «confronta», solo si les sigue un rumbo. Un punto seguido
 # de otra dirección («… NORTE, X. SUR, Y.») no cierra la cláusula.
 _LINDA_RE = re.compile(
-    rf"(\bLind(?:a|an|ando|eros?)\s*:?|(?<=[.;:])\s*(?=(?:al\s+)?(?:{_DIRECTIONS})\s*[,:]))"
-    rf"(.*?)(?=\.\s(?!\s*{_LEAD}\s*[,:])|\.$|$)",
+    rf"(\bLind(?:a|an|ando|eros?)\s*:?|\b(?:colind|limit|confront)(?:an?|ando)\b(?=[\s:,]*{_LEAD}\b)"
+    rf"|(?<=[.;:])\s*(?=(?:al\s+)?(?:{_DIRECTIONS})\s*[,:])"
+    rf"|(?:^|(?<=[.;:]))\s*(?={_INITIAL_SIDE}[^.\n]{{0,300}}?[;,]\s*{_INITIAL_SIDE}))"
+    rf"(.*?)(?=(?<!\bpol)(?<!\bparc)(?<!\bctra)\.\s(?!\s*{_LEAD}\s*[,:])|\.$|$)",
     re.I | re.S,
 )
 _SEGMENT_RE = re.compile(rf"^(\s*{_LEAD}\s*[,:]?\s*)(.*)$", re.I | re.S)
@@ -617,7 +644,8 @@ _GEO_WORDS = re.compile(
     r"senda|vereda|ca[ñn]ada|cordel|colada|v[ií]a|calle|avenida|plaza|autov[ií]a|"
     r"ferrocarril|parcela|finca|polígono|poligono|resto|matriz|monte|sierra|"
     r"ayuntamiento|estado|junta|dominio p[uú]blico|terrenos?|tierras?|olivar|"
-    r"vi[ñn]a|cortijo|era|zona|urbanizaci[oó]n|solar|edificio|casa|nave)\b",
+    r"vi[ñn]a|cortijo|era|zona|urbanizaci[oó]n|solar|edificio|casa|nave|embalse|pantano|regajo|"
+    r"parcelas|fincas)\b|\b(?:pol|parc)\b\.?\s*(?:n[ºo°.]*\s*)?\d",
     re.I,
 )
 
@@ -787,9 +815,30 @@ _OWNER_RE = re.compile(
     r"\b((?i:finca|parcela|tierras?|propiedad|resto|otras?|suerte|haza|herederos|hermanos)"
     r"\s+(?i:de\s+los|de\s+la|del|de)(?:\s+(?i:D\.ª|Dña\.?|Doña|Don|D\.))?)(?=\s)"
 )
+# Lo mismo, donde también puede ir un paraje: «terrenos de…», «parcelas 7 de JUAN PÉREZ, 9
+# de…», «JUAN PÉREZ y un camino». Se tapa solo si parece una persona (:func:`_is_person`).
+_MAYBE_OWNER_RE = re.compile(
+    r"((?:^|\b(?i:con|y|e)|,|\b(?i:terrenos?|parcelas?|fincas?|olivar|vi[ñn]a|casa|\d{1,5})\s+(?i:de)))"
+    r"(?=\s)"
+)
+# Dos personas separadas solo por un punto: «[PERSONA].LUIS GIL».
+_GLUED_PERSON_RE = re.compile(rf"(\[PERSONA\]\.)(?=[{_UP}])")
 
 
-def _replace_names(pattern: re.Pattern, text: str, keep_head: bool) -> str:
+def _is_person(name: str, after_of: bool = False) -> bool:
+    """Un nombre de pila y su apellido; ``after_of`` («9 de…»), también tres palabras seguidas."""
+    words = name.split()
+    if len(words) < 2 or _is_municipality(name):
+        return False
+    if words[0].lower() in _FIRST_NAMES or words[0].endswith((".", "ª", "º")):
+        return True
+    plain = not (_PARTICLES | {"SAN", "SANTA", "SANTO"}) & {w.upper() for w in words}
+    return after_of and len(words) > 2 and plain
+
+
+def _replace_names(
+    pattern: re.Pattern, text: str, keep_head: bool, only_people: bool = False
+) -> str:
     out, last = [], 0
     for m in pattern.finditer(text):
         if m.start() < last:
@@ -807,8 +856,11 @@ def _replace_names(pattern: re.Pattern, text: str, keep_head: bool) -> str:
                 continue
         if end == m.end():
             continue  # no le sigue un nombre propio: «finca de regadío»
+        if only_people and not _is_person(text[m.end() : end], m.group(1).lower().endswith(" de")):
+            continue
         out.append(text[last : m.start()])
-        out.append((m.group(1) + " " if keep_head else "") + PERSON)
+        glue = "" if m.group().endswith("].") else " "
+        out.append((m.group(1) + glue if keep_head else "") + PERSON)
         last = end
     out.append(text[last:])
     return "".join(out)
@@ -823,8 +875,16 @@ _PHRASE_RE = re.compile(
     r"(?:propiedad|titularidad)(?:\s+privada)?\s+(?:es\s+)?de(?:l(?=\s+s[re]))?|"
     r"(?P<belongs>pertenec(?:e|en|iente|ientes)\s+a)|"
     r"(?P<two>(?:propietari[oa]s?|due[ñn][oa]s?|titular(?:es)?)"
-    r"(?:\s+(?:registral(?:es)?|catastral(?:es)?|actual(?:es)?))?(?:\s+es)?)|"
-    r"adjudicad[oa]s?\s+a|herederos\s+de|(?:preguntar?|pregunten?|preguntad)\s+por|"
+    r"(?:\s+(?:registral(?:es)?|catastral(?:es)?|actual(?:es)?))?(?:\s+(?:es|llamad[oa]))?)|"
+    r"adjudic(?:ad[oa]s?|ar[aá]n?|[oó])\s+a|"
+    r"que\s+pasar[aá]n?\s+a(?!\s+(?i:ser|formar|integrar|constituir|denominarse|llamarse)\b)|"
+    r"los\s+hermanos|"
+    r"(?:herederos|hij[oa]s|viud[oa]|vda\.?)\s+de|"
+    r"(?:deudor(?:a|es)?|(?:ejecutad|demandad)[oa]s?)(?=\s*:)|"
+    # Aquí puede seguir cualquier cosa: solo cuenta un nombre de pila con su apellido.
+    r"(?P<known>comprador(?:a|es)?|pleno\s+dominio\s+de|parcela\s+\d{1,5}\s+de|"
+    r"(?:terrenos?|olivar|vi[ñn]a|casa)\s+de|(?:colind|limit|confront|lind)(?:an?|ando)\s+con)|"
+    r"(?:preguntar?|pregunten?|preguntad)\s+por|"
     r"(?:contactar|contacte|contacta|hablar)\s+(?:con|a)|(?:llamar|llame|llama)\s+a|"
     r"persona\s+de\s+contacto|contacto(?:[^\S\r\n]+con)?|vendedora?|anunciante|atiende|me\s+llamo|"
     rf"{_MARRIED})\b"
@@ -872,11 +932,18 @@ _NEXT_PERSON_RE = re.compile(
 )
 _COMMA_RE = re.compile(r"\s*,")
 _GIVEN_STOPS_RE = re.compile(r"\s*(?:$|[,.;)\r\n]|(?i:y|e|con|DNI|NIF)\b)")
+_LOWER_NAME_RE = re.compile(rf"[ \t]+([a-zà-ÿ]+)[ \t]+[{_UP}]")
 _EOL_RE = re.compile(r"[\r\n]")
 _GAP_RE = re.compile(r"\s*")
 _MARKED_RE = re.compile(rf"\s*{re.escape(PERSON)}")
 _HON_RE = re.compile(_HONS)
 _FULL_NAME_RE = re.compile(rf"{_CAPTOKEN.pattern}\s+(?!(?:DE|DEL|LA|LAS|LOS)\b)[{_UP}]")
+# «Paraje Olivar de Juan Pérez» es un sitio.
+_PLACE_RE = re.compile(
+    r"\b(?:paraje|sitios?|pago|partido|cortijo|(?:llamad|denominad|conocid)[oa])"
+    r"(?:\s+(?:de|del|el|la|los|las|por|como))*\s*$",
+    re.I,
+)
 # «Registro de la Propiedad de Archidona» es una oficina, no un propietario.
 _REGISTRY_RE = re.compile(r"\bReg(?:istro|\.)\s+(?:de\s*la\s+|de\s+)?$", re.I)
 
@@ -885,7 +952,11 @@ def _person_end(text: str, pos: int) -> int:
     """Como :func:`_name_end` detrás de una frase: ni «LA COMARCA» ni «EL PRECIO»,
     y sin pasar al renglón siguiente, donde suele empezar otro dato."""
     first = _CAPTOKEN.match(text, pos)
-    if not first or first.group(1).upper() in _PARTICLES:
+    if not first:  # «pasará a juan Pérez»
+        lower = _LOWER_NAME_RE.match(text, pos)
+        known = lower and lower.group(1) in _FIRST_NAMES
+        return _name_end(text, pos, first_any_case=True) if known else pos
+    if first.group(1).upper() in _PARTICLES:
         return pos
     eol = _EOL_RE.search(text, first.start(1))
     return _name_end(text[: eol.start()] if eol else text, pos, not_names=_NOT_NAMES)
@@ -974,6 +1045,10 @@ def _redact_phrases(text: str) -> str:
                     m.group("belongs")
                     and not (_FULL_NAME_RE.match(text, pos) or _two_given(text[pos:end]))
                 )
+                or (
+                    m.group("known")
+                    and not (_is_person(text[pos:end]) and not _PLACE_RE.search(before))
+                )
                 or (text[pos:end].strip().lower() in _LONE_WORDS and _given_end(text, end) == end)
                 or (
                     _PLACE_PHRASE_RE.fullmatch(m.group())
@@ -1006,7 +1081,8 @@ def _redact_phrases(text: str) -> str:
 
 
 def _redact_owner(segment: str) -> str:
-    return _replace_names(_OWNER_RE, segment, keep_head=True)
+    out = _replace_names(_MAYBE_OWNER_RE, " " + segment, keep_head=True, only_people=True)
+    return _replace_names(_OWNER_RE, out[1:], keep_head=True)
 
 
 def _redact_linderos(match: re.Match) -> str:
@@ -1047,6 +1123,7 @@ def _normalize(text: str) -> str:
 
 
 def _redact_once(t: str) -> str:
+    t = _IBAN_RE.sub("[IBAN]", t)
     t = _NIF_RE.sub(_nif, t)
     t = _EMAIL_RE.sub("[EMAIL]", t)
     t = _redact_phones(t)
@@ -1054,11 +1131,12 @@ def _redact_once(t: str) -> str:
     t = _replace_names(_HONORIFIC_RE, t, keep_head=False)
     t = _NAME_FIELD_RE.sub(lambda m: m.group("k") + PERSON, t)
     t = _LINDA_RE.sub(_redact_linderos, t)
+    t = _replace_names(_GLUED_PERSON_RE, t, keep_head=True, only_people=True)
     return _redact_phrases(t)
 
 
 def redact(text: str) -> str:
-    """Devuelve ``text`` sin NIF, nombres de titulares/colindantes, emails ni teléfonos."""
+    """Devuelve ``text`` sin NIF, IBAN, nombres de titulares o colindantes, emails ni teléfonos."""
     t = _normalize(text)
     # Una marca puede dejar al descubierto otra coincidencia (campos vacíos o pegados):
     # se repite hasta que nada cambie. El tope solo evita un bucle sin fin.

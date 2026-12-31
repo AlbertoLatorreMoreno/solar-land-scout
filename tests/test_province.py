@@ -46,6 +46,16 @@ def test_where_the_province_comes_from(town, said, expected):
     assert ver.listing_province(ad(town, said), CFG) == expected
 
 
+def test_a_silent_gazetteer_is_not_a_town(monkeypatch):
+    monkeypatch.setattr(ver, "settlement_municipalities", lambda *a: None)
+    assert ver.listing_province(ad("San José"), CFG) == (
+        "Málaga",
+        "dudosa",
+    )  # no, San José del Valle
+    assert ver.listing_province(ad("Ronda"), CFG) == ("MALAGA", "anuncio")
+    assert ver.listing_province(ad(""), CFG) == ("Málaga", "supuesta")
+
+
 def test_a_village_of_another_province_does_not_match():
     assert ver._in_municipality("NIJAR", "San José", CFG, "Almería") is True
     assert ver._in_municipality("ANTEQUERA", "San José", CFG, "Almería") is False

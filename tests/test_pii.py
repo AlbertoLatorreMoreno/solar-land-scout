@@ -1816,3 +1816,67 @@ def test_telefonos_al_azar_seguidos_de_un_importe():
         if redact(before + phone + after) != before + "[TELEFONO]" + after:
             failures.append(before + phone + after)
     assert not failures, f"{len(failures)}: {failures[:20]}"
+
+
+# ── Nombres que se escapaban en los textos registrales (los de aquí, inventados) ──
+
+
+@pytest.mark.parametrize(
+    ("text", "out"),
+    [
+        (
+            "LINDA: SUR, PARCELAS 7 DE JUAN GIL MORA, 9 DE EUDOXIO SOTO VERA, ARROYO Y 41 DE ANA GIL.",
+            "LINDA: SUR, PARCELAS 7 DE [PERSONA], 9 DE [PERSONA], ARROYO Y 41 DE [PERSONA].",
+        ),
+        (
+            "LINDA AL SUR CON OLIVAR QUE FUE DE LA VIUDA DE JUAN GIL MORA AL ESTE, CAMINO",
+            "LINDA AL SUR CON OLIVAR QUE FUE DE LA VIUDA DE [PERSONA] AL ESTE, CAMINO",
+        ),
+        (
+            "Linda: Este, Luis Gil y olivar que pasará a julio Mora Gil; Sur, camino",
+            "Linda: Este, [PERSONA] y olivar que pasará a [PERSONA]; Sur, camino",
+        ),
+        (
+            "Linda: este, finca de D. LUIS GIL.MIGUEL MORA SOTO Y OESTE, CAMINO",
+            "Linda: este, finca de [PERSONA].[PERSONA] Y OESTE, CAMINO",
+        ),
+        (
+            "LINDA:PONIENTE JUAN GIL MORA Y UN CAMINO;SUR, CASA QUE SE ADJUDICARÁ A PIA Y ANA GIL SOTO",
+            "LINDA:PONIENTE [PERSONA] Y UN CAMINO;SUR, CASA QUE SE ADJUDICARÁ A [PERSONA]",
+        ),
+        ("Paga el comprador Luis Gil Mora.", "Paga el comprador [PERSONA]."),
+        ("100 % del pleno dominio de Juan Gil Mora.", "100 % del pleno dominio de [PERSONA]."),
+        ("Olivar de Juan Gil Mora. Hijos de Eusebio.", "Olivar de [PERSONA]. Hijos de [PERSONA]."),
+        ("Deudor: JUAN GIL MORA. Ejecutado: Ana Gil.", "Deudor: [PERSONA]. Ejecutado: [PERSONA]."),
+        (
+            "Rústica. N: JUAN GIL MORA; S: camino del Pozo; O: Ana Gil.",
+            "Rústica. N: [PERSONA]; S: camino del Pozo; O: [PERSONA].",
+        ),
+        (
+            "Colinda con Juan Gil. Confronta al norte, Ana Gil Mora; al sur, camino.",
+            "Colinda con [PERSONA]. Confronta al norte, [PERSONA]; al sur, camino.",
+        ),
+        ("Cuenta ES12 3456 7890 1234 5678 9012.", "Cuenta [IBAN]."),
+        ("Vecino 12345678. Z y otro", "Vecino [NIF] y otro"),
+    ],
+)
+def test_nombres_de_los_textos_registrales(text, out):
+    assert redact(text) == out
+    assert not contains_pii(out)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Linda: norte, pol. 7 parc. 41; sur, embalse de Peña Rota; este, regajo; oeste, parcelas 12 y 13.",
+        "Linda: norte, camino de Jerez y Puerto Real; sur, parcela 41 de Los Llanos.",
+        "Parcela 41 de Vélez-Málaga. Terrenos de Santa Ana. TERRENOS DE SANTIAGO PONTONES",
+        "PLENO DOMINIO DE VIVIENDA UNIFAMILIAR AISLADA. EL COMPRADOR DEBERA PEDIR LICENCIA",
+        "Paraje Olivar de Juan Pérez Gil, que pasará a formar parte de otra.",
+        "Limita con Parque Natural Sierra Alta. Colinda con Dehesa Norte.",
+        "UTM. N: 4098765; E: 361234. Planos E: 1/500; S: 200 m2",
+        "Superficie 12.345.678. A 3 km",
+    ],
+)
+def test_lugares_parcelas_y_cifras_de_los_textos_registrales(text):
+    assert redact(text) == text
