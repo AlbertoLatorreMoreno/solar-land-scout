@@ -24,6 +24,7 @@ from ..geo import get_session
 from ..geo.cache import get_json, put_json
 from ..geo.geocode import geocode
 from ..geo.geolocate import normalize_ref, wrong_control
+from ..listing_signals import POINT_EXACT
 from ..models import PARTIAL_SALE, PRECISION_APPROX, PRECISION_EXACT, Parcel
 from ..pii import redact
 from ..textparse import (
@@ -375,6 +376,7 @@ def _row(ref: str, url: str, province: str, lot: int, value: int | None, det: di
         "descripcion": det["descripcion"],
         "ref_catastral": det["ref_catastral"],
         "parcial": det["parcial"],
+        "rustica": det["rustica"],
         "source": "subastas-boe",
     }
 
@@ -394,7 +396,7 @@ def fetch_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) -
         raise ValueError(f"Provincia desconocida: {province!r}. Opciones: {', '.join(PROVINCES)}")
     code, name = PROVINCES[province]
     # v2: descripción anonimizada. La v1 la guardaba tal cual: no se reutiliza.
-    key = f"boe_subastas:v3:{province}:{max_details}"
+    key = f"boe_subastas:v4:{province}:{max_details}"
     cached = get_json(cfg, key, ttl_days=1)
     if cached:  # una lista vacía no se da por buena
         return cached
@@ -470,7 +472,6 @@ def reference_doubt(val: dict, municipality: str, listed_m2: float | None) -> st
         official = val["surface_m2"]
         figures = f"{official:,.0f} m² en el Catastro y {listed_m2:,.0f} m² en la subasta"
         figures = figures.replace(",", ".")
-        figures = figures.replace(",", ".")
         why = (
             "Puede tener más parcelas: pide todas las referencias."
             if official < listed_m2
@@ -478,6 +479,10 @@ def reference_doubt(val: dict, municipality: str, listed_m2: float | None) -> st
         )
         out.append(f"la superficie no cuadra, {figures}. {why}")
     return " Además, ".join(out)
+
+
+# «5011501DISEMIN» y «001800100UG63E»: construcciones en diseminado, fuera del casco.
+_SCATTERED_RE = re.compile(r"\d{7}(?:DISEMIN|00[A-Z]{2}\d{2}[A-Z])")
 
 
 def load_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) -> list[Parcel]:
@@ -499,7 +504,7 @@ def load_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) ->
         listed = row["size_m2"]
         precision, size, cls, doubt = PRECISION_APPROX, listed, "", ""
         rc = normalize_ref(row.get("ref_catastral"))
-        val = {}
+        val, given, point = {}, row["ref_catastral"], ""
         if wrong_control(row.get("ref_catastral")):
             doubt = (
                 "las letras de control de la referencia catastral no cuadran: está mal copiada. "
@@ -516,6 +521,16 @@ def load_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) ->
         if val.get("cls") == "UR" and val["checks"].get("municipality") is False:
             # Urbana y de otro municipio: la referencia está mal. No sirve ni para descartar.
             doubt = reference_doubt(val, row["municipality"], listed)
+        elif val.get("cls") == "UR" and row.get("rustica") and _SCATTERED_RE.match(rc):
+            # La casa de la finca: no dice cuánto mide ni que el suelo sea urbano, pero sí
+            # dónde está. La ficha de pruebas busca la parcela con ese punto.
+            given = ""
+            doubt = (
+                "la referencia catastral es la de una construcción de la finca, no la del suelo. "
+                "Pide la de la parcela."
+            )
+            if val["lat"] is not None:
+                lat, lon, point = val["lat"], val["lon"], POINT_EXACT
         elif val.get("cls"):
             cls = val["cls"]
             if cls == "UR":
@@ -553,7 +568,8 @@ def load_auctions(cfg: dict, province: str = "malaga", max_details: int = 12) ->
                 url=row["url"],
                 source=row["source"],
                 description=row["descripcion"],
-                ref_catastral=row["ref_catastral"],
+                ref_catastral=given,
+                point_kind=point,
                 coord_precision=precision,
                 catastro_class=cls,
                 doubt=doubt,

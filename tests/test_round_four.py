@@ -149,3 +149,18 @@ def test_an_andalusian_border_town_uses_the_official_grid(cfg, fake_geo, monkeyp
         p = Parcel(id="a", title="", lat=37.213, lon=-7.404, municipality=town)
         scoring.score_grid(p, cfg)
     assert asked == [{"andalusian": True}, {}]
+
+
+def test_the_reference_of_the_farmhouse_does_not_make_the_land_urban(cfg, monkeypatch):
+    val = {"cls": "UR", "surface_m2": 278.0, "lat": 37.63, "lon": -4.34, "municipality": "BAENA",
+           "checks": {"municipality": True, "surface": False}, "reasons": []}  # fmt: skip
+    monkeypatch.setattr(boe, "validate_location", lambda *a, **k: val)
+    row = {**ROW, "ref_catastral": "5011501DISEMIN0001BW", "size_m2": 19_800}
+    monkeypatch.setattr(boe, "wrong_control", lambda ref: False)
+    monkeypatch.setattr(boe, "fetch_auctions", lambda *a: [{**row, "rustica": True}])
+    [p] = boe.load_auctions(cfg, "malaga")
+    assert (p.catastro_class, p.size_m2, p.ref_catastral) == ("", 19_800, "")
+    assert (p.lat, p.point_kind, p.coord_precision) == (37.63, "exacto", "aproximada")
+    assert "construcción de la finca" in p.doubt
+    monkeypatch.setattr(boe, "fetch_auctions", lambda *a: [{**row, "rustica": False}])
+    assert boe.load_auctions(cfg, "malaga")[0].catastro_class == "UR"

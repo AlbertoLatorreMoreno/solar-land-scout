@@ -92,6 +92,8 @@ Three more in the location of the parcel:
 - **A parcel the listing does not cite is no longer accepted on its place name alone:** it must
   measure what the listing says (±10 %) or contain its exact point. A live auction of a flat, with
   no area, had been matched to a 501 ha parcel of the same place name.
+- **Fixed: rustic auctions that give the farmhouse's cadastral reference** were discarded as urban,
+  with the built area as their size. The house's position is now used to look for the parcel.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 
