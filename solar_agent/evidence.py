@@ -216,6 +216,7 @@ def read_clues(text: str, municipality: str = "", area_m2: float | None = None) 
         built=bool(_BUILT.search(up)),
         said=set(_SAID_PLACE.findall(up)),
         beside=neighbours_from_text(text),
+        signals=signals.Signals(polygons=polygons_from_text(text)),
     )
 
 
@@ -998,8 +999,8 @@ def locate(text: str, municipality: str, province: str, cfg: dict, *,
     if vcfg.get("plan_context", True):
         scenes = Scenes(muni, drawings, captures(photos or [], cfg), cfg)
     shapes = scenes.shapes if scenes else [p.shapes for p in drawings]
-    clues.signals = signals.Signals(point, point_kind, shapes, clues.hints.plans)
-    clues.signals.polygons = polygons_from_text(text)
+    said = clues.signals.polygons
+    clues.signals = signals.Signals(point, point_kind, shapes, clues.hints.plans, polygons=said)
     if scenes:
         clues.signals.around = scenes.levels()
     anchors = find_anchors(cfg, clues.toponyms, town, province, muni, use_osm, clues.hints.near)

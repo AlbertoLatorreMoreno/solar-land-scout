@@ -107,6 +107,8 @@ question is which pair describes the same thing.
 | Evidence | From the text | From the parcel |
 |---|---|---|
 | area | area in words or figures | official area, in six levels from "identical" to "over 50 % apart" |
+| same area to the metre | an area that is not a round number | official area, to the square metre; weighs more the larger the property, set by hand |
+| polygon | the polygon, when the text gives it without the parcel; set by hand | its own polygon |
 | distance | place names found in the gazetteers | metres to the closest one |
 | place | every word of the text | metres to the nearest parcel that officially bears that place name (0 = its own) |
 | name | every word of the text | its own place name and streets, allowing for a typo; only used without the bulk CAT files |

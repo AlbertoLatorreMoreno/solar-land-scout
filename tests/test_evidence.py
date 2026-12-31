@@ -305,6 +305,13 @@ def test_el_poligono_sin_la_parcela(text, expected):
     assert polygons_from_text(text) == expected
 
 
+def test_el_banco_de_pruebas_lee_las_mismas_pistas():
+    from solar_agent.bench.evidence_eval import lot_clues
+
+    clues = lot_clues({"text": "Polígono 37. Finca de olivar.", "municipality": "Utrera"})
+    assert clues.signals.polygons == {37}
+
+
 def test_el_poligono_solo_distingue_entre_gemelas(cfg, mundo, monkeypatch):
     monkeypatch.setattr(ev, "cadastral_ref_details", lambda ref, cfg=None: _details(GOLD))
     twin = _parcel("41016A00900056", X + 110, Y, X + 210, Y + 50)
