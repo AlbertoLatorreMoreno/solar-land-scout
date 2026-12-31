@@ -13,6 +13,7 @@ import re
 import unicodedata
 
 from .geo.geolocate import check_refs, find_refs
+from .geo.municipios import municipio_exacto
 
 # ── Números escritos en letra («treinta y seis», «dos mil quinientos») ─────
 
@@ -523,6 +524,30 @@ def polygons_from_text(text: str) -> set[int]:
         if not _NEAR_POLYGON.search(clean[: m.start()]) and not _FACTORIES.match(clean, m.end()):
             found += [m[1], *re.findall(r"\d+", m[2] or "")]
     return {int(n) for x in found if (n := _num(x)) and 0 < n < 1000}
+
+
+_TERM = re.compile(r"\btermino(?:\s+municipal)?\s+del?\s+((?:[a-zñ]+[ -]){0,6}[a-zñ]+)")
+# «A 2 km del término de…», «limítrofe con el término de…»: el de al lado.
+_NEAR_TERM = re.compile(
+    r"\b(?:junto|cerca|cercan[oa]|proxim[oa]|pegad[oa]|frente|lado|minutos|km|metros|desde|hasta"
+    r"|con|limites?|limitrofes?|borde)(?:\s+(?:al?|con|del?|el|los|las?))*\s*$"
+)
+
+
+def terms_from_text(text: str) -> list[str]:
+    """Municipios en cuyo término dice el texto que está la finca, con su nombre oficial.
+
+    ``"rústica en término de Antequera, partido de…"`` → ``["ANTEQUERA"]``. Solo nombres
+    enteros («término de esta ciudad» no da ninguno) y no los que se dan como lindero.
+    """
+    clean, found = _without_borders(text or ""), []
+    for m in _TERM.finditer(clean):
+        words = m[1].split()
+        names = (municipio_exacto(" ".join(words[:n])) for n in range(len(words), 0, -1))
+        town = next(filter(None, names), None)
+        if town and not _NEAR_TERM.search(clean[: m.start()]):
+            found.append(town)
+    return list(dict.fromkeys(found))
 
 
 def neighbours_from_text(text: str) -> list[tuple[str, str]]:

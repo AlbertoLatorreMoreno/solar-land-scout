@@ -334,6 +334,8 @@ def _by_rules(parcel, cfg: dict) -> tuple[dict | None, dict | None]:
         found = _cascade(parcel, cfg)
         if found and _contradicted(dossier, found["ref_catastral"]):
             found = None
+        if found and _elsewhere(dossier) and not refs_from_text(parcel.description):
+            found = None  # «polígono 6, parcela 12» hay en casi todos los municipios
     return dossier, found
 
 
@@ -341,6 +343,11 @@ def _contradicted(dossier: dict | None, ref: str) -> bool:
     """¿Ha sopesado la ficha esa parcela y es más probable que no sea la finca?"""
     rows = (dossier or {}).get("ranking", [])
     return any(row["ref"] == ref and row["p"] < 0.5 for row in rows)
+
+
+def _elsewhere(dossier: dict | None) -> str:
+    """Por qué el propio anuncio sitúa la finca en otro municipio, o ""."""
+    return (dossier or {}).get("elsewhere", "")
 
 
 def _cites_several(dossier: dict | None) -> bool:
@@ -435,6 +442,16 @@ def _missing_citation(parcel, dossier: dict | None) -> str:
     return (
         f" El anuncio cita {said}, que no se ha encontrado en {parcel.municipality}: "
         "comprueba el dato o el municipio."
+    )
+
+
+def _wrong_town(parcel, dossier: dict | None) -> str:
+    """Aviso si el propio anuncio sitúa la finca en un municipio que no es el suyo."""
+    why = _elsewhere(dossier)
+    return (
+        f" Comprueba el municipio: el anuncio pone {parcel.municipality}, pero {why}."
+        if why
+        else ""
     )
 
 
@@ -620,7 +637,7 @@ def verify_result(
                 f"orden, son {', '.join(c['ref'] for c in options)}, pero puede no ser ninguna: "
                 "en las subastas de prueba, la buena estaba entre ellas una de cada cinco veces. "
                 f"Se mantiene la ubicación aproximada {src_from} y el veredicto provisional."
-                + _missing_citation(p, dossier)
+                + (_wrong_town(p, dossier) or _missing_citation(p, dossier))
             )
             return result
         if service_failures() > failures and not use_agent:  # no contestar no es no encontrar

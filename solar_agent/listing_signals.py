@@ -151,6 +151,19 @@ def point_distances(muni: Municipality, lat: float, lon: float) -> dict[str, flo
     return out
 
 
+def outside(muni: Municipality, signals: Signals) -> bool:
+    """¿Cae el punto del anuncio fuera del término, a más de ``POINT_REACH`` de sus parcelas?
+
+    Aunque sea aproximado o de la dirección de quien vende, cae en el municipio: los
+    portales sacan de él uno del otro.
+    """
+    if not (signals.point and signals.point_kind):
+        return False
+    x, y = to_utm(*signals.point, muni.zone)
+    box = (x - POINT_REACH, y - POINT_REACH, x + POINT_REACH, y + POINT_REACH)
+    return not muni._in_box(*box)
+
+
 def point_level(dist: float | None) -> str:
     if dist is None:
         return ">1000"
