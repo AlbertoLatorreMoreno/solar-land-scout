@@ -51,6 +51,7 @@ def _geometry(job) -> dict:
         rec["dossier"] = ev.Dossier("sin_municipio")
         return rec
     clues = lot_clues(inp, hints)
+    clues.elsewhere = ev.placed_elsewhere(inp["text"], [muni_name], muni, clues)
     cat = cat_municipality(cfg, code)
     anchors = ev.find_anchors(cfg, clues.toponyms, muni_name, prov, muni, use_osm, clues.hints.near)
     known = dist, levels_of = ev.parcel_levels(clues, muni, anchors, cat)

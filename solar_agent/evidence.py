@@ -72,6 +72,7 @@ from .geo.catastro_atom import (
 from .geo.catastro_cat import cat_details, cat_municipality
 from .geo.geocode import nominatim_candidates
 from .geo.geolocate import cadastral_ref_details, note_failures, service_failures
+from .geo.municipios import municipio_exacto
 from .geo.nomenclator import nga_search, plain
 from .geo.ocr import printed_refs
 from .geo.plan_context import Scenes
@@ -84,6 +85,7 @@ from .textparse import (
     polygons_from_text,
     refs_from_text,
     surface_m2_from_text,
+    terms_from_text,
     toponyms_from_text,
 )
 
@@ -202,6 +204,7 @@ class Clues:
     signals: signals.Signals = field(default_factory=signals.Signals)  # punto y planos
     said: set[str] = field(default_factory=set)  # palabras que el texto da como lugar
     beside: list[tuple[str, str]] = field(default_factory=list)  # (polígono, parcela) linderas
+    elsewhere: str = ""  # por qué el propio anuncio sitúa la finca en otro municipio
 
 
 def read_clues(text: str, municipality: str = "", area_m2: float | None = None) -> Clues:
@@ -226,6 +229,26 @@ def read_clues(text: str, municipality: str = "", area_m2: float | None = None) 
 
 def _enye(s: str) -> str:
     return s.replace("Ñ", "N")
+
+
+def placed_elsewhere(text: str, towns: list[str], muni: Municipality, clues: Clues) -> str:
+    """Por qué el propio anuncio sitúa la finca fuera de ``muni``, o "" si no lo hace.
+
+    Con el municipio mal puesto siempre hay alguna parcela que se parece, y «polígono 6,
+    parcela 12» existe en casi todos. Se nota en dos cosas: el punto del mapa cae fuera
+    del término, o el texto da el término de otro y no nombra este. Si el anuncio trae
+    entera la referencia de una parcela de aquí, el municipio es seguro.
+    """
+    if any(r in muni.parcels for r in clues.refs):
+        return ""
+    if signals.outside(muni, clues.signals):
+        return "el punto de su mapa cae fuera del municipio"
+    own = {m for t in towns if (m := municipio_exacto(t))}
+    said = terms_from_text(text)
+    words = f" {plain(text)} "
+    if not said or not own or own & set(said) or any(f" {plain(t)} " in words for t in towns):
+        return ""
+    return f"el texto dice que está en el término de {' o '.join(said)}"
 
 
 # ── Anclas ───────────────────────────────────────────────────────────
@@ -396,6 +419,7 @@ class Dossier:
     enclosed: list[str] = field(default_factory=list)  # las que encierran los linderos citados
     same_area: list[str] = field(default_factory=list)  # miden lo mismo al metro, y no por azar
     unfound: bool = False  # el texto cita polígono y parcela, y ninguna existe en el municipio
+    elsewhere: str = ""  # como en ``Clues``
 
     @property
     def from_cat(self) -> bool:
@@ -704,6 +728,7 @@ def shortlist(clues: Clues, muni: Municipality, anchors: dict[str, list], *,
         same_area=same,
         unfound=bool(clues.direct or clues.refs)
         and not {"explicita", "implicita"} & set(direct.values()),
+        elsewhere=clues.elsewhere,
     )
     for ref in chosen:
         p = muni.parcels[ref]
@@ -788,7 +813,7 @@ def _u(counts: dict[str, int], feature: str, level: str, weights: dict) -> float
 
 
 def _ratio(feature: str, level: str | None, counts: dict, weights: dict) -> float:
-    if not level:
+    if not level or level == "sin_dato":  # que falte un dato no señala a nadie, por raro que sea
         return 1.0
     m = (weights["m"].get(feature) or signals.WEIGHTS_M.get(feature, {})).get(level)
     if m is None:
@@ -850,6 +875,7 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
     punto del anuncio, ni una que el texto no cita si cita otras, existan o no: el punto del
     portal puede caer a más de un kilómetro. Ni una que solo señala una foto si no la
     apoyan la superficie o el punto: puede ser el certificado de la finca de al lado.
+    Y ninguna si el anuncio sitúa la finca en otro municipio (:func:`placed_elsewhere`).
     """
     if dossier.status != "ok" or not dossier.candidates:
         return {"status": dossier.status, "ranking": [], "p_none": 1.0}
@@ -899,6 +925,8 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
         for mass, c, ratios in rows
     ]
     out = {"status": "ambigua", "ranking": ranking, "p_none": round(p_none / total, 4)}
+    if dossier.elsewhere:
+        return {**out, "elsewhere": dossier.elsewhere}
     group = cited_group(dossier)
     sure = ranking[0]["p"] >= accept_p
     top = ranking[0]["levels"]
@@ -1045,6 +1073,7 @@ def locate(text: str, municipality: str, province: str, cfg: dict, *,
     clues.signals = signals.Signals(point, point_kind, shapes, clues.hints.plans, polygons=said)
     if scenes:
         clues.signals.around = scenes.levels()
+    clues.elsewhere = placed_elsewhere(text, [municipality, town], muni, clues)
     anchors = find_anchors(cfg, clues.toponyms, town, province, muni, use_osm, clues.hints.near)
     size = int(vcfg.get("shortlist", SHORTLIST))
     dossier = shortlist(clues, muni, anchors, size=size, cat=cat_municipality(cfg, code))
