@@ -336,3 +336,14 @@ def test_busqueda_por_superficie_apagada_por_defecto_en_modo_automatico(cfg):
     vf.locate_with_agent(LISTING, cfg, runner=fake)
     allowed = fake.calls[0]["cmd"][fake.calls[0]["cmd"].index("--allowedTools") + 1]
     assert f"mcp__solar__{vf.AREA_TOOL}" in allowed
+
+
+def test_local_photos_reach_the_server_with_their_full_path(cfg, tmp_path, monkeypatch):
+    from solar_agent.agents import verifier
+
+    monkeypatch.chdir(tmp_path)
+    url = "https://x.es/1.jpg"
+    env = verifier.mcp_config(tmp_path / "t", [url, "fotos/a.jpg"], cfg, ["plano.png"])
+    env = next(iter(env["mcpServers"].values()))["env"]
+    assert json.loads(env["SOLAR_FOTOS"]) == [url, str(tmp_path / "fotos" / "a.jpg")]
+    assert json.loads(env["SOLAR_PLANOS"]) == [str(tmp_path / "plano.png")]

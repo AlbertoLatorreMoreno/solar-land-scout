@@ -75,6 +75,7 @@ Three more in the location of the parcel:
 - **Auctions with several lots:** each lot with land is now a plot of its own, with its value and
   link; only the first one was read. Auctions that sell a share or a right (half undivided, bare
   ownership) say so and never go above REVISAR.
+- **Fixed: photos given as relative paths never reached the agent**, which starts in another folder.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 

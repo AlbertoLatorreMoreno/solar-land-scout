@@ -166,11 +166,16 @@ def _absolute(folder: str | None) -> str:
     return str(Path(folder).resolve()) if folder else ""
 
 
+def _from_here(src: str) -> str:
+    """Una foto local, con su ruta entera: el servidor arranca en una carpeta temporal."""
+    return src if re.match(r"https?:|data:", src, re.I) else os.path.abspath(src)
+
+
 def mcp_config(tool_log: Path, images: list[str], cfg: dict, plans: list[str] = ()) -> dict:
     env = {
         "SOLAR_TOOL_LOG": str(tool_log),
-        "SOLAR_FOTOS": json.dumps(images),
-        "SOLAR_PLANOS": json.dumps(list(plans)),
+        "SOLAR_FOTOS": json.dumps([_from_here(x) for x in images]),
+        "SOLAR_PLANOS": json.dumps([_from_here(x) for x in plans]),
         "SOLAR_CACHE_DIR": str(Path(cfg["apis"].get("cache_dir", ".cache")).resolve()),
         # Claude Code arranca el servidor en una carpeta temporal: ruta absoluta.
         "SOLAR_CAT_DIR": _absolute(cfg["apis"].get("catastro_cat_dir")),
