@@ -44,6 +44,7 @@ from .geo.geolocate import (
     cadastral_ref_details,
     cadastral_ref_to_coords,
     catastro_limited,
+    catastro_requests,
     geolocate_listing,
     normalize_ref,
     service_failures,
@@ -59,11 +60,19 @@ from .geo.nomenclator import settlement_municipalities
 from .models import PRECISION_EXACT, Parcel, ViabilityResult, from_source_label
 from .pii import redact
 from .scoring import evaluate_parcel, select_candidates
-from .textparse import refs_from_text, surface_m2_from_text
+from .textparse import polygon_parcel_from_text, refs_from_text, surface_m2_from_text
 
 log = logging.getLogger(__name__)
 
 DEFAULT_AREA_TOLERANCE = 0.25
+# Peticiones al Catastro para los que no son candidatos: corta hacia las 900 por hora.
+REST_REQUESTS = 500
+# Fallos con los que no sirve de nada volver a lanzar el agente, y qué se dice.
+AGENT_STOPS = {
+    "usage_limit": "tu plan de Claude ha llegado a su límite de uso",
+    "auth": "Claude Code no tiene la sesión iniciada",
+    "not_installed": "Claude Code no está instalado",
+}
 
 
 def listing_province(parcel, cfg: dict) -> tuple[str, str]:
@@ -302,7 +311,15 @@ def _by_rules(parcel, cfg: dict) -> tuple[dict | None, dict | None]:
     found = _accepted(dossier, "pruebas", "ficha de pruebas")
     if not found and not _cites_several(dossier):
         found = _cascade(parcel, cfg)
+        if found and _contradicted(dossier, found["ref_catastral"]):
+            found = None
     return dossier, found
+
+
+def _contradicted(dossier: dict | None, ref: str) -> bool:
+    """¿Ha sopesado la ficha esa parcela y es más probable que no sea la finca?"""
+    rows = (dossier or {}).get("ranking", [])
+    return any(row["ref"] == ref and row["p"] < 0.5 for row in rows)
 
 
 def _cites_several(dossier: dict | None) -> bool:
@@ -380,6 +397,14 @@ def _shortlist(res: dict | None, cfg: dict, municipality: str = "", n: int = 3) 
             }
         )
     return out
+
+
+def _several_towns(parcel, province: str, cfg: dict) -> str:
+    """«A o B», si el municipio del anuncio puede ser varios; si no, «»."""
+    if not parcel.municipality or municipio_exacto(parcel.municipality):
+        return ""
+    code, town = resolve_municipality(cfg, province, parcel.municipality)
+    return " o ".join(town.split(" / ")) if not code and " / " in town else ""
 
 
 def _only_by_size(r: ViabilityResult, cfg: dict) -> bool:
@@ -477,6 +502,7 @@ def verify_result(
         "lon": p.lon,
     }
     dossier = None
+    failures = service_failures()
     if chosen_ref:
         found = {
             "method": "a mano",
@@ -554,12 +580,22 @@ def verify_result(
                 f"mantiene la ubicación aproximada {src_from} y el veredicto provisional."
             )
             return result
-        why = (
-            "ni la cascada determinista ni el agente la encontraron"
-            if use_agent
-            else "el anuncio no trae referencia ni polígono/parcela utilizables "
-            "(con --verificar la buscaría el agente)"
-        )
+        if service_failures() > failures and not use_agent:  # no contestar no es no encontrar
+            error = "el Catastro no contesta ahora y no se ha podido buscar la parcela"
+            record.update(status="error", error_kind="catastro", error=error)
+            result.notes.append(
+                f"📍 {error[0].upper()}{error[1:]}. Vuelve a verificarla más tarde."
+            )
+            return result
+        towns = _several_towns(p, province, cfg)
+        if use_agent:
+            why = "ni la cascada determinista ni el agente la encontraron"
+        elif towns:
+            why = f"«{p.municipality}» puede ser {towns}. Escribe el municipio entero"
+        else:
+            why = "el anuncio no trae referencia ni polígono/parcela utilizables"
+            if result.candidate:
+                why += " (con --verificar la buscaría el agente)"
         result.notes.append(
             f"📍 Parcela real no localizada: {why}. Se mantiene la ubicación aproximada "
             f"{src_from} y el veredicto provisional (no se descarta por esto)."
@@ -667,7 +703,10 @@ def verify_candidates(
 ) -> list[ViabilityResult]:
     """Marca los candidatos N1/N2, los verifica y devuelve la lista actualizada.
 
-    Los repetidos de una finca verificada también se sitúan, sin volver al agente.
+    El agente es solo para los candidatos, y deja de lanzarse en cuanto no puede trabajar
+    (límite del plan, sin sesión o sin instalar). Los demás se buscan después sin él, que es
+    gratis, hasta gastar ``verifier.rest_requests`` peticiones al Catastro. Los repetidos de
+    una finca verificada también se sitúan, sin volver a buscarla.
     """
     if not cfg.get("geolocate", {}).get("enabled", True):
         return results
@@ -687,21 +726,58 @@ def verify_candidates(
             r.notes.append(f"📍 La verificación falló ({type(e).__name__}); sigue provisional.")
             return r
 
-    out = []
+    out = list(results)
     found: dict[int, ViabilityResult] = {}  # anuncio → su resultado, si se ha verificado
-    for r in results:
-        new = r
-        if id(r) in chosen:
-            log.info("Verificando ubicación de %s [%s]…", r.parcel.id, "+".join(r.candidate))
-            new = verify(r, use_agent=use_agent, runner=runner)
-            if new.verification.get("status") == "verificada":
-                found[id(r.parcel)] = new
-        out.append(new)
+    stopped, without_agent = "", 0
     for i, r in enumerate(results):
-        same = twins.get(id(r.parcel), [])
-        known = next((found[id(t)] for t in same if id(t) in found), None)
-        if known and id(r) not in chosen and r.parcel.coord_precision != PRECISION_EXACT:
+        if id(r) not in chosen:
+            continue
+        log.info("Verificando ubicación de %s [%s]…", r.parcel.id, "+".join(r.candidate))
+        out[i] = new = verify(r, use_agent=use_agent and not stopped, runner=runner)
+        if new.verification.get("status") == "verificada":
+            found[id(r.parcel)] = new
+        elif stopped:
+            without_agent += 1
+            new.notes.append(f"📍 Sin pasar por el agente: {stopped}.")
+        stopped = stopped or AGENT_STOPS.get(new.verification.get("error_kind", ""), "")
+    if without_agent:
+        log.warning("%d candidatos sin pasar por el agente: %s", without_agent, stopped)
+
+    rest = [
+        i
+        for i, r in enumerate(results)
+        if id(r) not in chosen and r.parcel.coord_precision != PRECISION_EXACT
+    ]
+    rest.sort(key=lambda i: not _cites(results[i].parcel))  # antes, los que dicen su parcela
+    limit = int(cfg.get("verifier", {}).get("rest_requests", REST_REQUESTS))
+    start, unseen = catastro_requests(), 0
+    for i in rest:
+        r = results[i]
+        known = next((found[id(t)] for t in twins.get(id(r.parcel), []) if id(t) in found), None)
+        if known:
             out[i] = verify(r, known=known)
-        if same:
+        elif r.verdict == "DESCARTAR":
+            continue
+        elif catastro_limited() or catastro_requests() - start >= limit:
+            unseen += 1
+        else:
+            out[i] = verify(r)
+            if out[i].verification.get("status") == "verificada":
+                found[id(r.parcel)] = out[i]
+    if unseen:
+        log.warning(
+            "%d anuncios sin buscar su parcela, para no agotar el límite por hora del Catastro. "
+            "Repite la orden dentro de una hora: lo ya consultado está guardado.",
+            unseen,
+        )
+    for i, r in enumerate(results):
+        if same := twins.get(id(r.parcel)):
             out[i].notes.append(twins_note(r.parcel, same))
     return out
+
+
+def _cites(parcel) -> bool:
+    """¿Dice el anuncio su referencia o su polígono y parcela?"""
+    if parcel.ref_catastral or refs_from_text(parcel.description):
+        return True
+    return any(sure for _, _, sure in polygon_parcel_from_text(parcel.description))

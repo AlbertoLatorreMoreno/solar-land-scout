@@ -72,10 +72,15 @@ flowchart LR
    first reference it found there as the property, unchecked. The evidence card reads
    them now, and weighs them ([below](#the-reference-printed-in-a-photo)). It is skipped
    when the text cites several parcels and the card could not tell which is the property:
-   it would take the first one, which may be a neighbour's.
+   it would take the first one, which may be a neighbour's. Nor does it overrule the card
+   on a cited parcel that the card finds more likely wrong than right.
 5. **The agent**, only with `--verificar` and only for the candidates that
    neither of the above can place. It proposes clues, the code checks them, and
-   the evidence card is computed again.
+   the evidence card is computed again. It is not launched again in the same run once the
+   plan's usage limit is reached, or if Claude Code is missing or signed out; the report
+   says so. The other listings with an approximate location go through steps 3 and 4 too,
+   those that cite a parcel first, until 500 Catastro requests are spent
+   (`verifier.rest_requests`; the service cuts off at about 900 an hour).
 6. **A deterministic check of whatever was found:** the reference exists and its
    municipality matches the listing. Portals sometimes give a village instead of
    its municipality; the Andalusian gazetteer (NGA) says which one it belongs to, and

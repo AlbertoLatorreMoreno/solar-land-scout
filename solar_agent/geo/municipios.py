@@ -192,7 +192,10 @@ _ARTICULO_DETRAS = re.compile(
 # «Málaga (provincia)» nombra la provincia, no el municipio.
 _ES_PROVINCIA = re.compile(r"(\w+)\s*\(\s*PROVINCIA\s*\)")
 # Lo genérico que se escribe delante o detrás de un nombre y no es parte de él.
-_DELANTE = re.compile(r"^(?:ESTACION(?: DEL?)?|(?:TERMINO(?: MUNICIPAL)?|MUNICIPIO|T ?M) DEL?)\b")
+_DELANTE = re.compile(
+    r"^(?:ESTACION(?: DEL?)?|(?:TERMINO(?: MUNICIPAL)?|MUNICIPIO|T ?M) DEL?"
+    r"|(?:TERRENO|FINCA|PARCELA|SUELO)\b.*\bEN)\b"
+)
 _DETRAS = re.compile(
     r"\b(?:ESTACION|COSTA(?: DEL SOL| TROPICAL| DE LA LUZ| DE ALMERIA)?|AXARQUIA|CAPITAL"
     rf"|CIUDAD|PROVINCIA(?: DE (?P<provincia>{'|'.join(_LISTA)}))?)$"

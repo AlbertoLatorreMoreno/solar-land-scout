@@ -116,6 +116,7 @@ def test_ubicacion_que_no_pasa_la_validacion_no_cuenta(cfg, fake_geo, catastro, 
 def test_sin_pistas_sigue_provisional_y_nunca_se_descarta_por_eso(cfg, fake_geo, monkeypatch):
     monkeypatch.setattr(ver, "geolocate_listing", lambda *a, **k: {"ok": False})
     r = evaluate_parcel(_parcel(), cfg)
+    r.candidate = ["N1"]
     r2 = ver.verify_result(r, cfg)
     assert r2.verdict == r.verdict == "VIABLE" and r2.provisional
     assert r2.verification == {"status": "no_encontrada", "method": "cascada"}
@@ -134,7 +135,8 @@ def test_solo_se_verifican_los_candidatos(cfg, fake_geo, catastro, monkeypatch):
     results = [evaluate_parcel(_parcel(id=i, size_m2=m2), cfg) for i, m2 in
                (("grande", 150_000), ("mediana", 40_000))]  # fmt: skip
     out = ver.verify_candidates(results, cfg)
-    assert seen == ["grande"] and [r.candidate for r in out] == [["N1"], []]
+    assert seen == ["grande", "mediana"]  # la otra también, pero sin puesto de candidata
+    assert [r.candidate for r in out] == [["N1"], []]
 
 
 def test_el_texto_que_recibe_el_agente_esta_anonimizado(cfg):
@@ -227,7 +229,7 @@ def test_la_ficha_ambigua_deja_tres_para_elegir(cfg, fake_geo, catastro, ficha):
 def test_con_varias_parcelas_citadas_y_duda_no_se_coge_la_primera(
     cfg, fake_geo, catastro, ficha, monkeypatch
 ):
-    rows = [{**_row(FakeCatastro.REF, 0.4), "direct": "explicita"}, _row("14021A00500101", 0.3)]
+    rows = [{**_row(FakeCatastro.REF, 0.6), "direct": "explicita"}, _row("14021A00500101", 0.3)]
     ficha["res"] = {"status": "ambigua", "ranking": rows, "p_none": 0.3}
     _cascade_hit(monkeypatch)
     r = evaluate_parcel(_parcel(), cfg)

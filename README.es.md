@@ -98,7 +98,8 @@ pueblo), con veredicto provisional. Después se verifican las mejores
 candidatas: las N1 mejores por la puntuación completa y las N2 mejores por la
 puntuación sin criterios de ubicación (superficie y, a igualdad, €/m²); una
 parcela que está en las dos listas es *doble candidata*, buena con y sin su
-ubicación.
+ubicación. Los demás anuncios pasan por los dos primeros pasos, que son gratis; el
+agente es solo para las candidatas.
 
 1. **Ficha de pruebas:** el texto frente a todas las parcelas del municipio
    (superficie, distancia a sus topónimos, nombre en el Catastro, linderos,

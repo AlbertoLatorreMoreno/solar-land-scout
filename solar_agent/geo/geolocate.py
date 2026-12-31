@@ -320,6 +320,15 @@ _LIMIT_PAUSE_S = 900
 _limit_until = [0.0]
 
 
+# Peticiones hechas a los servicios con límite por hora (lo guardado no cuenta).
+_asked = [0]
+_asked_lock = threading.Lock()
+
+
+def catastro_requests() -> int:
+    return _asked[0]
+
+
 def catastro_limited() -> bool:
     return time.time() < _limit_until[0]
 
@@ -329,6 +338,8 @@ def _ovc_get(url: str, params: dict, cfg: dict):
     corta, los demás tampoco preguntan (contestan tarde y con un error)."""
     if catastro_limited():
         raise CatastroLimitError("en pausa por el límite de peticiones por hora")
+    with _asked_lock:
+        _asked[0] += 1
     try:
         return http_get(url, params, cfg)
     except requests.HTTPError as e:

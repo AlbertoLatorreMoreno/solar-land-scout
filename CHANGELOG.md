@@ -45,6 +45,15 @@ Three more in the location of the parcel:
   province comes from the official town, then from the listing (new optional CSV column
   `provincia`; auctions carry it), then from the village if there is only one with that name.
   If the name exists in several provinces, the parcel is left for you to choose.
+- **Every listing with an approximate location is now looked up**, not only the ten best: the
+  evidence card and the cascade are free. It stops at 500 Catastro requests per run
+  (`verifier.rest_requests`) and says how many listings are left.
+- **The agent stops at the first plan limit.** "You've hit your session limit" was not
+  recognised, and the agent was launched again for every remaining candidate.
+- The cascade no longer accepts a cited parcel that the evidence card finds unlikely.
+- If the Catastro does not answer, the result says so instead of "the listing has no
+  reference"; if the town could be several, it names them; and "Terreno en Colmenar" in the
+  town column is read as Colmenar.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 

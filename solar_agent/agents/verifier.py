@@ -302,11 +302,15 @@ def usage_from(payload: dict, model: str) -> Usage:
     )
 
 
+# «You've hit your session limit», «Weekly limit reached», «Claude AI usage limit reached».
+_LIMIT = re.compile(r"hit your\b.{0,20}\blimit|\b(?:session|weekly|usage|rate) limit|limit reached")
+
+
 def _classify(text: str) -> str:
     t = text.lower()
     if any(k in t for k in ("not logged in", "/login", "invalid api key", "authentication")):
         return "auth"
-    if any(k in t for k in ("usage limit", "rate limit", "limit reached", "overloaded")):
+    if _LIMIT.search(t):
         return "usage_limit"
     return "cli"
 

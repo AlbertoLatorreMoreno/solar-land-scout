@@ -95,7 +95,8 @@ Every parcel is scored where the listing puts it, usually the centre of the
 town, with a provisional verdict. Then the best candidates are verified: the top
 N1 by the full score and the top N2 by the score without location criteria
 (area, then price per m²); a parcel in both lists is a *double candidate*, good
-with and without its location.
+with and without its location. The other listings go through the first two steps,
+which are free; the agent is only for the candidates.
 
 1. **Evidence card:** the text against every parcel of the municipality (area,
    distance to its place names, Catastro name, boundaries, crop, buildings) and,

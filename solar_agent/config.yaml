@@ -113,6 +113,9 @@ verifier:
   max_turns: 12            # tope de turnos por parcela (agente de búsqueda)
   clue_turns: 6            # tope de turnos por parcela (agente de pistas)
   timeout_s: 420           # tope de tiempo por parcela
+  # A los que no son candidatos también se les busca la parcela, sin agente, hasta gastar
+  # estas peticiones al Catastro (corta hacia las 900 por hora). 0: solo candidatos.
+  rest_requests: 500
   area_tolerance: 0.25     # validación: superficie del Catastro ±25 % de la del anuncio
   # Ficha de pruebas (solar_agent/evidence.py): compara el texto con las parcelas
   # del municipio. Acepta una solo si su probabilidad llega a accept_p; si no,
