@@ -8,6 +8,7 @@
              que lee el agente (:mod:`.agents.clues`)
 ``entorno``  puesta donde el plano dibuja la finca, lo de alrededor es lo mismo
              que en la ortofoto o en las lindes (:mod:`.geo.plan_context`)
+``poligono`` si es del polígono que da el anuncio, cuando no dice la parcela
 ===========  ==============================================================
 
 Se miran en todas las parcelas del municipio y entran en la ficha de pruebas
@@ -28,6 +29,7 @@ plano puede enseñar una sola de las parcelas que se venden, o ninguna.
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 
@@ -45,13 +47,14 @@ from .geo.plan_shape import outline, overlap, shape_scores
 POINT_EXACT = "exacto"
 POINT_AREA = "oculto"
 
-FEATURES = ("punto", "zona", "forma", "vecinas", "entorno")
+FEATURES = ("punto", "zona", "forma", "vecinas", "entorno", "poligono")
 LEVELS = {
     "punto": ("dentro", "<=50", "<=250", "<=1000", ">1000"),
     "zona": ("<=1000", "<=2500", "<=5000", ">5000"),
     "forma": (">=0.90", ">=0.85", ">=0.80", ">=0.70", "<0.70"),
     "vecinas": (">=0.60", ">=0.40", ">=0.25", "<0.25"),
     "entorno": ("si", "algo", "no"),
+    "poligono": ("si", "no"),
 }
 WEIGHTS_M = {
     "punto": {"dentro": 0.45, "<=50": 0.1, "<=250": 0.08, "<=1000": 0.07, ">1000": 0.3},
@@ -59,6 +62,7 @@ WEIGHTS_M = {
     "forma": {">=0.90": 0.35, ">=0.85": 0.2, ">=0.80": 0.1, ">=0.70": 0.1, "<0.70": 0.25},
     "vecinas": {">=0.60": 0.35, ">=0.40": 0.25, ">=0.25": 0.12, "<0.25": 0.28},
     "entorno": {"si": 0.55, "algo": 0.2, "no": 0.25},
+    "poligono": {"si": 0.85, "no": 0.15},
 }
 # De 644 parcelas equivocadas colocadas en planos de respuesta conocida, ninguna llegó a
 # «si» y siete a «algo». Son las cotas superiores al 95 %, no las frecuencias.
@@ -87,9 +91,12 @@ class Signals:
     shapes: list[list[int]] = field(default_factory=list)  # siluetas de cada plano
     numbers: list[PlanNumbers] = field(default_factory=list)
     around: dict[str, str] = field(default_factory=dict)  # parcela → nivel de «entorno»
+    polygons: set[int] = field(default_factory=set)  # «Polígono 37», sin parcela
 
     def __bool__(self) -> bool:
-        return bool((self.point and self.point_kind) or self.shapes or self.numbers)
+        return bool(
+            (self.point and self.point_kind) or self.shapes or self.numbers or self.polygons
+        )
 
 
 def contradicted(levels: dict[str, str]) -> bool:
@@ -329,6 +336,11 @@ def _floor(value: float, levels: tuple[str, ...]) -> str:
     return next((lv for lv in levels[:-1] if value >= float(lv[2:])), levels[-1])
 
 
+def _polygon(ref: str) -> int | None:
+    """El polígono de una parcela rústica; None si es urbana."""
+    return int(ref[6:9]) if re.fullmatch(r"\d{5}[A-Z]\d{8}", ref) else None
+
+
 def signal_levels(muni: Municipality, signals: Signals):
     """Función ``ref → {prueba: nivel}`` con las pruebas que tiene este anuncio."""
     parts = {}
@@ -348,6 +360,8 @@ def signal_levels(muni: Municipality, signals: Signals):
     if signals.shapes:
         alike = shape_scores(muni, [s for plan in signals.shapes for s in plan])
         parts["forma"] = lambda ref: _floor(alike.get(ref, 0.0), LEVELS["forma"])
+    if any(_polygon(r) in signals.polygons for r in muni.parcels):
+        parts["poligono"] = lambda ref: "si" if _polygon(ref) in signals.polygons else "no"
     reads = [s for s in (neighbour_scores(muni, n) for n in signals.numbers) if s]
     if reads:
         parts["vecinas"] = lambda ref: _floor(

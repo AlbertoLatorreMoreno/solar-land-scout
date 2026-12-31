@@ -465,6 +465,14 @@ def polygon_parcel_from_text(text: str) -> list[tuple[str, str, bool]]:
     return _cites(_without_borders(text or ""))
 
 
+def polygons_from_text(text: str) -> set[int]:
+    """Los polígonos que da el texto cuando no dice la parcela («Polígono 37. Finca…»)."""
+    if polygon_parcel_from_text(text):
+        return set()
+    found = re.findall(rf"{_POL_RE}\s*{_NUM_RE}", _without_borders(text or ""))
+    return {int(n) for x in found if (n := _num(x)) and 0 < n < 1000}
+
+
 def neighbours_from_text(text: str) -> list[tuple[str, str]]:
     """``(polígono, parcela)`` de las parcelas catastrales que el texto da como lindero.
 

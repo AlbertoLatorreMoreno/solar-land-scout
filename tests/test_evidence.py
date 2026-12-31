@@ -19,6 +19,7 @@ from solar_agent.geo.geolocate import _names_and_buildings
 from solar_agent.textparse import (
     neighbours_from_text,
     polygon_parcel_from_text,
+    polygons_from_text,
     surface_m2_from_text,
 )
 
@@ -218,6 +219,13 @@ def test_niveles_de_superficie_y_distancia():
     assert ev.distance_level(None) is None
 
 
+def test_la_superficie_al_metro():
+    assert ev.same_to_the_metre(59647.0, 59647) and not ev.same_to_the_metre(59648.0, 59647)
+    assert not ev.same_to_the_metre(30000.0, 30000)  # redonda: no se ha copiado del Catastro
+    assert not ev.same_to_the_metre(None, None)
+    assert ev._same_ratio(500) == 1.0 and 70 < ev._same_ratio(59647) < 80
+
+
 def test_nivel_del_nombre():
     words = ev.read_clues("PAGO DEL ZORILLO Y CAMINO VIEJO DE ROTA", "ROTA DEL MAR").words
     assert ev.name_level(["ZORRILLO EL"], words) == "todo"  # tolera una errata
@@ -279,6 +287,38 @@ def test_la_finca_que_rodean_las_vecinas_citadas(cfg, mundo):
     assert "group" not in _locate("Tierra calma. " + RING, cfg, area_m2=9000)
     two = "Linda: norte, parcela 21 del polígono 4; sur, parcela 22 del polígono 4."
     assert "group" not in _locate("Tierra calma. " + two, cfg, area_m2=5100)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Poligono 37. OLIVAR DE SECANO EN VENTA", {37}),
+        ("Diseminado Poligono 45. Vendo olivar", {45}),
+        ("poligono 9 parce3la 138 Camino s/n", {9}),
+        ("Polígono 5, parcela 7", set()),  # ya se busca por la parcela
+        ("Terreno en el polígono industrial 3", set()),
+        ("Polígono, km 23", set()),
+        ("Linda con fincas del polígono 8.", set()),
+    ],
+)
+def test_el_poligono_sin_la_parcela(text, expected):
+    assert polygons_from_text(text) == expected
+
+
+def test_el_poligono_solo_distingue_entre_gemelas(cfg, mundo, monkeypatch):
+    monkeypatch.setattr(ev, "cadastral_ref_details", lambda ref, cfg=None: _details(GOLD))
+    twin = _parcel("41016A00900056", X + 110, Y, X + 210, Y + 50)
+    far = "".join(
+        _parcel(f"41016A009{i + 100:05d}", X + 60 * i, Y + 900, X + 60 * i + 50, Y + 930)
+        for i in range(40)
+    )
+    parts = atom.parse_gml(f"<F>{twin}{far}</F>")[1]
+    mundo["muni"] = atom.Municipality("41016", 30, {**_muni().parcels, **parts})
+    land = "Olivar al sitio de Los Pozuelos, linda con camino."
+    assert _locate(land, cfg, area_m2=5000)["status"] == "ambigua"
+    for number, ref in ((4, GOLD), (9, "41016A00900056")):
+        top = _locate(f"Polígono {number}. " + land, cfg, area_m2=5000)["ranking"][0]
+        assert top["ref"] == ref and top["levels"]["poligono"] == "si"
 
 
 def test_si_cita_una_parcela_que_no_existe_no_se_acepta_otra(cfg, mundo):

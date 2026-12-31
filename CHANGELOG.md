@@ -96,6 +96,8 @@ Three more in the location of the parcel:
   with the built area as their size. The house's position is now used to look for the parcel.
 - If the listing cites a parcel that does not exist in the town, no other parcel is accepted in
   its place: the candidates are left for a person to choose.
+- Two new clues in the evidence card: the polygon, when the listing gives it without the parcel
+  ("Polígono 37. Finca…"), and an area that matches the Catastro's to the square metre.
 - **Fixed: with an API key in the environment, the agent was billed to it** instead of using
   the subscription. Paid credentials are no longer passed to it.
 

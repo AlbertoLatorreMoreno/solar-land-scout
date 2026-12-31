@@ -79,6 +79,7 @@ from .textparse import (
     linderos_from_text,
     neighbours_from_text,
     polygon_parcel_from_text,
+    polygons_from_text,
     refs_from_text,
     surface_m2_from_text,
     toponyms_from_text,
@@ -271,6 +272,22 @@ def area_level(area: float | None, text_area: float | None) -> str | None:
         if r <= lim:
             return level
     return ">50%"
+
+
+def same_to_the_metre(area: float | None, text_area: float | None) -> bool:
+    """¿Es la superficie del anuncio, metro a metro, la del Catastro? Una redonda no cuenta."""
+    said = round(text_area or 0)
+    return bool(area) and said % 100 != 0 and round(area) == said
+
+
+def _same_ratio(text_area: float) -> float:
+    """Cuánto pesa que coincida al metro, además de lo que ya pesa el nivel «igual».
+
+    En ese nivel caben ``0,004 · superficie`` metros distintos: por azar se acierta uno.
+    De las fincas cuya parcela está en él, coinciden al metro tres de diez en las subastas
+    (donde la superficie es la del Registro) y casi todas en los portales: se usa la menor.
+    """
+    return max(1.0, 0.3 * 0.004 * text_area)
 
 
 def distance_level(dist_m: float | None) -> str | None:
@@ -675,6 +692,8 @@ def shortlist(clues: Clues, muni: Municipality, anchors: dict[str, list], *,
         p = muni.parcels[ref]
         c = Candidate(ref, p.area_m2, dist.get(ref), direct.get(ref, ""), dict(levels[ref]))
         c.names = list(cat[ref]["names"]) if cat and ref in cat else []
+        if same_to_the_metre(p.area_m2, clues.area_m2):
+            c.levels["identica"] = "si"
         if clues.borders_public:
             c.levels["linde"] = "si" if borders_public_domain(muni, ref) else "no"
         out.candidates.append(c)
@@ -831,7 +850,9 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
     rows, total = [], p_none
     for c in dossier.candidates:
         prior = (p_cited / len(cited) if c.direct else 0.0) + p_zone / dossier.zone
-        ratios = {f: _ratio(f, lv, counts, w) for f, lv in c.levels.items()}
+        ratios = {f: _ratio(f, lv, counts, w) for f, lv in c.levels.items() if f != "identica"}
+        if "identica" in c.levels:
+            ratios["identica"] = _same_ratio(dossier.text_area)
         mass = prior * math.prod(ratios.values())
         total += mass
         rows.append((mass, c, ratios))
@@ -912,6 +933,7 @@ _DIRECT = {
 }
 _LABELS = {
     "superficie": "superficie {area} ({level} de diferencia con la del texto)",
+    "identica": "la superficie del anuncio es la suya al metro",
     "distancia": "a {dist} m de un topónimo del texto",
     "paraje": "{near} del paraje que nombra el texto",
     "nombre": "nombre del Catastro en el texto ({names})",
@@ -925,6 +947,7 @@ _LABELS = {
     "zona": "en la zona que marca el mapa del anuncio",
     "forma": "su forma es la del plano del anuncio (parecido {level})",
     "vecinas": "sus vecinas son las del plano del anuncio (coincidencia {level})",
+    "poligono": "es del polígono que da el texto",
     "entorno": "lo que la rodea es lo que se ve en el plano o la captura del anuncio",
 }
 
@@ -976,6 +999,7 @@ def locate(text: str, municipality: str, province: str, cfg: dict, *,
         scenes = Scenes(muni, drawings, captures(photos or [], cfg), cfg)
     shapes = scenes.shapes if scenes else [p.shapes for p in drawings]
     clues.signals = signals.Signals(point, point_kind, shapes, clues.hints.plans)
+    clues.signals.polygons = polygons_from_text(text)
     if scenes:
         clues.signals.around = scenes.levels()
     anchors = find_anchors(cfg, clues.toponyms, town, province, muni, use_osm, clues.hints.near)
