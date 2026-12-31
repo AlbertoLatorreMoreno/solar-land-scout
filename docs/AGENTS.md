@@ -114,15 +114,17 @@ question is which pair describes the same thing.
 | name | every word of the text | its own place name and streets, allowing for a typo; only used without the bulk CAT files |
 | named boundary | a track, road or stream mentioned by name | touches the parcel of that very track, road or stream |
 | boundary | borders a track, road, stream or railway | borders a public-domain parcel |
-| crop | olive grove, vineyard, dry land… | crops of its sub-parcels |
+| crop | olive grove, vineyard, dry land… | crops of its sub-parcels; none on record counts neither way |
 | building | mentions a house or warehouse, or none | has buildings, or none |
 | class | — | rustic or urban reference format |
 
 An area copied to the metre can also settle it alone
 ([`exact_area.py`](../solar_agent/exact_area.py)): the only parcel of the town with that area, or
-one parcel for each area the text gives, within 2 km of each other. It counts only if fewer than
-0.01 parcels (0.001 for the parts) would match by chance, given how many have a similar size, and
-not if the listing's point is over 5 km away or its polygon is another.
+one parcel for each area the text gives, within 2 km of each other. If a part is missing, the one
+that makes up at least 90 % of the total is enough. It counts only if fewer than 0.01 parcels
+(0.001 for the parts) would match by chance, given how many have a similar size, and not if its
+polygon is another or the listing's point is over 5 km away. The point does not matter if the
+parcel bears the place name in the text; chance is then counted among those that bear it.
 
 Portal listings can add six more, from their map point, their plans and their photos
 ([`listing_signals.py`](../solar_agent/listing_signals.py)):

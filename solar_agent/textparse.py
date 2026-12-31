@@ -76,7 +76,8 @@ def _num(token: str) -> float | None:
 # una distancia, así que solo valen «metros cuadrados», «m2» y variantes.
 _UNIT_RE = (
     r"(?P<u>her?ct?areas?|has?\b(?!\s+de\s+ser\b)|ha\."
-    r"|centiareas?|cas?\b|ca\.|areas?\b|as?\b|m2\b|m\.\s?2|mts?\.?\s?2|metros\s+cuadrados"
+    # Tras «m2» no hace falta espacio: los portales pegan las frases («7.342 m²Parcela 61»).
+    r"|centiareas?|cas?\b|ca\.|areas?\b|as?\b|m2(?!\d)|m\.\s?2|mts?\.?\s?2|metros\s+cuadrados"
     # «19.787 metros con setenta decímetros cuadrados»
     rf"|metros(?=\s*,?\s*(?:(?:y|con)\s+)?(?:{_DIGITS_RE}|{_WORDS_RE})\s+dec\s?imetros\s+cuadrados))"
 )
@@ -131,8 +132,10 @@ def _unit_kind(u: str) -> str:
 
 
 # Portales: «43.914, 6 m²» (decimales tras un espacio) y «20,477 m²» (coma de millares).
-_SPACED_DECIMAL = re.compile(r"(\d{1,3}(?:\.\d{3})+), (\d{1,2})(?=\s*(?:m2|metros)\b)", re.I)
-_COMMA_THOUSANDS = re.compile(r"(?<![\d.,])([1-9]\d{0,2}(?:,\d{3})+)(?=\s*(?:m2|metros)\b)", re.I)
+_SPACED_DECIMAL = re.compile(r"(\d{1,3}(?:\.\d{3})+), (\d{1,2})(?=\s*(?:m2(?!\d)|metros\b))", re.I)
+_COMMA_THOUSANDS = re.compile(
+    r"(?<![\d.,])([1-9]\d{0,2}(?:,\d{3})+)(?=\s*(?:m2(?!\d)|metros\b))", re.I
+)
 
 
 # Finca a caballo entre dos términos: cuenta la parte que está en este.

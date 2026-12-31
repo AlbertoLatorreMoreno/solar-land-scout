@@ -620,3 +620,22 @@ def test_lo_que_el_texto_no_cita_no_gana_a_lo_que_cita():
     mismatch = ev.decide(dossier("explicita", 5000.0), WEIGHTS)
     assert mismatch["ranking"][0]["ref"] == "OTRA" and mismatch["ranking"][0]["p"] >= 0.9
     assert mismatch["status"] == "ambigua" and "group" not in mismatch
+
+
+def test_que_no_conste_el_cultivo_no_es_una_prueba():
+    """Donde casi todas lo tienen, no constar es raro, y le daba la finca a una casa."""
+    counts = {"si": 5000, "no": 5000}
+    assert ev._ratio("cultivo", "sin_dato", counts, WEIGHTS) == 1.0
+    assert (
+        ev._ratio("cultivo", "si", counts, WEIGHTS)
+        > 1
+        > ev._ratio("cultivo", "no", counts, WEIGHTS)
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "m2"),
+    [("Superficie total: 14.206 m²El terreno", 14206), ("20,477 m2Pozo", 20477), ("5 m21", None)],
+)
+def test_metros_pegados_a_la_frase_siguiente(text, m2):
+    assert surface_m2_from_text(text) == m2
