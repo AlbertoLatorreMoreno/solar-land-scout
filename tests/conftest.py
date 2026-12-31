@@ -110,12 +110,14 @@ class FakeGeo:
             "powerline_km": None,
             "source": "Agencia Andaluza de la Energía (oficial)",
         }
+        self.land = {"cls": "RU", "rc": "", "hold": ""}
 
 
 @pytest.fixture
 def fake_geo(monkeypatch):
     """Sustituye las llamadas de red del motor de puntuación por ``FakeGeo``."""
     geo = FakeGeo()
+    monkeypatch.setattr(scoring, "land_class", lambda lat, lon, ref, cfg: geo.land)
     monkeypatch.setattr(scoring, "get_protected", lambda lat, lon, cfg: geo.protected)
     monkeypatch.setattr(scoring, "get_context", lambda lat, lon, cfg: geo.context)
     monkeypatch.setattr(scoring, "get_slope", lambda lat, lon, cfg: geo.slope)

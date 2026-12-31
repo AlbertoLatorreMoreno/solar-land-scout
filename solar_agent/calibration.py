@@ -42,7 +42,6 @@ import statistics
 import sys
 import threading
 import time
-import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -52,6 +51,7 @@ from . import stats
 from .config import load_config
 from .geo import cache as _cache
 from .geo import context, haversine_km, http_get, overpass_query, shapes
+from .geo.catastro_clase import cadastral_class, parse_rccoor  # noqa: F401
 from .geo.flood import get_flood
 from .geo.grid import (
     Line,
@@ -138,13 +138,7 @@ out;"""
 
 NOMINATIM_LOOKUP = "https://nominatim.openstreetmap.org/lookup"
 SOLAR_LAYER = "MIEA:csolares"
-RCCOOR_URL = (
-    "http://ovc.catastro.meh.es/ovcservweb/OVCSWLocalizacionRC/OVCCoordenadas.asmx/Consulta_RCCOOR"
-)
 OFFICIAL_GRID_SOURCE = "Agencia Andaluza de la Energía (oficial)"
-
-_RUSTIC_RC = re.compile(r"^\d{5}[A-Z]\d{8}$")  # PPMMM + sector + polígono(3) + parcela(5)
-_URBAN_RC = re.compile(r"^\d{7}[A-Z]{2}\d{4}[A-Z]$")  # manzana-parcela(7) + hoja(7)
 
 
 # ── Fuentes de datos ───────────────────────────────────────────────────────
@@ -373,55 +367,6 @@ def load_sources(cfg: dict, out_dir: Path, refresh: bool = False) -> Sources:
             "osm_places": places_raw.get("osm3s", {}).get("timestamp_osm_base"),
         },
     )
-
-
-# ── Catastro: clase de la parcela en un punto ─────────────────────────────
-
-
-def _xml_text(root: ET.Element, local: str) -> str | None:
-    for el in root.iter():
-        if el.tag == local or el.tag.endswith("}" + local):
-            return (el.text or "").strip()
-    return None
-
-
-def parse_rccoor(xml: bytes | str) -> dict:
-    """Respuesta de ``Consulta_RCCOOR`` → clase catastral de la parcela.
-
-    ``cls`` es ``"RU"`` (rústica), ``"UR"`` (urbana) o ``None`` si no hay
-    parcela (mar, calles, cauces: error 16 del Catastro). En rústica, las
-    parcelas 9000+ son dominio público (caminos, arroyos): ``public_domain``.
-    """
-    root = ET.fromstring(xml)
-    pc1, pc2 = _xml_text(root, "pc1"), _xml_text(root, "pc2")
-    if not (pc1 and pc2):
-        code = _xml_text(root, "cod")
-        if code == "16":
-            return {"ok": True, "rc": None, "cls": None, "public_domain": False}
-        return {"ok": False, "error": f"Catastro {code}: {_xml_text(root, 'des')}"}
-    rc = (pc1 + pc2).upper()
-    if _RUSTIC_RC.match(rc):
-        return {"ok": True, "rc": rc, "cls": "RU", "public_domain": int(rc[9:14]) >= 9000}
-    if _URBAN_RC.match(rc):
-        return {"ok": True, "rc": rc, "cls": "UR", "public_domain": False}
-    return {"ok": True, "rc": rc, "cls": "?", "public_domain": False}
-
-
-def cadastral_class(lat: float, lon: float, cfg: dict) -> dict:
-    """Clase catastral en el punto (Catastro OVC, gratis y sin clave)."""
-    key = f"catastro:rccoor:{lat:.5f}:{lon:.5f}"
-    cached = _cache.get_json(cfg, key, ttl_days=365)
-    if cached is not None:
-        return cached
-    url = cfg["apis"].get("catastro_rccoor", RCCOOR_URL)
-    params = {"SRS": "EPSG:4326", "Coordenada_X": f"{lon:.6f}", "Coordenada_Y": f"{lat:.6f}"}
-    try:
-        result = parse_rccoor(http_get(url, params, cfg).content)
-    except Exception as e:  # noqa: BLE001
-        return {"ok": False, "error": str(e)}
-    if result.get("ok"):
-        _cache.put_json(cfg, key, result)
-    return result
 
 
 # ── Construcción del conjunto etiquetado ───────────────────────────────────
@@ -819,6 +764,7 @@ def score_point(point: dict, cfg: dict, ctx: dict | None = None) -> dict:
         size_m2=SURFACE_M2,
         source="calibration",
         coord_precision=PRECISION_EXACT,
+        catastro_class="RU",  # se prueban los criterios solos: la clase va aparte
     )
     return result_row(point, evaluate_parcel(parcel, cfg, ctx))
 

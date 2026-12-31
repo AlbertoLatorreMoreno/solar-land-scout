@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from dataclasses import replace
 
+from .geo.catastro_clase import land_class
 from .geo.context import get_context
 from .geo.flood import get_flood
 from .geo.grid import OSM_RADIUS_KM, get_grid
@@ -371,6 +372,14 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
     """
     weights = cfg["weights"]
     result = ViabilityResult(parcel=parcel)
+    exact = parcel.coord_precision == PRECISION_EXACT
+    land_hold = ""  # por qué no se sabe la clase del suelo, aunque el punto sea exacto
+    if exact and not parcel.catastro_class:
+        land = land_class(parcel.lat, parcel.lon, parcel.ref_catastral, cfg)
+        land_hold = land["hold"]
+        parcel = result.parcel = replace(parcel, catastro_class=land["cls"])
+        if land["cls"] == "UR":
+            return _urban_discard(parcel, cfg, result, land["rc"])
     if parcel.catastro_class == "UR":
         return _urban_discard(parcel, cfg, result)
 
@@ -453,6 +462,8 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
     # 5) Lo que la red deja sin cerrar: lejos pero con una línea cerca, o sin catálogo oficial.
     if grid_c.needs_review:
         result.notes.append(grid_c.meta["review_note"])
+    if land_hold:
+        result.notes.append(land_hold)
 
     # Aviso de completitud: criterios sin datos reales (puntuación neutral).
     missing = [c.name for c in result.criteria if c.detail.startswith("No disponible")]
@@ -463,7 +474,6 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
             + " (se usó puntuación neutral)"
         )
 
-    exact = parcel.coord_precision == PRECISION_EXACT
     if not exact or parcel.doubt:
         # Sin la parcela real, o con dudas de que lo sea, el punto no puede descartar.
         result.provisional = True
@@ -508,6 +518,12 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
                 result.notes.append(
                     f"Score de VIABLE ({result.overall_score}), pero {c.name} lo deja en REVISAR."
                 )
+        elif land_hold:
+            result.verdict = "REVISAR"
+            result.notes.append(
+                f"Score de VIABLE ({result.overall_score}), pero sin saber la clase del suelo se "
+                "queda en REVISAR."
+            )
         elif parcel.doubt:
             # Se ha puntuado una parcela que puede no ser la que se vende.
             result.verdict = "REVISAR"
@@ -538,14 +554,17 @@ def evaluate_parcel(parcel: Parcel, cfg: dict, context: dict | None = None) -> V
     return result
 
 
-def _urban_discard(parcel: Parcel, cfg: dict, result: ViabilityResult) -> ViabilityResult:
+def _urban_discard(
+    parcel: Parcel, cfg: dict, result: ViabilityResult, rc: str = ""
+) -> ViabilityResult:
     """Suelo urbano según el Catastro: se descarta sin consultar el resto de datos."""
     surf_c, potential_mw = score_surface(parcel, cfg)
     result.potential_mw = round(potential_mw, 1) if potential_mw else None
     result.criteria = [surf_c]
     result.overall_score = 0.0
     result.verdict = "DESCARTAR"
-    ref = f" (RC {parcel.ref_catastral})" if parcel.ref_catastral else ""
+    rc = rc or parcel.ref_catastral
+    ref = f" (RC {rc})" if rc else ""
     result.notes.append(
         f"Descarte automático: suelo urbano según el Catastro{ref}. "
         "El proyecto solo criba suelo rústico."
