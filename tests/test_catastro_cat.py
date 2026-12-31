@@ -52,6 +52,7 @@ def test_lee_la_ficha_del_cat(cat_dir):
     assert d["paraje"] == "SAN ANTONIO" and d["names"] == ["SAN ANTONIO", "QUILÍN"]
     assert d["crops"] == ["OLIVOS SECANO", "IMPRODUCTIVO"] and d["buildings"] == ["AAL"]
     assert d["surface_m2"] == 7664
+    assert d["crop_areas"] == {"OLIVOS SECANO": 7470, "IMPRODUCTIVO": 194}
 
 
 def test_sin_cat_no_hay_ficha_ni_error(cfg, cat_dir, monkeypatch):

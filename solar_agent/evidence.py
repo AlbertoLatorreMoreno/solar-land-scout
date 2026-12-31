@@ -60,7 +60,7 @@ from itertools import combinations
 from pathlib import Path
 
 from . import listing_signals as signals
-from .exact_area import same_areas
+from .exact_area import POINT_REACH, same_areas
 from .geo import haversine_km
 from .geo.catastro_atom import (
     Municipality,
@@ -80,6 +80,7 @@ from .textparse import (
     areas_from_text,
     linderos_from_text,
     neighbours_from_text,
+    parts_from_text,
     polygon_parcel_from_text,
     polygons_from_text,
     refs_from_text,
@@ -94,6 +95,8 @@ SHORTLIST = 40  # fichas del Catastro que se piden por anuncio…
 SHORTLIST_NO_ANCHOR = 15  # …y si no hay topónimo: solo cuentan las de superficie casi igual
 ACCEPT_P = 0.9
 FINALISTS = 6  # las que se cotejan con el entorno del plano
+SPLIT_CROPS = 3  # cultivos con su superficie que hacen falta para señalar una parcela…
+SPLIT_TOLERANCE = 0.02  # …y lo que puede variar la parte de cada uno, sobre el total
 GROUP_TOLERANCE = 0.05  # entre lo que suman las parcelas de una finca y lo anunciado
 # Previa de lo leído en una foto sin letras de control. Puesta a mano, como la de «implicita»
 # (0,5) pero menor: con ella no basta la superficie, hace falta otra prueba más.
@@ -202,16 +205,18 @@ class Clues:
     signals: signals.Signals = field(default_factory=signals.Signals)  # punto y planos
     said: set[str] = field(default_factory=set)  # palabras que el texto da como lugar
     beside: list[tuple[str, str]] = field(default_factory=list)  # (polígono, parcela) linderas
+    split: dict[str, float] = field(default_factory=dict)  # qué parte ocupa cada cultivo
 
 
 def read_clues(text: str, municipality: str = "", area_m2: float | None = None) -> Clues:
     up = plain(text)
     muni = set(plain(municipality).split())
+    area_m2 = area_m2 or surface_m2_from_text(text)
     return Clues(
         toponyms=toponyms_from_text(text),
         words={w for w in up.split() if len(w) >= 3 and w not in muni},
         # La del anuncio manda: el texto puede hablar de la caseta o de lo edificable.
-        area_m2=area_m2 or surface_m2_from_text(text),
+        area_m2=area_m2,
         direct=polygon_parcel_from_text(text),
         refs=refs_from_text(text),
         borders_public=any(x["tipo"] in PUBLIC_TYPES for x in linderos_from_text(text)),
@@ -219,9 +224,33 @@ def read_clues(text: str, municipality: str = "", area_m2: float | None = None) 
         built=bool(_BUILT.search(up)),
         said=set(_SAID_PLACE.findall(up)),
         beside=neighbours_from_text(text),
+        split=crop_split(text, area_m2),
         areas=areas_from_text(text),
         signals=signals.Signals(polygons=polygons_from_text(text)),
     )
+
+
+def crop_split(text: str, area_m2: float | None) -> dict[str, float]:
+    """Qué parte de la finca ocupa cada cultivo, si el texto la reparte entera.
+
+    «Cuatro hectáreas, de las que 2 son de labor, 1 de frutales y el resto olivar» →
+    ``{"labor": 0.5, "frutal": 0.25, "olivar": 0.25}``. ``{}`` si no cuadra con el total.
+    """
+    out: dict[str, float] = {}
+    rest = []
+    for area, kind in parts_from_text(text) if area_m2 else []:
+        said = [c for c, (rx, _) in _CROPS.items() if re.search(rx, _enye(plain(kind)))]
+        named = [c for c in said if c not in _REGIME]
+        if len(named) != 1:
+            continue  # la casa, el total de la finca, «de regadío» a secas…
+        if area is None:
+            rest += named
+        else:
+            out[named[0]] = out.get(named[0], 0.0) + area / area_m2
+    left = 1.0 - sum(out.values())
+    if len(rest) == 1 and rest[0] not in out and left > SPLIT_TOLERANCE:
+        out[rest[0]], left = left, 0.0
+    return out if not rest[1:] and abs(left) <= SPLIT_TOLERANCE else {}
 
 
 def _enye(s: str) -> str:
@@ -395,6 +424,7 @@ class Dossier:
     plan_group: list[str] = field(default_factory=list)  # las que señalan juntas los planos
     enclosed: list[str] = field(default_factory=list)  # las que encierran los linderos citados
     same_area: list[str] = field(default_factory=list)  # miden lo mismo al metro, y no por azar
+    same_split: list[str] = field(default_factory=list)  # la que tiene el mismo reparto de cultivos
     unfound: bool = False  # el texto cita polígono y parcela, y ninguna existe en el municipio
 
     @property
@@ -480,6 +510,41 @@ def enclosed_by(muni: Municipality, clues: Clues) -> list[str]:
     if len(found) != 1:
         return []
     return sorted(found[0], key=lambda r: (-muni.parcels[r].area_m2, r))
+
+
+def same_split(muni: Municipality, cat: dict[str, dict] | None, clues: Clues) -> list[str]:
+    """La única parcela que mide lo anunciado y se reparte entre los mismos cultivos.
+
+    En el CAT, de cada cien parcelas con tres cultivos, menos de dos tienen en su municipio
+    otra de tamaño parecido (±10 %) y el mismo reparto. Con dos cultivos son 27: no basta.
+    """
+    if not cat or not clues.area_m2 or len(clues.split) < SPLIT_CROPS:
+        return []
+
+    def fits(ref: str) -> bool:
+        crops = cat.get(ref, {}).get("crop_areas") or {}
+        total = sum(crops.values())
+        for crop, share in clues.split.items():
+            rx = _CROPS[crop][1]
+            own = sum(a for name, a in crops.items() if re.search(rx, _enye(plain(name))))
+            if not total or abs(own / total - share) > SPLIT_TOLERANCE:
+                return False
+        return True
+
+    found = [
+        p
+        for p in muni.parcels.values()
+        if area_level(p.area_m2, clues.area_m2) in ("igual", "<=2%", "<=10%")
+        and not is_public_domain(p.ref)
+        and fits(p.ref)
+    ]
+    if len(found) != 1:
+        return []
+    if clues.signals.point and clues.signals.point_kind:
+        spot = to_utm(*clues.signals.point, muni.zone)
+        if math.dist((found[0].x, found[0].y), spot) > POINT_REACH:
+            return []
+    return [found[0].ref]
 
 
 PLACE_REACH = 2000.0
@@ -686,8 +751,10 @@ def shortlist(clues: Clues, muni: Municipality, anchors: dict[str, list], *,
         given = clues.signals.polygons
         same = same_areas(muni, clues.area_m2, clues.areas, point=spot, polygons=given, cat=cat)
         same = same if spot or alone or len(same) > 1 else []
+    split = [] if direct else same_split(muni, cat, clues)
     seen = [ref for ref, level in clues.signals.around.items() if level != "no"]
-    chosen = list(dict.fromkeys([*direct, *(p.ref for p in ranked), *group, *inside, *same, *seen]))
+    chosen = [*direct, *(p.ref for p in ranked), *group, *inside, *same, *split, *seen]
+    chosen = list(dict.fromkeys(chosen))
     kept = set(chosen)
     features = [f for f in ZONE_FEATURES + CAT_FEATURES + signals.FEATURES if f in counts]
     rest = Counter(tuple(lv.get(f) for f in features) for r, lv in levels.items() if r not in kept)
@@ -702,6 +769,7 @@ def shortlist(clues: Clues, muni: Municipality, anchors: dict[str, list], *,
         plan_group=group,
         enclosed=inside,
         same_area=same,
+        same_split=split,
         unfound=bool(clues.direct or clues.refs)
         and not {"explicita", "implicita"} & set(direct.values()),
     )
@@ -840,7 +908,7 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
     primera en ``ranking`` y es la que sitúa la finca. ``group_from`` dice quién las
     señala: ``texto`` (las cita), ``planos`` (:func:`listing_signals.plan_group`) o
     ``linderos`` (:func:`enclosed_by`) o ``superficies`` (:func:`.exact_area.same_areas`);
-    en estas dos puede ser una sola.
+    en estas dos puede ser una sola, y en ``cultivos`` (:func:`same_split`) siempre lo es.
 
     ``zona`` ordena, pero no basta para aceptar: el punto aproximado de un portal
     suele salir del mismo paraje que nombra el texto y sería contarlo dos veces. Sí
@@ -927,6 +995,11 @@ def decide(dossier: Dossier, weights: dict | None = None, accept_p: float = ACCE
             return out  # la superficie dice una parcela y lo demás otra
         if not sure or len(dossier.same_area) > 1:
             refs, source, sure = dossier.same_area, "superficies", False
+    if not refs and dossier.same_split and not explicit and not dossier.unfound:
+        if sure and ranking[0]["ref"] not in dossier.same_split:
+            return out  # los cultivos dicen una parcela y lo demás otra
+        if not sure:
+            refs, source = dossier.same_split, "cultivos"
     if sure:
         out["status"] = "aceptada"
     elif refs:
