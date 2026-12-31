@@ -10,6 +10,7 @@ const VERDICT = {
   VIABLE:    { color: "#10b981", label: "VIABLE" },
   REVISAR:   { color: "#f59e0b", label: "REVISAR" },
   DESCARTAR: { color: "#f43f5e", label: "DESCARTAR" },
+  "SIN ANALIZAR": { color: "#64748b", label: "SIN ANALIZAR" },
 };
 const VOLTAGE_STYLE = {
   "400 kV": { color: "#e11d48", weight: 2.6 },
@@ -188,10 +189,11 @@ const markers = new Map();
 /* Hueco = ubicación aproximada (veredicto provisional); relleno = parcela
    exacta o verificada. La marca N1/N2 señala los candidatos a verificación. */
 const isExact = (p) => ["exacta", "verificada"].includes(p.precision);
+const fmtScore = (p) => p.score == null ? "—" : Math.round(p.score);
 const candLabel = (p) => (p.candidate || []).join("·");
 const makeIcon = (p) => L.divIcon({
   className: "",
-  html: `<div class="prop-marker${isExact(p) ? "" : " hollow"}${p.precision === "verificada" ? " verified" : ""}" data-id="${esc(p.id)}" style="--vc:${vinfo(p).color}" title="${esc(p.precision_label || "")}${p.provisional ? " · veredicto provisional" : ""}">${Math.round(p.score)}${candLabel(p) ? `<span class="cand">${esc(candLabel(p))}</span>` : ""}</div>`,
+  html: `<div class="prop-marker${isExact(p) ? "" : " hollow"}${p.precision === "verificada" ? " verified" : ""}" data-id="${esc(p.id)}" style="--vc:${vinfo(p).color}" title="${esc(p.precision_label || "")}${p.provisional ? " · veredicto provisional" : ""}">${fmtScore(p)}${candLabel(p) ? `<span class="cand">${esc(candLabel(p))}</span>` : ""}</div>`,
   iconSize: [34, 34], iconAnchor: [17, 17],
 });
 for (const p of PROPS) {
@@ -654,7 +656,7 @@ function renderList() {
     const s = sinfo(p);
     const w = p.worst;
     return `<tr data-id="${esc(p.id)}">
-      <td class="num"><span class="score-pill" style="--c:${v.color};--p:${p.score || 0}"><i>${Math.round(p.score)}</i></span></td>
+      <td class="num"><span class="score-pill" style="--c:${v.color};--p:${p.score || 0}"><i>${fmtScore(p)}</i></span></td>
       <td class="cell-title"><b title="${esc(p.title)}">${esc(p.title)}</b><small>id ${esc(p.id)}${p.provisional ? " · provisional" : ""}${candLabel(p) ? " · " + esc(candLabel(p)) : ""}</small></td>
       <td>${esc(p.municipality)}</td>
       <td class="num">${fmtEur(p.price_eur)}</td>

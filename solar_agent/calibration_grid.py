@@ -208,7 +208,7 @@ def reserved_sites(src: cal.Sources, km: float = cal.OFFICIAL_BUFFER_KM) -> list
 def town_context(lat: float, lon: float, places_raw: dict, cfg: dict) -> dict:
     """El contexto del motor con los núcleos ya descargados, sin Overpass.
 
-    Faltan los cauces, que en el acceso quitan como mucho 1,75 puntos de los 100 del total.
+    Faltan los cauces, que solo dan un aviso y no cambian la puntuación.
     """
     near = [
         e

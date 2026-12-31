@@ -118,7 +118,7 @@ def test_sin_pistas_sigue_provisional_y_nunca_se_descarta_por_eso(cfg, fake_geo,
     r = evaluate_parcel(_parcel(), cfg)
     r.candidate = ["N1"]
     r2 = ver.verify_result(r, cfg)
-    assert r2.verdict == r.verdict == "VIABLE" and r2.provisional
+    assert r2.verdict == r.verdict == "REVISAR" and r2.provisional
     assert r2.verification == {"status": "no_encontrada", "method": "cascada"}
     assert "con --verificar la buscaría el agente" in r2.notes[-1]
 
@@ -328,7 +328,7 @@ def test_varias_parcelas_puntuan_con_la_suma(cfg, fake_geo, catastro, ficha):
 @pytest.mark.parametrize(
     ("announced", "official", "verdict"),
     [
-        (224_570, 12_645.0, "VIABLE"),  # una parcela de una finca grande
+        (224_570, 12_645.0, "REVISAR"),  # una parcela de una finca grande, de menos de 2 ha
         (30_000, 120_000.0, "VIABLE"),  # se vende una parte
         (130_000, 90_000.0, "VIABLE"),
     ],

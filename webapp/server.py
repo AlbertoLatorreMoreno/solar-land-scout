@@ -295,6 +295,7 @@ def geolocate_property(pid: str, *, ref: str = "", runner=None) -> dict:
                 "ya no está, así que no se ha guardado nada. Recarga la página.",
             }
         prop.update(override)
+        override["saved_at"] = time.time()
         precision = build_data.precision_of(web, web["source"], None)
         prop["precision"], prop["precision_label"] = precision
         # Solo se persiste sobre datos locales: la demo versionada no se toca.

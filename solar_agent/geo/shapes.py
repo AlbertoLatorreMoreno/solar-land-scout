@@ -156,6 +156,12 @@ def boundary_distance_m(lon: float, lat: float, rings: list[Ring]) -> float:
     return best
 
 
+def path_distance_m(lon: float, lat: float, paths: list[Ring]) -> float:
+    """Distancia (m) del punto al trazado abierto más cercano (un río, un camino, una línea)."""
+    # Ida y vuelta, como un anillo: así no une los extremos en recto.
+    return boundary_distance_m(lon, lat, [p + p[-2::-1] for p in paths])
+
+
 def distance_to_polygon_m(lon: float, lat: float, rings: list[Ring]) -> float:
     """0 si el punto está dentro del polígono; si no, distancia a su borde (m)."""
     if point_in_rings(lon, lat, rings):

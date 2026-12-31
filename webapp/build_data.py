@@ -214,8 +214,9 @@ def load_results(patterns: list[str]) -> list[dict]:
                 continue
             with open(path, encoding="utf-8") as f:
                 results = json.load(f)
-            added = 0
+            added, analyzed_at = 0, os.path.getmtime(path)
             for r in results:
+                r["analyzed_at"] = analyzed_at
                 pid = str(r.get("parcel", {}).get("id", ""))
                 if not pid:
                     continue
@@ -234,6 +235,12 @@ _UNCHECKED = (
     "que el veredicto no es firme. Vuelve a verificarla: analiza de nuevo el anuncio con "
     "solar-agent (si la afinaste con el botón, borra antes su entrada de "
     "webapp/data/geo_overrides.json)."
+)
+
+
+_STALE = (
+    "⚠ El veredicto es el que se calculó al afinar la ubicación, anterior al último análisis. "
+    "Para recalcularlo, borra su entrada de webapp/data/geo_overrides.json."
 )
 
 
@@ -350,14 +357,24 @@ def _verification(v: dict) -> dict:
     return out
 
 
-def apply_overrides(props: list[dict], overrides: dict) -> int:
-    """Aplica las ubicaciones afinadas por el agente (botón «afinar ubicación»)."""
+def apply_overrides(
+    props: list[dict], overrides: dict, analyzed_at: dict[str, float] | None = None
+) -> int:
+    """Aplica las ubicaciones afinadas por el agente (botón «afinar ubicación»).
+
+    ``analyzed_at``: cuándo se analizó cada anuncio. Lo guardado antes no pisa un análisis
+    posterior de la misma parcela; si la parcela es otra, se respeta pero se avisa.
+    """
     n = 0
     for prop in props:
         ov = overrides.get(prop["id"])
         if not ov:
             continue
         old = "size_m2" not in ov  # guardada sin la superficie oficial
+        stale = ov.get("saved_at", 0) < (analyzed_at or {}).get(prop["id"], 0)
+        same = ov.get("ref_catastral") and ov["ref_catastral"] == prop.get("ref_catastral")
+        if not old and stale and same and prop["verification"].get("surface_checked"):
+            continue
         # Si los resultados ya traen una verificación nueva, manda esa: lo antiguo se
         # calculó con la superficie anunciada.
         superseded = old and (prop.get("verification") or {}).get("surface_checked")
@@ -386,13 +403,17 @@ def apply_overrides(props: list[dict], overrides: dict) -> int:
             prop["notes"] = ([note] if note else []) + [
                 x for x in prop.get("notes", []) if not x.startswith("📍")
             ]
+        if stale and not old and "saved_at" in ov:
+            prop["notes"] = [*prop["notes"], _STALE]
         flag_unchecked(prop)
         n += 1
     return n
 
 
 def build_properties(patterns: list[str], out_path: str) -> list[dict]:
-    props = [to_property(r) for r in load_results(patterns)]
+    results = load_results(patterns)
+    props = [to_property(r) for r in results]
+    analyzed_at = {str(r["parcel"]["id"]): r["analyzed_at"] for r in results}
     if not props:
         raise SystemExit(
             "No hay resultados que publicar (revisa --results). Para la demo: "
@@ -406,7 +427,7 @@ def build_properties(patterns: list[str], out_path: str) -> list[dict]:
     if out_path != PUBLIC_OUT and os.path.exists(ov_path):
         with open(ov_path, encoding="utf-8") as f:
             overrides = json.load(f)
-        n_ov = apply_overrides(props, overrides)
+        n_ov = apply_overrides(props, overrides, analyzed_at)
         if n_ov:
             print(f"geo_overrides.json: {n_ov} parcelas con ubicación afinada")
 

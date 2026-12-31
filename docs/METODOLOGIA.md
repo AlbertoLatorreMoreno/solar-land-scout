@@ -53,14 +53,23 @@ como aproximada.
 3. **Umbrales:** ≥ 70 → `VIABLE`, 45–69 → `REVISAR`, < 45 → `DESCARTAR`.
 4. **Sin VIABLE con datos incompletos:** si algún criterio no se pudo calcular
    (una API pública falló y recibió puntuación neutral), una parcela que sería
-   `VIABLE` se queda en `REVISAR` y el motivo queda en sus avisos. Lo no
+   `VIABLE` se queda en `REVISAR` y el motivo queda en sus avisos. La excepción:
+   si solo faltan la irradiación o el acceso y la nota llega a 70 también con su
+   peor valor esperable, el dato que falta no cambia nada y sigue `VIABLE`. Al
+   revés, una nota baja no descarta si el dato que falta podría salvarla. Lo no
    estudiado no cuenta como dato incompleto: ninguna fuente tiene esa respuesta.
-5. **Como mucho `REVISAR`** en dos casos, sea cual sea la puntuación: el punto se
-   inunda cada 10 o 100 años (la zona de flujo preferente, que está dentro, no
-   admite instalaciones nuevas de media tensión), o todas las subestaciones están
-   a más de 10 km y solo una línea cercana le ha evitado el descarte.
+5. **Como mucho `REVISAR`**, sea cual sea la puntuación, si:
+   - el punto se inunda cada 10 o 100 años (la zona de flujo preferente, que está
+     dentro, no admite instalaciones nuevas de media tensión);
+   - todas las subestaciones están a más de 10 km y solo una línea cercana le ha
+     evitado el descarte, o el dato de la red no es firme;
+   - mide entre 1 y 2 ha: no llega a la potencia mínima (1 MW);
+   - de los espacios protegidos solo responde OpenStreetMap, que ve los bordes
+     cercanos pero no si el punto está dentro.
 6. **Suelo urbano según el Catastro** → `DESCARTAR`: el proyecto solo criba
-   suelo rústico.
+   suelo rústico. Si la coordenada es exacta y nadie ha dicho la clase, se le
+   pregunta al Catastro por ese punto. Si no contesta, o el punto cae en un
+   camino, una calle o una construcción aislada, no pasa de `REVISAR`.
 
 ### Ubicación aproximada: veredicto provisional
 
@@ -76,13 +85,15 @@ veredicto queda **provisional**:
 
 Con coordenada exacta se aplican todas las reglas de arriba.
 
-El flujo añade además **avisos que no cambian la puntuación**: pendiente entre
-el 15 % y el 30 % (construible con sobrecoste), núcleo urbano a menos de 3 km
-(activa la evaluación de incidencia territorial de la *Instrucción 1/2025*
-citada en el informe de referencia), vías pecuarias cartografiadas en OSM,
-que son dominio público y no se pueden vallar, y suelo que nadie ha estudiado
-oficialmente si se inunda, con un aviso si hay un cauce a menos de 250 m en
-terreno llano (< 4 %).
+El flujo añade además **avisos que no cambian la puntuación**: pendiente entre el 15
+% y el 30 % (construible con sobrecoste); evaluación de incidencia territorial de la
+*Instrucción 1/2025* (núcleo u otra planta a menos de 3 km, o más de 150 ha); vías
+pecuarias a menos de 300 m, que son dominio público y no se pueden vallar (inventario
+de la Junta o, si no contesta, OSM); capacidad libre para generación en la
+subestación de e-Distribución más cercana y en la más próxima que tenga hueco; y
+suelo que nadie ha estudiado oficialmente si se inunda, con un aviso si hay un cauce
+a menos de 250 m en terreno llano (< 4 %). De las otras plantas solo se miran las ya
+construidas de 1 MW o más; ese corte es nuestro, no de la Instrucción.
 
 También es provisional, y como mucho `REVISAR`, el veredicto de una subasta del BOE cuya
 referencia catastral no cuadra con ella: el Catastro sitúa esa parcela en otro municipio, o su superficie difiere
@@ -162,17 +173,18 @@ Las filas marcadas como `exacta` se saltan este paso.
 
 - Es una herramienta de cribado. **No** sustituye al estudio geotécnico, la
   evaluación ambiental, el informe urbanístico ni la solicitud de acceso a red.
-- **Distancia a una subestación no es capacidad disponible.** La capacidad hay
-  que consultarla en los mapas de capacidad de las distribuidoras.
-- **Se asume suelo rústico.** Las parcelas que el Catastro clasifica como
-  urbanas se descartan cuando se conoce su referencia catastral; si no, la
-  clasificación urbanística no se comprueba.
+- **Distancia a una subestación no es capacidad disponible.** El aviso de
+  capacidad es orientativo, solo cubre e-Distribución y no cambia la nota: en
+  diciembre de 2026 solo 98 de sus 441 subestaciones andaluzas tenían 1 MW libre o
+  más, y exigirlo dejaría casi sin `VIABLE` la lista sin distinguir un terreno de otro.
+- **La clase del Catastro no es la clasificación urbanística.** Se mira en el
+  punto, y solo si es exacto; el planeamiento municipal no se comprueba.
 - La **inundabilidad se mira en un punto**, no en toda la parcela, y los mapas
   oficiales solo cubren los tramos con riesgo significativo. Que una parcela no
   salga en ellos no prueba que no se inunde: hay que preguntar al organismo de
   cuenca.
-- La **cobertura de OSM es parcial** en cauces y vías pecuarias; la fuente
-  autoritativa de estas últimas es la REVPA (Junta de Andalucía).
+- La **cobertura de OSM es parcial** en cauces, y el trazado de las vías
+  pecuarias es aproximado mientras no estén deslindadas: confirmar en la REVPA.
 - El modelo de elevación es grueso (~90 m): la pendiente describe el entorno
   del punto, no cada rincón de la parcela.
 - Los datos oficiales de red cubren solo **Andalucía**; fuera, el flujo usa

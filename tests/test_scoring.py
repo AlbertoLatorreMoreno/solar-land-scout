@@ -60,12 +60,57 @@ def test_superficie_insuficiente_descarta(cfg, fake_geo):
     assert res.verdict == "DESCARTAR"
 
 
-def test_viable_con_datos_incompletos_queda_en_revisar(cfg, fake_geo):
-    fake_geo.context = {"ok": False, "error": "timeout"}  # sin acceso
+DOWN = {"ok": False, "error": "timeout"}
+
+
+@pytest.mark.parametrize("part", ["slope", "grid", "protected", "flood"])
+def test_sin_un_dato_que_puede_descartar_no_hay_viable(cfg, fake_geo, part):
+    setattr(fake_geo, part, dict(DOWN))
     res = evaluate_parcel(_parcel(), cfg)
     assert res.overall_score >= cfg["verdict"]["viable_min_score"]
     assert res.verdict == "REVISAR"
     assert any("datos incompletos" in n for n in res.notes)
+
+
+def test_si_el_dato_que_falta_no_cambia_el_veredicto_hay_viable(cfg, fake_geo):
+    fake_geo.context = dict(DOWN)
+    fake_geo.pv = dict(DOWN)
+    res = evaluate_parcel(_parcel(), cfg)
+    assert res.verdict == "VIABLE"
+    assert any("con el peor valor esperable" in n for n in res.notes)
+    assert any("Sin comprobar por falta de OpenStreetMap" in n for n in res.notes)
+
+
+def test_si_el_dato_que_falta_puede_cambiar_el_veredicto_no_hay_viable(cfg, fake_geo):
+    fake_geo.grid["substation_km"] = 7.0
+    fake_geo.protected["nearby"] = True
+    assert evaluate_parcel(_parcel(), cfg).verdict == "VIABLE"
+    fake_geo.context = dict(DOWN)
+    res = evaluate_parcel(_parcel(), cfg)
+    assert res.overall_score >= 70 and res.verdict == "REVISAR"
+
+
+@pytest.mark.parametrize("change", ["fuera", "panel"])
+def test_el_minimo_de_irradiacion_solo_vale_en_andalucia_y_con_el_panel_usual(
+    cfg, fake_geo, change
+):
+    fake_geo.pv = dict(DOWN)
+    where = {"lat": 40.0, "lon": -4.0} if change == "fuera" else {}
+    if change == "panel":
+        cfg["plant"]["panel_tilt_deg"] = 90
+    assert evaluate_parcel(_parcel(**where), cfg).verdict == "REVISAR"
+
+
+def test_no_se_descarta_por_nota_si_el_dato_que_falta_podria_salvarla(cfg, fake_geo):
+    fake_geo.slope["slope_pct"] = 24.0
+    fake_geo.protected["nearby"] = True
+    fake_geo.grid["substation_km"] = 8.5
+    fake_geo.context["urban_km"] = 14.0
+    small = _parcel(size_m2=20_000)  # con todos los datos, 46 puntos
+    assert evaluate_parcel(small, cfg).verdict == "REVISAR"
+    fake_geo.pv = dict(DOWN)
+    res = evaluate_parcel(small, cfg)
+    assert res.overall_score < 45 and res.verdict == "REVISAR"
 
 
 def test_datos_incompletos_se_puede_desactivar(cfg, fake_geo):
@@ -124,6 +169,15 @@ def test_un_cauce_cerca_en_llano_avisa_pero_no_puntua(cfg, fake_geo):
     assert near.overall_score == far.overall_score
     assert any("cauce a 220 m" in n for n in near.notes)
     assert not any("cauce" in n for n in far.notes)
+
+
+def test_un_cauce_a_menos_de_200_m_avisa_en_el_acceso_y_no_puntua(cfg, fake_geo):
+    far = evaluate_parcel(_parcel(), cfg)
+    fake_geo.context["river_km"] = 0.05
+    near = evaluate_parcel(_parcel(), cfg)
+    access = [next(c for c in r.criteria if c.name == "Acceso / núcleos") for r in (far, near)]
+    assert access[0].score == access[1].score and near.overall_score == far.overall_score
+    assert "cauce a 50 m" in access[1].detail and "cauce" not in access[0].detail
 
 
 def test_una_configuracion_propia_anterior_tambien_avisa_del_cauce(cfg, fake_geo):
@@ -283,6 +337,7 @@ def test_via_pecuaria_sale_del_contexto_sin_otra_consulta(cfg, fake_geo, monkeyp
         return {**fake_geo.context, "via_m": 120, "via_name": "Cordel de Ronda"}
 
     monkeypatch.setattr(scoring, "get_context", ctx)
+    fake_geo.way = None  # el inventario oficial no contesta
     res = evaluate_parcel(_parcel(), cfg)
     assert len(calls) == 1  # una sola consulta de contexto por parcela
     assert any("Cordel de Ronda" in n and "REVPA" in n for n in res.notes)

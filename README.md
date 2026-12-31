@@ -251,6 +251,8 @@ solar_agent/            Python package (CLI: solar-agent)
 │   ├── irradiation.py  PVGIS
 │   ├── terrain.py      slope from Open-Meteo elevation
 │   ├── context.py      rivers, towns, livestock routes (Overpass)
+│   ├── entorno.py      surroundings that only warn: grid capacity, livestock routes, other plants
+│   ├── catastro_clase.py  rustic or urban class at a point (Catastro)
 │   ├── geocode.py      place-name geocoding with municipality guardrail
 │   ├── geolocate.py    Catastro OVC client and the free cascade (reference, polygon/parcel)
 │   ├── ocr.py          cadastral references printed in the listing's photos
@@ -323,11 +325,12 @@ Full write-up: [docs/CALIBRATION.md](docs/CALIBRATION.md).
 |---|---|---|
 | [Agencia Andaluza de la Energía](https://www.agenciaandaluzadelaenergia.es/MapMiea/) (WFS) | Substations, power lines and solar plants (calibration) | Free reuse crediting the Agency |
 | [EEA Natura 2000](https://natura2000.eea.europa.eu/) | Protected areas | EEA reuse policy |
-| [REDIAM](https://portalrediam.cica.es/geonetwork/srv/api/records/6608ad36-f7a0-4b93-916f-ceb875459e57) (Junta de Andalucía) | Natura 2000 in Andalusia when the EEA does not answer; calibration | Free use crediting authors and owners |
+| [REDIAM](https://portalrediam.cica.es/geonetwork/srv/api/records/6608ad36-f7a0-4b93-916f-ceb875459e57) (Junta de Andalucía) | Natura 2000 in Andalusia when the EEA does not answer; livestock routes; calibration | Free use crediting authors and owners |
 | [SNCZI](https://www.miteco.gob.es/es/agua/temas/gestion-de-los-riesgos-de-inundacion/snczi.html) (Ministerio para la Transición Ecológica y el Reto Demográfico), served by the IGN | Official flood zones | Free use crediting the Ministry as author and owner |
 | [PVGIS](https://joint-research-centre.ec.europa.eu/pvgis-online-tool_en) (European Commission, JRC) | Solar yield | Free public API |
 | [Open-Meteo](https://open-meteo.com/) | Elevation (slope) | CC BY 4.0 |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) (Overpass, Nominatim) | Rivers, towns, livestock routes, geocoding; solar plants (calibration) | ODbL |
+| [e-Distribución](https://www.edistribucion.com/es/red-electrica/nodos-capacidad-red/capacidad-generacion.html) | Free generation capacity by substation | Free download for own use; its legal notice does not allow republishing the file, so it is not in this repository |
 | [Catastro](https://www.sedecatastro.gob.es/) (OVC web services) | Real parcel location; rustic/urban class | Free public service |
 | [CORINE Land Cover 2018](https://land.copernicus.eu/en/products/corine-land-cover) (Copernicus, EEA) | Land cover of the calibration points | Free reuse crediting © European Union, Copernicus Land Monitoring Service |
 | [IGN / CNIG](https://www.scne.es/) | Basemaps of the web map; PNOA orthophoto to check a listing's screenshots | CC BY 4.0 |

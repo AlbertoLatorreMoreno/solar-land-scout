@@ -182,7 +182,7 @@ def main(argv=None) -> None:
     write_json(everything, out / "results.json")
     log.info("Guardado: %s y %s", out / "results.csv", out / "results.json")
     if not args.no_dashboard:
-        write_dashboard(results, cfg, out / "dashboard.html")
+        write_dashboard(everything, cfg, out / "dashboard.html")
         log.info("Dashboard generado: %s", out / "dashboard.html")
     try:
         print_report(everything)

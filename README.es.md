@@ -326,11 +326,12 @@ Método, fugas y limitaciones en [docs/CALIBRATION.md](docs/CALIBRATION.md)
 |---|---|---|
 | [Agencia Andaluza de la Energía](https://www.agenciaandaluzadelaenergia.es/MapMiea/) (WFS) | Subestaciones, líneas eléctricas y centrales solares (calibración) | Reutilización libre citando a la Agencia |
 | [EEA Natura 2000](https://natura2000.eea.europa.eu/) | Espacios protegidos | Política de reutilización de la EEA |
-| [REDIAM](https://portalrediam.cica.es/geonetwork/srv/api/records/6608ad36-f7a0-4b93-916f-ceb875459e57) (Junta de Andalucía) | Red Natura 2000 en Andalucía cuando la EEA no responde; calibración | Uso libre citando a sus autores y propietarios |
+| [REDIAM](https://portalrediam.cica.es/geonetwork/srv/api/records/6608ad36-f7a0-4b93-916f-ceb875459e57) (Junta de Andalucía) | Red Natura 2000 en Andalucía cuando la EEA no responde; vías pecuarias; calibración | Uso libre citando a sus autores y propietarios |
 | [SNCZI](https://www.miteco.gob.es/es/agua/temas/gestion-de-los-riesgos-de-inundacion/snczi.html) (Ministerio para la Transición Ecológica y el Reto Demográfico), servido por el IGN | Zonas inundables oficiales | Uso libre citando al Ministerio como autor y propietario |
 | [PVGIS](https://joint-research-centre.ec.europa.eu/pvgis-online-tool_en) (Comisión Europea, JRC) | Producción solar | API pública gratuita |
 | [Open-Meteo](https://open-meteo.com/) | Elevación (pendiente) | CC BY 4.0 |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) (Overpass, Nominatim) | Cauces, núcleos, vías pecuarias, geocodificación; plantas solares (calibración) | ODbL |
+| [e-Distribución](https://www.edistribucion.com/es/red-electrica/nodos-capacidad-red/capacidad-generacion.html) | Capacidad libre para generación por subestación | Descarga gratuita para uso propio; su aviso legal no permite republicar el fichero, así que no está en este repositorio |
 | [Catastro](https://www.sedecatastro.gob.es/) (servicios OVC) | Ubicación de la parcela real; clase rústica o urbana | Servicio público gratuito |
 | [CORINE Land Cover 2018](https://land.copernicus.eu/en/products/corine-land-cover) (Copernicus, EEA) | Cubierta del suelo de los puntos de la calibración | Uso libre citando © Unión Europea, Copernicus Land Monitoring Service |
 | [IGN / CNIG](https://www.scne.es/) | Mapas base del mapa web; ortofoto PNOA para cotejar las capturas de los anuncios | CC BY 4.0 |

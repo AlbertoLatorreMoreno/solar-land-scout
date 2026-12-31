@@ -26,7 +26,7 @@ _SITETYPE = {  # según codificación estándar de Natura 2000
     "B": "LIC/ZEC (Hábitats)",
     "C": "ZEPA + LIC/ZEC",
 }
-_OSM_SOURCE = "OpenStreetMap (respaldo)"
+OSM_SOURCE = "OpenStreetMap (respaldo)"
 
 # A quien no responde no se le insiste: la EEA puede rechazar todas las consultas (dic-2026), y la
 # capa de la Junta son 37 MB.
@@ -203,15 +203,8 @@ def _from_osm(lat: float, lon: float, cfg: dict) -> dict:
     data = overpass_query(query, cfg)
     els = data.get("elements", [])
     if not els:
-        return {
-            "ok": True,
-            "inside": False,
-            "nearby": False,
-            "name": "",
-            "code": "",
-            "type": "",
-            "source": _OSM_SOURCE,
-        }
+        # OSM solo encuentra bordes cercanos: muy dentro de un espacio tampoco ve nada.
+        return {"ok": False, "error": "sin fuente oficial que lo confirme"}
     # Distancia al más cercano (por centroide).
     best_d, best = None, els[0]
     for e in els:
@@ -228,7 +221,7 @@ def _from_osm(lat: float, lon: float, cfg: dict) -> dict:
         "name": name,
         "code": "",
         "type": best.get("tags", {}).get("protect_class", ""),
-        "source": _OSM_SOURCE,
+        "source": OSM_SOURCE,
     }
 
 
@@ -241,11 +234,7 @@ def _without_eea(lat: float, lon: float, cfg: dict) -> dict:
     except Exception as e:  # noqa: BLE001
         log.warning("Sin la capa de la Junta (%s); usando OSM de respaldo", e)
     osm = {**cfg, "providers": {**cfg.get("providers", {}), "protected": "osm"}}
-    got = get_protected(lat, lon, osm)
-    if got["ok"] and not got["nearby"]:
-        # OSM solo encuentra bordes cercanos: muy dentro de un espacio tampoco ve nada.
-        return {"ok": False, "error": "sin fuente oficial que lo confirme"}
-    return got
+    return get_protected(lat, lon, osm)
 
 
 def get_protected(lat: float, lon: float, cfg: dict, fallback: bool = True) -> dict:
@@ -256,10 +245,11 @@ def get_protected(lat: float, lon: float, cfg: dict, fallback: bool = True) -> d
 
     def is_stand_in(answer: dict) -> bool:
         """Lo que dice OSM a falta de la EEA no se guarda como oficial (hasta la 2.2.0, sí)."""
-        return provider != "osm" and answer["source"] == _OSM_SOURCE
+        return provider != "osm" and answer["source"] == OSM_SOURCE
 
     cached = _cache.get_json(cfg, key, ttl_days=30)
-    if cached is not None and not is_stand_in(cached):
+    clean_osm = cached and cached["source"] == OSM_SOURCE and not cached["nearby"]  # hasta la 2.3.0
+    if cached is not None and not is_stand_in(cached) and not clean_osm:
         return cached
     try:
         if provider == "osm":

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 import requests
 
@@ -99,12 +101,12 @@ def test_parse_context_distingue_cauces_nucleos_y_vias():
     els = [
         {
             "tags": {"waterway": "stream", "name": "Arroyo de la Cañada"},
-            "center": {"lat": 37.0, "lon": -4.001},
+            "geometry": [{"lat": 36.99, "lon": -4.001}, {"lat": 37.05, "lon": -4.001}],
         },
         {"tags": {"place": "village", "name": "Pueblo"}, "lat": 37.02, "lon": -4.0},
         {
             "tags": {"highway": "track", "name": "Cordel de Ronda"},
-            "center": {"lat": 37.0, "lon": -4.002},
+            "geometry": [None, {"lat": 36.99, "lon": -4.002}, {"lat": 37.01, "lon": -4.002}],
         },
     ]
     ctx = context.parse_context(37.0, -4.0, els)
@@ -113,6 +115,46 @@ def test_parse_context_distingue_cauces_nucleos_y_vias():
     assert ctx["urban_name"] == "Pueblo"
     assert ctx["via_name"] == "Cordel de Ronda"  # el arroyo NO es vía pecuaria
     assert 150 <= ctx["via_m"] <= 200
+
+
+def _stream(points):
+    geom = [p and {"lat": p[0], "lon": p[1]} for p in points]
+    return {"type": "way", "tags": {"waterway": "river"}, "geometry": geom}
+
+
+def test_la_distancia_al_rio_es_a_su_trazado_y_no_al_centro_de_su_caja():
+    """Un río de 20 km que pasa a ~89 m tiene el centro de su caja a ~7 km."""
+    river = _stream([(37.1, -4.001), (36.98, -4.001), (36.92, -3.90)])
+    assert context.parse_context(37.0, -4.0, [river])["river_km"] == pytest.approx(0.089, abs=0.001)
+
+
+def test_el_trazado_recortado_no_une_los_tramos_ni_cierra_los_extremos():
+    # Dos ramas al norte y al sur: el hueco (null) y el cierre pasarían por el punto.
+    cut = _stream([(37.004, -4.01), (37.004, -4.0), None, None, (36.996, -4.0), (36.996, -4.01)])
+    assert context.parse_context(37.0, -4.0, [cut])["river_km"] == pytest.approx(0.445, abs=0.002)
+    # Todo fuera de la caja, o un elemento sin geometría: no hay distancia, y no falla.
+    empty = [_stream([None, None]), {"type": "way", "tags": {"waterway": "river"}}]
+    assert context.parse_context(37.0, -4.0, empty)["river_km"] is None
+
+
+def test_la_consulta_pide_el_trazado_recortado_a_una_caja_mayor_que_el_radio():
+    q = context.build_context_query(37.0, -4.0, 20000)
+    boxes = re.findall(r"out tags geom\(([^)]*)\) \d+;", q)
+    assert len(boxes) == 2 and "center" not in q
+    for box, radius in zip(boxes, (context.RIVER_RADIUS_M, context.VIAS_RADIUS_M), strict=True):
+        s, w, n, e = map(float, box.split(","))
+        assert geo.haversine_km(37.0, -4.0, s, -4.0) * 1000 > radius
+        assert geo.haversine_km(37.0, -4.0, n, -4.0) * 1000 > radius
+        assert geo.haversine_km(37.0, -4.0, 37.0, w) * 1000 > radius
+        assert geo.haversine_km(37.0, -4.0, 37.0, e) * 1000 > radius
+
+
+def test_lo_guardado_con_la_distancia_al_centro_no_se_reutiliza(cfg, monkeypatch):
+    old = {"ok": True, "river_km": 7.0, "urban_km": 1.0, "urban_name": "", "via_m": None}
+    context._cache.put_json(cfg, "context:v3:37.00000:-4.00000", old)
+    river = _stream([(37.1, -4.001), (36.9, -4.001)])
+    monkeypatch.setattr(context, "overpass_query", lambda q, c: {"elements": [river]})
+    assert context.get_context(37.0, -4.0, cfg)["river_km"] < 0.1
 
 
 def test_contexto_sin_red_devuelve_ok_false(cfg, monkeypatch):

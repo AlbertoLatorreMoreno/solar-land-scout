@@ -13,7 +13,7 @@ import pytest
 
 from solar_agent import scoring
 from solar_agent.config import load_config
-from solar_agent.geo import catastro_atom, nomenclator, plan_context, protected
+from solar_agent.geo import catastro_atom, entorno, nomenclator, plan_context, protected
 
 
 @pytest.fixture(autouse=True)
@@ -34,6 +34,8 @@ def sin_red(monkeypatch):
 
     monkeypatch.setattr(catastro_atom, "_down_until", [0.0])  # que un test no calle a otro
     monkeypatch.setattr(protected, "_down_until", {})
+    monkeypatch.setattr(entorno, "_down_until", {})
+    monkeypatch.setattr(entorno, "_layers", {})
     monkeypatch.setattr(protected, "_junta_areas", None)
     with pytest.MonkeyPatch.context() as cut:
         cut.setattr(socket, "getaddrinfo", getaddrinfo)
@@ -110,12 +112,20 @@ class FakeGeo:
             "powerline_km": None,
             "source": "Agencia Andaluza de la Energía (oficial)",
         }
+        self.land = {"cls": "RU", "rc": "", "hold": ""}
+        self.way = {}  # ninguna vía pecuaria cerca
+        self.plant = None
+        self.room = ""
 
 
 @pytest.fixture
 def fake_geo(monkeypatch):
     """Sustituye las llamadas de red del motor de puntuación por ``FakeGeo``."""
     geo = FakeGeo()
+    monkeypatch.setattr(scoring, "nearest_way", lambda lat, lon, cfg: geo.way)
+    monkeypatch.setattr(scoring, "nearest_plant", lambda lat, lon, cfg: geo.plant)
+    monkeypatch.setattr(scoring, "capacity_note", lambda lat, lon, cfg: geo.room)
+    monkeypatch.setattr(scoring, "land_class", lambda lat, lon, ref, cfg: geo.land)
     monkeypatch.setattr(scoring, "get_protected", lambda lat, lon, cfg: geo.protected)
     monkeypatch.setattr(scoring, "get_context", lambda lat, lon, cfg: geo.context)
     monkeypatch.setattr(scoring, "get_slope", lambda lat, lon, cfg: geo.slope)
