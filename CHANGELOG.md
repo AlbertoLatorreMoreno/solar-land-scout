@@ -151,6 +151,8 @@ Each change was checked first against the calibration points
   panel, markers ignored the keyboard, and panels and layers covered small screens.
 - The list shows, filters and exports how reliable each location is, `dashboard.html` marks
   provisional verdicts, and the MW in the header are those of the viable parcels only.
+- **Fixed: the "Propiedades" button left a parcel hidden behind the layers panel.** The README
+  screenshots are new.
 - **The map server answers only its own page**, and two verifications at once no longer lose one.
 - A server that asks for hours of waiting no longer stalls the run.
 

@@ -272,8 +272,14 @@ const layersPanel = document.getElementById("layers-panel");
 document.getElementById("btn-layers").onclick = (e) =>
   e.currentTarget.setAttribute("aria-expanded", layersPanel.classList.toggle("open"));
 document.getElementById("btn-fit-props").onclick = () => {
-  if (PROPS.length) map.flyToBounds(propBounds(), { padding: [70, 70] });
+  if (PROPS.length) map.flyToBounds(propBounds(), clearOfPanel(70));
 };
+/* Encuadre que deja los puntos fuera del panel de capas, si al lado queda mapa donde verlos. */
+function clearOfPanel(pad) {
+  const covered = layersPanel.offsetWidth ? map.getSize().x - layersPanel.offsetLeft : 0;
+  const right = map.getSize().x - covered >= 400 ? covered : 0;
+  return { paddingTopLeft: [pad, pad], paddingBottomRight: [right + (right ? pad / 2 : pad), pad] };
+}
 
 function highlightMarker(id) {
   document.querySelectorAll(".prop-marker.selected").forEach((el) => el.classList.remove("selected"));
@@ -396,7 +402,7 @@ function showCandidates(p, focus) {
   closeDetail();
   showView("map");
   if (c && c.lat != null) map.flyTo([c.lat, c.lon], 16, { duration: 0.9 });
-  else if (pts.length) map.fitBounds(pts, { padding: [60, 60] });
+  else if (pts.length) map.fitBounds(pts, clearOfPanel(60));
 }
 
 /* Evidencias de la verificación de ubicación (cascada o agente) */
