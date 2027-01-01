@@ -22,7 +22,8 @@ Variables de entorno (las pone el pipeline; todas opcionales):
 esas dos variables; en el manual, los campos ``fotos`` y ``planos`` de su ``.json``.
 
 Las herramientas solo consultan el Catastro, topónimos de OpenStreetMap y las
-fotos del anuncio; no hay ortofoto ni búsqueda web.
+fotos del anuncio; no hay ortofoto ni búsqueda web. Las láminas de
+:mod:`solar_agent.agents.aerial` llegan ya hechas, en ``SOLAR_PLANOS``.
 """
 
 from __future__ import annotations

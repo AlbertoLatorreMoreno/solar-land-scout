@@ -121,7 +121,9 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "con tu suscripción, sin API de pago) cuando la cascada determinista no basta",
     )
     ap.add_argument(
-        "--modelo", help="Modelo del agente: haiku, sonnet u opus (por defecto, el de config)"
+        "--modelo",
+        help="Modelo del agente: haiku, sonnet u opus (por defecto, el de config). "
+        "La foto aérea usa siempre verifier.aerial_model",
     )
     ap.add_argument("--out-dir", default="output", help="Carpeta de salida (por defecto: output/)")
     ap.add_argument("--no-dashboard", action="store_true", help="No generar el dashboard HTML")

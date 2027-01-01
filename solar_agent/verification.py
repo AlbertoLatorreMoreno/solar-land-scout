@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections import Counter
 from dataclasses import replace
 from itertools import zip_longest
 
@@ -498,6 +499,21 @@ def _shortlist(
     return out
 
 
+def _from_the_air(parcel, dossier: dict, said_m2: float, cfg: dict, runner) -> dict | None:
+    """Lo que dice la foto aérea de las finalistas (:mod:`.agents.aerial`), o None.
+
+    Es un añadido: si falla algo, queda lo que había.
+    """
+    from .agents.aerial import point_out
+
+    rows = [row for row in dossier["ranking"] if not _is_house(row, said_m2)]
+    try:
+        return point_out(listing_from_parcel(parcel, cfg), rows, cfg, runner=runner)
+    except Exception as e:  # noqa: BLE001
+        log.warning("Sin mirar la foto aérea de las finalistas de %s: %s", parcel.id, e)
+        return None
+
+
 def _dots(x: float) -> str:
     """5832 → «5.832»: con coma se leería 5,8."""
     return f"{x:,.0f}".replace(",", ".")
@@ -690,7 +706,7 @@ def verify_result(
     else:
         dossier, found = _by_rules(p, cfg)
         found = found or _from_twins(twins, cfg)
-    spent = {}
+    spent, card_of = {}, p  # de qué anuncio es la ficha
     if found is None and use_agent:
         from .agents.verifier import locate_with_agent
 
@@ -701,6 +717,7 @@ def verify_result(
             )
             if by_clues:
                 found, dossier, spent = by_clues
+                card_of = ad
             elif catastro_limited():
                 raise AgentError(
                     "catastro",
@@ -731,17 +748,36 @@ def verify_result(
             record["agent_status"] = record.pop("status") or ""
             record["status"] = "no_encontrada"
         result.verification = record
-        options = _shortlist(dossier, cfg, p.municipality, said)
+        seen = None
+        if use_agent and dossier and dossier["status"] == "ambigua" and card_of.description:
+            seen = _from_the_air(card_of, dossier, said or 0, cfg, runner)
+        pointed, n = seen["ref"] if seen else "", 3
+        if seen:
+            record["aerial"] = {k: seen[k] for k in ("ref", "detail", "error_kind") if seen.get(k)}
+            total = Counter(record.get("usage") or {})
+            total.update(seen["usage"].summary())
+            record["usage"] = dict(total)
+            record["model"] = ",".join(filter(None, (record.get("model"), seen["usage"].model)))
+        if pointed:  # la primera, sin quitarle el sitio a ninguna de las tres
+            refs = [row["ref"] for row in dossier["ranking"]]
+            n += pointed not in refs[:3]
+            rows = sorted(dossier["ranking"], key=lambda row: row["ref"] != pointed)
+            dossier = {**dossier, "ranking": rows}
+        options = _shortlist(dossier, cfg, p.municipality, said, n)
         if options:
             record.update(status="ambigua", candidates=options)
             if not use_agent:
                 record["method"] = "pruebas"
+            if pointed:
+                what = seen["detail"] or "la señalan las dos miradas"
+                options[0]["evidence"].insert(0, f"foto aérea: {what}")
             # Sin porcentajes: en los dudosos la ficha promete el doble de lo que acierta.
             result.notes.append(
                 f"📍 Ubicación ambigua: ninguna parcela destaca. Las {len(options)} mejores, por "
                 f"orden, son {', '.join(c['ref'] for c in options)}, pero puede no ser ninguna: "
                 "en las subastas de prueba, la buena estaba entre ellas una de cada cinco veces. "
                 f"Se mantiene la ubicación aproximada {src_from} y el veredicto provisional."
+                + (f" La foto aérea señala {pointed}: mírala primero." if pointed else "")
                 + (_other_towns(p, dossier) or _missing_citation(p, dossier))
             )
             return result
@@ -931,6 +967,9 @@ def verify_candidates(
             without_agent += 1
             new.notes.append(f"📍 Sin pasar por el agente: {stopped}.")
         stopped = stopped or AGENT_STOPS.get(new.verification.get("error_kind", ""), "")
+        if new.verification.get("aerial", {}).get("error_kind") in AGENT_STOPS:
+            # Puede ser el límite de un solo modelo: las pistas siguen, la foto aérea no.
+            cfg = {**cfg, "verifier": {**cfg.get("verifier", {}), "aerial": False}}
     if without_agent:
         log.warning("%d candidatos sin pasar por el agente: %s", without_agent, stopped)
 

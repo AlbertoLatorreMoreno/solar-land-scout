@@ -70,6 +70,12 @@ development auctions the first one averaged 27 % and was right 14 % of the time.
   sale gives up its place.
 - **No answer is not "no".** If the Catastro is down, the result says so instead of "the listing has
   no reference". **Fixed: with the gazetteer down, a village became a town with a similar name.**
+- **New: a look from the air** (`solar_agent/agents/aerial.py`, only with `--verificar`). Two separate
+  agents compare the text with the orthophotos of up to ten finalists, without references or areas.
+  If both point to the same parcel, it goes first in the list for manual review; it is never
+  accepted for that. On the 78 development cases that stay ambiguous it points to the right parcel in
+  4 and to a wrong one in none ([docs/AGENTS.md](docs/AGENTS.md#a-look-from-the-air)). Turn it off
+  with `verifier.aerial: false`.
 
 ### Scoring and discards
 

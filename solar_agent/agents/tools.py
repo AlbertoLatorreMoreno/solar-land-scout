@@ -3,7 +3,8 @@
 Las mismas funciones sirven a la cascada determinista (``rules+catastro``) y, a
 través del servidor MCP local (:mod:`solar_agent.agents.mcp_server`), al agente
 de Claude Code. Fuentes permitidas: **Catastro**, **topónimos** (OpenStreetMap)
-y **fotos del anuncio**; nada de ortofoto.
+y **fotos del anuncio**. La ortofoto solo la ven las miradas de
+:mod:`solar_agent.agents.aerial`, en láminas que prepara el código.
 
 Cada llamada queda registrada en ``Toolbox.calls`` con su latencia (y, si se
 indica un fichero, también en disco, para que el pipeline y el benchmark

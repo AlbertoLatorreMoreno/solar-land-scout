@@ -141,6 +141,11 @@ verifier:
   # también en la galería capturas con la finca marcada que el portal no llama plano.
   plan_context: true
   max_gallery: 40          # fotos de la galería que se miran (se bajan una a una)
+  # Con --verificar, si la ubicación sigue ambigua el agente mira la foto aérea (IGN) de hasta
+  # diez finalistas, dos veces. No acepta ninguna: la que señale las dos sale la primera.
+  # Son dos ejecuciones más por finca. Medido con Opus; con otro modelo no se sabe.
+  aerial: true
+  aerial_model: "opus"
   # claude_bin: "C:\\Users\\...\\claude.exe"   # si `claude` no está en el PATH
 
 # ── APIs externas (todas gratuitas y sin clave) ─────────────────

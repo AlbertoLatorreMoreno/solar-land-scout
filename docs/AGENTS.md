@@ -95,7 +95,9 @@ flowchart LR
    not found, the result stays provisional and is never discarded for that. If
    the evidence card had candidates, the location is reported as **ambiguous**
    with the best three, in order and with their evidence (their probabilities run about twice the real hit rate, so they are not shown); the web map shows
-   them side by side and the user can pick one by hand.
+   them side by side and the user can pick one by hand. With `--verificar`, the agent also
+   [looks at them from the air](#a-look-from-the-air), which may put one first and never
+   accepts it.
 
 ## The evidence card: code decides, not the model
 
@@ -385,6 +387,38 @@ without it.
 Both only match names and look things up. The facts of the text (areas, crops,
 citations) are still read by rules.
 
+### A look from the air
+
+Listings and deeds say things the Catastro has no record of: a large pond, fruit trees among
+olive groves, the railway along one side. They show on an orthophoto, and recognising them
+takes understanding the text. So when the location is still ambiguous,
+[`agents/aerial.py`](../solar_agent/agents/aerial.py) shows the agent the PNOA orthophotos of up
+to ten finalists, with the outline in red, and asks which one the text describes, if any.
+
+* **It looks blind.** Each photo carries only a letter. The agent does not see the references,
+  the areas (they are hidden in the text too) or which one the evidence card ranks first.
+* **It is asked twice, separately,** with the photos in another order. Code heeds it only if both
+  looks give the same parcel 0.80 or more. If the first does not, there is no second.
+* **It points, it does not accept.** That parcel goes first in the list for manual review and the
+  location stays ambiguous. The other three stay.
+
+Measured with the code's own sheets and prompt on the 78 development cases that stay ambiguous
+without their citation (62 auctions, 16 listings), each look by a separate Claude Opus 5.6 agent that
+had only its own sheets. The right parcel was among the ten in 27:
+
+| | |
+|---|---|
+| it points to the right parcel | 4 |
+| it points to a wrong one | 0 |
+| it points to none | 74 |
+
+Two of the four were below the third place, so they would not have been shown. A previous run with
+slightly different sheets gave 5, 0 and 73, with the same four among the five. In an earlier test with the right parcel taken away on purpose, one look alone gave 0.80 or more to none of 97 sets of
+five. **These hits are too few to accept a parcel on them:** with 4 out of 4, the true rate could be
+as low as 51 %. Other models have not been tried, hence `verifier.aerial_model: opus`. It costs one
+or two more runs per ambiguous candidate; `verifier.aerial: false` turns it off. If the IGN does not
+answer, nothing changes.
+
 ### How it runs
 
 **Claude Code on the user's own subscription** — no API key, no pay-per-token.
@@ -409,8 +443,9 @@ evidence it checked.
 
 [`agents/mcp_server.py`](../solar_agent/agents/mcp_server.py), built on the
 official MCP Python SDK (`MCPServer`, stdio). Allowed sources: the Catastro,
-place names and the listing's photos. **No orthophoto for the agent:** comparing
-surroundings is done by code, in the evidence card.
+place names and the listing's photos. No tool gives the agent an orthophoto: comparing a plan's
+surroundings is done by code, in the evidence card, and the [look from the air](#a-look-from-the-air)
+gets its sheets ready made, without references.
 
 | Tool | Source | Use |
 |---|---|---|
@@ -458,7 +493,8 @@ answer had the right parcel among the three proposed for manual review.
 * **An LLM judge.** The ground truth is the Catastro.
 * **A multi-agent crew.** One listing at a time needs one agent with good tools.
 * **An LLM that chooses the parcel.** Weights fitted on known answers and counts
-  from the municipality do it, with a probability that can be checked.
+  from the municipality do it, with a probability that can be checked. The look from the air
+  only says which candidate to check first.
 
 ## Measuring it
 

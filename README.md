@@ -133,7 +133,9 @@ which are free; the agent is only for the candidates.
    never "does not exist".
 5. **Re-score at the real parcel**, where every rule can discard. Not found →
    still provisional, never discarded for that. Several possible parcels →
-   *ambiguous*, with the best three on the map to choose by hand.
+   *ambiguous*, with the best three on the map to choose by hand. With `--verificar`, the
+   agent also compares the text with their aerial photos, blind and twice; if both looks agree,
+   that parcel goes first. It is never accepted for that.
 
 The same tools are available by hand: open Claude Code in the repository and
 type `/verificar-ubicacion <listing>` (on macOS or Linux, first set

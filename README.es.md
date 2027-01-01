@@ -135,7 +135,9 @@ agente es solo para las candidatas.
    «no existe».
 5. **Recalificación en la parcela real**, donde ya descartan todas las reglas.
    Si no aparece, sigue provisional y nunca se descarta por eso. Si hay varias
-   posibles, queda *ambigua*, con las tres mejores en el mapa para elegir a mano.
+   posibles, queda *ambigua*, con las tres mejores en el mapa para elegir a mano. Con
+   `--verificar`, el agente compara además el texto con sus fotos aéreas, a ciegas y dos
+   veces; si las dos miradas coinciden, esa parcela sale la primera. Nunca se acepta por eso.
 
 Las mismas herramientas se pueden usar a mano: abre Claude Code en el
 repositorio y escribe `/verificar-ubicacion <anuncio>` (en macOS o Linux, define antes

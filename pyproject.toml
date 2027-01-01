@@ -31,12 +31,12 @@ dependencies = [
 [project.optional-dependencies]
 # Leer la referencia catastral impresa en las fotos. El programa Tesseract se
 # instala aparte (se le llama directamente, sin pytesseract).
-ocr = ["Pillow>=10.0"]
+ocr = ["Pillow>=10.1"]
 # Agente verificador de ubicación: servidor MCP local para Claude Code (que se
 # usa con la suscripción del usuario, sin API de pago). El SDK MCP 2.x pide
 # Python 3.11 o superior.
-agente = ["mcp>=2.4; python_version >= '3.11'", "Pillow>=10.0"]
-dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.6", "Pillow>=10.0", "mcp>=2.4; python_version >= '3.11'"]
+agente = ["mcp>=2.4; python_version >= '3.11'", "Pillow>=10.1"]
+dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.6", "Pillow>=10.1", "mcp>=2.4; python_version >= '3.11'"]
 
 [project.scripts]
 solar-agent = "solar_agent.cli:main"

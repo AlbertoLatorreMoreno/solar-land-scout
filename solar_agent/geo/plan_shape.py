@@ -160,6 +160,12 @@ def _photo_session(cfg: dict) -> Session:
     return _PHOTOS
 
 
+def sheets_folder(cfg: dict) -> Path:
+    """Donde se dejan las láminas que el agente tiene que abrir (:mod:`..agents.aerial`)."""
+    cache = Path(cfg.get("apis", {}).get("cache_dir", ".cache")).expanduser()
+    return Path(os.path.abspath(cache)) / "laminas"
+
+
 def _project_folders(cfg: dict) -> list[Path]:
     """Las carpetas del proyecto: las únicas donde valen las rutas locales.
 
@@ -174,6 +180,7 @@ def _project_folders(cfg: dict) -> list[Path]:
     # Llevar la caché a ~/Documents/cache o ~/.cache/solar no hace del proyecto esas carpetas.
     if cache.name == ".cache" or cache.parent.parent != Path.home():
         folders.append(cache.parent)
+    folders.append(sheets_folder(cfg))
     # La carpeta personal, o una que la contenga, no es la de un proyecto.
     return [f for f in folders if f != f.parent and not Path.home().is_relative_to(f)]
 
